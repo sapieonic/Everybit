@@ -190,13 +190,20 @@ class HealthStore {
     Map<String, DateTime> seen = const {},
   }) => db.transaction(() async {
     final ids = {for (final r in records) r.id};
-    // Of a record that began out of reach, only the end may have been read.
-    final whole = goneFrom == null
-        ? const <String>{}
-        : {
-            for (final r in (await _byId(ids)).values)
-              if (r.startAt.isBefore(goneFrom)) r.id,
-          };
+    // Of a record that began out of reach, only the end may have been read. That
+    // end is less than a day later, or the record was moved.
+    final whole = <String>{};
+    if (goneFrom != null) {
+      final end = goneFrom.add(const Duration(days: 1));
+      final early = {
+        for (final r in records)
+          if (r.start.isBefore(end)) r.id,
+      };
+      whole.addAll([
+        for (final r in (await _byId(early)).values)
+          if (r.startAt.isBefore(goneFrom)) r.id,
+      ]);
+    }
     final since = goneFrom == null || goneFrom.isBefore(from) ? from : goneFrom;
     final before =
         await (db.select(db.healthRecords)..where(

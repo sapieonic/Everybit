@@ -427,7 +427,7 @@ void main() {
         await connect();
         await shortVisits(60);
         for (final s in (await store.kindSyncs()).values) {
-          expect('${s.first}'.compareTo('2026-02-01'), isNegative);
+          expect('${s.first}'.compareTo('2026-02-15'), isNegative);
         }
       },
     );
@@ -542,12 +542,30 @@ void main() {
       await sync.run();
       expect(await ids(), ['0', '3']);
       source.deleteUnannounced('3');
-      for (var i = 0; i < 5; i++) {
+      for (var i = 0; i < 10; i++) {
         later(const Duration(days: 1));
-        await sync.run(force: true);
+        await sync.run();
       }
       expect(await ids(), ['0']);
     });
+    test('is found although the first year can never be read', () async {
+      source.history = HistoryAccess.on;
+      source.before = (call) async {
+        if (call == 'read steps' &&
+            now.difference(source.reads.last.from).inDays > 100) {
+          throw const HealthSourceException(HealthTrouble.failed);
+        }
+      };
+      await start();
+      source.deleteUnannounced('3');
+      for (var i = 0; i < 10; i++) {
+        later(const Duration(days: 1));
+        sync = HealthSync(source, store, now: () => now);
+        await sync.run();
+      }
+      expect(await ids(), ['0', '25']);
+    });
+
     test('is not one that was hidden during the read', () async {
       source.history = HistoryAccess.on;
       source
@@ -627,6 +645,20 @@ void main() {
       // The last week first, and the evening before that.
       final read = source.reads.firstWhere((r) => r.kind == steps);
       expect(read.from, zone.startOf(today.addDays(40 - 7)));
+    });
+
+    test('follows a record that was moved to another day', () async {
+      source
+        ..put(walk('a', 5, 100))
+        ..put(walk('b', 0, 1));
+      await connect();
+      await sync.run();
+      later(const Duration(days: 40));
+      source.put(walk('a', -38, 70));
+      source.expiredUpTo = 2;
+      expect(await sync.run(), isNull);
+      expect(await stepsOn(-38), 70);
+      expect(await stepsOn(5), isNull);
     });
 
     test('never deletes what may only be too old to be shown', () async {

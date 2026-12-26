@@ -71,6 +71,7 @@ class HealthSync {
   /// How often to compare. A little less than a day, so that opening the app
   /// each morning is enough.
   static const _compareEvery = Duration(hours: 20);
+  static const _compareAtLeastEvery = Duration(days: 7);
 
   /// After a longer pause, heart rate is read by the day instead.
   static const _changesOfHeartRate = Duration(days: 2);
@@ -358,8 +359,11 @@ class HealthSync {
           : now.difference(sync.compared!);
       if (since != null && !since.isNegative && since < _compareEvery) return;
       // Whoever only looks in briefly must get to the end of it, and of the
-      // older days, some time.
-      if (_pieceOf(kind, sync, access) != null) return;
+      // older days, some time. But one piece that can never be read must not
+      // hold it back for ever.
+      final overdue =
+          since != null && (since.isNegative || since >= _compareAtLeastEvery);
+      if (!overdue && _pieceOf(kind, sync, access) != null) return;
     }
     await _store.saveSync(
       kind,
