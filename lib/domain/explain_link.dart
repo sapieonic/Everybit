@@ -24,14 +24,21 @@ LinkResult? askedLink(
   final compares = asksForLink(question);
   final outcome = _outcome(q);
   if (outcome == null && !compares) return null;
+  // "Does sleep affect my mood?" is the other way round.
+  if (_isReversed(q, trackers)) return null;
+  // "Is my mood better after lunch?" is about no night.
+  if (outcome == null && RegExp(r'\b(better|worse)\b').hasMatch(q)) {
+    return null;
+  }
   // "Did my mood and my sleep change this week?" asks for the week.
   // So does "Was my mood better this week?"
   if ((!compares || outcome == null) &&
       RegExp(r'\b(this|last|past) week\b|\bchanged?\b').hasMatch(q)) {
     return null;
   }
-  // "How much coffee after 3 pm?" asks for an amount.
-  if (outcome == null && RegExp(r'^how (many|much|often)\b').hasMatch(q)) {
+  // "How much coffee after 3 pm?" and "days without coffee" ask for an amount.
+  if (outcome == null &&
+      RegExp(r'^(how (many|much|often)|days)\b').hasMatch(q)) {
     return null;
   }
   // The other numbers belong to the day itself, and not to the night after it.
@@ -77,6 +84,33 @@ LinkResult? askedLink(
       return compare(Habit.atLeast(t.id, _usualAmount(t, days)));
   }
 }
+
+/// Whether [q] asks what sleep or the heart does to one of your [trackers].
+/// Trends only compares the night after something you logged.
+bool _isReversed(String q, List<Tracker> trackers) {
+  bool isTracker(String part) =>
+      trackers.any((t) => !t.hidden && howMuchNamed(part, t.name) > 0);
+  if (_verb.firstMatch(q) case final m?) {
+    final (from, to) = (q.substring(0, m.start), q.substring(m.end));
+    if (_outcome(from) != null && !isTracker(from) && isTracker(to)) {
+      return true;
+    }
+  }
+  // "Is my mood better when I sleep more?"
+  if (_condition.firstMatch(q) case final m?) {
+    final (from, to) = (q.substring(0, m.start), q.substring(m.end));
+    return isTracker(from) && _outcome(from) == null && _outcome(to) != null;
+  }
+  return false;
+}
+
+final _verb = RegExp(
+  r'\b(affect|impact|influence|change|lower|raise|cause|improve|help|hurt|'
+  r'make)(s|d|ed)?\b',
+);
+final _condition = RegExp(
+  r'(?<=\b(is|was|are) my\b.*)\b(after|when|if|because of|on days with(out)?)\b',
+);
 
 /// The night or heart number that [q] names.
 DayMetric? _outcome(String q) {

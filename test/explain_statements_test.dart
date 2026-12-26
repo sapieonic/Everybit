@@ -28,9 +28,12 @@ void main() {
       final book = StatementBook(life.sample.days, life.sample.trackers);
       final check = _Check(life, seen);
       for (final s in check.subjects) {
-        for (final length in [7, 28, 90]) {
+        for (final length in [7, 14, 28, 90]) {
           for (final x in book.over(s, length)) {
             check.stretch(s, length, x);
+          }
+          for (final x in book.whole(s, length)) {
+            check.whole(s, length, x);
           }
         }
         for (var ago = 0; ago < 40; ago += 1 + ago ~/ 3) {
@@ -60,8 +63,37 @@ void main() {
       'averages up', 'averages down', 'averages same', 'averages tooEarly', //
       'days up', 'days down', 'days same', 'days tooEarly',
       'missing', 'one side', 'total', 'day', 'day missing',
+      'whole total', 'whole average', 'whole days', 'whole missing',
     ]) {
       expect(seen[kind], greaterThan(20), reason: '$kind in $seen');
+    }
+  });
+
+  test('small amounts are never 0, and different ones never look equal', () {
+    for (final (unit, now, then, first, second, gap) in [
+      ('g', .04, .01, '0.04 g', '0.01 g', '0.03 g'),
+      ('L', .24, .16, '0.24 L', '0.16 L', '0.08 L'),
+      ('mg', .004, .001, '0.004 mg', '0.001 mg', '0.003 mg'),
+      ('cup', 2.0, 1.0, '2 cup', '1 cup', '1 cup'),
+      ('ml', 1240.0, 1160.0, '1.24 L', '1.16 L', '80 ml'),
+    ]) {
+      final s = SampleDays(last: today, count: 119);
+      s.entries.clear();
+      final t = s.tracker('Snuff', .amount, unit: unit);
+      s.trackers.add(t);
+      for (var ago = 1; ago <= 28; ago++) {
+        s.add(t, today.addDays(-ago), 9, number: ago <= 7 ? now : then);
+      }
+      final book = StatementBook(s.days, s.trackers);
+      final text = book.over(TrackerSubject(t), 7).map((x) => x.text).join();
+      expect(text, contains('you logged $first (7 days'));
+      expect(text, contains('it was $second (21 days'));
+      expect(text, contains('That is $gap higher now'));
+      // Trends rounds the same way.
+      final m = TrackerTrend(t);
+      expect(m.format(now, then), first);
+      expect(m.format(then, now), second);
+      expect(m.describeChange(then, now), '$gap higher');
     }
   });
 
@@ -349,21 +381,59 @@ class _Check {
     }
   }
 
+  /// One number for all of the last [length] days.
+  void whole(Subject s, int length, Statement x) {
+    final t = x.text;
+    final full = switch (s) {
+      HealthSubject(:final metric) => length <= 14 || _grows(metric),
+      _ => true,
+    };
+    final values = <double>[
+      for (var i = full ? 1 : 0; i < length + (full ? 1 : 0); i++)
+        ?_value(s, life.today.addDays(-i)),
+    ];
+    expect(t, contains('the last $length ${full ? 'full ' : ''}days'));
+    final sum = values.fold(0.0, (a, b) => a + b);
+    if (x.isMissing) {
+      _saw('whole missing');
+      expect(values, isEmpty, reason: t);
+      expect(t, matches('^(Nothing is|You haven’t) '));
+    } else if (x.period.endsWith('/total')) {
+      _saw('whole total');
+      _near(t.replaceFirst('You logged ', ''), sum, s, t);
+      expect(t, contains('on ${_days(values.length)}.'));
+    } else if (x.period.endsWith('/average')) {
+      _saw('whole average');
+      final words = t.substring(t.indexOf(', ') + 2);
+      _near(words, sum / values.length, s, t);
+      expect(t, contains('(${values.length} '), reason: t);
+    } else {
+      _saw('whole days');
+      final yes = values.where((v) => v > 0).length;
+      expect(t, matches(' on ${yes == 0 ? 'none' : yes} of '), reason: t);
+    }
+  }
+
+  static bool _grows(DayMetric m) => const {
+    DayMetric.steps, DayMetric.distance, DayMetric.floors, //
+    DayMetric.calories, DayMetric.exerciseMinutes,
+    DayMetric.averageHeartRate,
+  }.contains(m);
+
   void stretch(Subject s, int length, Statement x) {
     final t = x.text;
     // Which days, worked out again. Weeks and growing numbers leave out today.
     final counts = x.period.endsWith('/days');
     final grows = switch (s) {
-      HealthSubject(:final metric) => const {
-        DayMetric.steps, DayMetric.distance, DayMetric.floors, //
-        DayMetric.calories, DayMetric.exerciseMinutes,
-        DayMetric.averageHeartRate,
-      }.contains(metric),
+      HealthSubject(:final metric) => _grows(metric),
       _ => true,
     };
-    final skip = length == 7 || grows ? 1 : 0;
+    final week = length <= 14;
+    final skip = week || grows ? 1 : 0;
     final (int now, int then) = length == 7
         ? (7, 21)
+        : week
+        ? (7, 7)
         : length == 28
         ? (14, 14)
         : (28, 28);
@@ -371,8 +441,8 @@ class _Check {
       for (var i = from + count - 1; i >= from; i--) life.today.addDays(-i),
     ];
     final last = days(skip, now);
-    final before = days(length == 7 ? 8 : skip + length - then, then);
-    expect(t, contains(length == 7 ? '7 full days' : 'last $now '), reason: t);
+    final before = days(week ? 8 : skip + length - then, then);
+    expect(t, contains(week ? '7 full days' : 'last $now '), reason: t);
 
     if (x.period == 'week/total') {
       _saw('total');

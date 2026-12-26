@@ -226,21 +226,20 @@ class StatementBook {
 
   // Two stretches of days ------------------------------------------------------
 
-  /// The last 7 full days next to the 21 before for a [length] of 7. For 28
-  /// and 90, the start of that time next to its end, as on Trends.
+  /// The last 7 full days next to the 21 before for a [length] of 7, and next to
+  /// the 7 before for 14. For 28 and 90, the start of that time next to its
+  /// end, as on Trends.
   List<Statement> over(Subject s, int length) => switch (s) {
     HealthSubject(:final metric) => [
       _averages(HealthTrend(metric), s.id, length),
     ],
-    TagSubject(:final tag) => [
-      _logged(Habit.tag(tag), 'You used the tag “$tag”', s, length),
-    ],
+    TagSubject() => [_logged(s, length)],
     TrackerSubject(:final tracker) => switch (tracker.type) {
-      TrackerType.yesNo => [_answers(tracker, s, length)],
+      TrackerType.yesNo => [_answers(s, length)],
       TrackerType.words => [_often(s, length)],
       TrackerType.rating => [_averages(TrackerTrend(tracker), s.id, length)],
       TrackerType.amount => [
-        if (length == 7) ?_total(tracker, s),
+        if (length <= 14) ?_total(tracker, s, 7),
         if (days.any((d) => d.trackers.containsKey(tracker.id)))
           _averages(TrackerTrend(tracker), s.id, length),
         _often(s, length),
@@ -248,26 +247,86 @@ class StatementBook {
     },
   };
 
-  Statement _often(TrackerSubject s, int length) =>
-      _logged(Habit.logged(s.tracker.id), 'You logged “${s.name}”', s, length);
+  /// All of the last [length] days in one, compared with nothing.
+  List<Statement> whole(Subject s, int length) {
+    final trend = switch (s) {
+      HealthSubject(:final metric) => HealthTrend(metric),
+      TrackerSubject(:final tracker) when tracker.type != TrackerType.words =>
+        TrackerTrend(tracker),
+      _ => null,
+    };
+    final fullDays = length <= 14 || (trend?.growsDuringDay ?? true);
+    final (first, last) = _whole(length, fullDays: fullDays);
+    final when = 'in the last $length ${fullDays ? 'full ' : ''}days';
+    Statement say(String part, String text, {bool missing = false}) =>
+        Statement(
+          subject: s.id,
+          period: '$length days/$part',
+          text: text,
+          isMissing: missing,
+          dates: [
+            (label: _capital(when.substring(7)), value: _dates(first, last)),
+          ],
+        );
+    if (trend == null || trend.isYesNo) {
+      final (on, what, days, nothing) = _yesDays(s);
+      final all = Group(_values((first, last), on).map((d) => d.value));
+      return [
+        say(
+          'days',
+          all.count == 0
+              ? '$nothing $when.'
+              : '$what ${_part(all, days, when)}.',
+          missing: all.count == 0,
+        ),
+      ];
+    }
+    final w = _Words(trend);
+    final all = Group(
+      _values((first, last), (i) => trend.valueOn(days[i])).map((d) => d.value),
+    );
+    if (all.count == 0) {
+      return [say('average', '${w.nothing} $when.', missing: true)];
+    }
+    return [
+      if (s case TrackerSubject(:final tracker)
+          when tracker.type == TrackerType.amount)
+        ?_total(tracker, s, length),
+      say(
+        'average',
+        'On an average ${w.day} $when, ${w.did(all.average!)} '
+            '(${w.count(all)}).',
+      ),
+    ];
+  }
+
+  /// The first and the last index of the last [length] days.
+  (int, int) _whole(int length, {required bool fullDays}) {
+    final end = days.length - (fullDays ? 2 : 1);
+    return (end - length + 1, end);
+  }
+
+  Statement _often(TrackerSubject s, int length) => _logged(s, length);
 
   /// The first and the last index in [days] of both stretches.
   _Stretch _stretch(int length, {required bool fullDays}) {
-    final end = days.length - (fullDays ? 2 : 1);
-    if (length == 7) {
+    final (first, end) = _whole(length, fullDays: fullDays);
+    if (length <= 14) {
+      final before = length == 7 ? 21 : 7;
+      final start = end - 6 - before;
       return (
-        then: (end - 27, end - 7),
+        then: (start, end - 7),
         now: (end - 6, end),
         inNow: 'in the last 7 full days',
-        inThen: 'in the 21 days before',
+        inThen: 'in the $before days before',
         dates: [
           (label: 'Last 7 full days', value: _dates(end - 6, end)),
-          (label: 'The 21 days before', value: _dates(end - 27, end - 7)),
+          (label: 'The $before days before', value: _dates(start, end - 7)),
         ],
       );
     }
     final part = length ~/ 14 > 4 ? 28 : length ~/ 14 * 7;
-    final (first, full) = (end - length + 1, fullDays ? 'full ' : '');
+    final full = fullDays ? 'full ' : '';
     return (
       then: (first, first + part - 1),
       now: (end - part + 1, end),
@@ -293,31 +352,13 @@ class StatementBook {
   }
 
   Statement _averages(TrendMetric m, String subject, int length) {
-    // The week is always made of full days, also for nights.
-    final s = _stretch(length, fullDays: length == 7 || m.growsDuringDay);
+    // A week is always made of full days, also for nights.
+    final s = _stretch(length, fullDays: length <= 14 || m.growsDuringDay);
     double? on(int i) => m.valueOn(days[i]);
     final c = Comparison(_values(s.then, on), _values(s.now, on));
     final (now, then) = (c.after, c.before);
     final health = m is HealthTrend ? m.metric : null;
-    final tracker = m is TrackerTrend ? m.tracker : null;
-    final day = health == null
-        ? 'day with “${m.label}”'
-        : isNightly(health)
-        ? 'night'
-        : health == DayMetric.exerciseMinutes
-        ? 'day with a workout'
-        : 'day';
-    String count(Group g) => health == null
-        ? '${_count(g.count, 'day')} logged'
-        : '${_count(g.count, isNightly(health) ? 'night' : 'day')} recorded';
-    String did(double v) => health != null
-        ? _did(health, v)
-        : tracker!.type == TrackerType.rating
-        ? 'your rating was ${m.format(v)}'
-        : 'you logged ${m.format(v)}';
-    final nothing = health == null
-        ? 'Nothing is logged for “${m.label}”'
-        : 'Nothing is recorded for your ${_noun(health)}';
+    final w = _Words(m);
     Statement say(String text, Change change, {bool missing = false}) =>
         Statement(
           subject: subject,
@@ -331,30 +372,33 @@ class StatementBook {
 
     if (now.count == 0 && then.count == 0) {
       return say(
-        '$nothing ${s.inNow} or ${s.inThen}.',
+        '${w.nothing} ${s.inNow} or ${s.inThen}.',
         Change.tooEarly,
         missing: true,
       );
     }
-    final (a, b) = _rounded(m, then.average, now.average);
     if (now.count == 0) {
       return say(
-        '$nothing ${s.inNow}. On an average $day ${s.inThen}, ${did(a!)} '
-        '(${count(then)}).',
+        '${w.nothing} ${s.inNow}. On an average ${w.day} ${s.inThen}, '
+        '${w.did(then.average!)} (${w.count(then)}).',
         Change.tooEarly,
       );
     }
-    final first = 'On an average $day ${s.inNow}, ${did(b!)} (${count(now)}).';
-    if (then.count == 0) {
+    final (a, b) = (then.average, now.average!);
+    final first =
+        'On an average ${w.day} ${s.inNow}, ${w.did(b, a)} (${w.count(now)}).';
+    if (a == null) {
       return say(
-        '$first $nothing ${s.inThen}, so there is nothing to compare it with.',
+        '$first ${w.nothing} ${s.inThen}, so there is nothing to compare it '
+        'with.',
         Change.tooEarly,
       );
     }
-    final gap = m.describeChange(a!, b);
+    final gap = m.describeChange(a, b);
     final change = _judge(c, gap != null, b > a);
     return say(
-      '$first ${_capital(s.inThen)}, it was ${m.format(a)} (${count(then)}). '
+      '$first ${_capital(s.inThen)}, it was ${m.format(a, b)} '
+      '(${w.count(then)}). '
       '${switch (change) {
         Change.tooEarly => _tooEarly,
         Change.same => gap == null ? 'That is about the same.' : _aboutSame,
@@ -381,72 +425,85 @@ class StatementBook {
       ? Change.up
       : Change.down;
 
-  /// Both numbers, rounded once and alike. The gap is taken from these, so all
-  /// three always agree. 33.3 ml next to 2,050 ml would not.
-  static (double?, double?) _rounded(TrendMetric m, double? a, double? b) {
-    final most = (a ?? 0) > (b ?? 0) ? a ?? 0 : b ?? 0;
-    final double? step = switch (m) {
-      // Shown as "5.2 km" or "2.05 L" from 1,000 up.
-      HealthTrend(metric: DayMetric.distance) => most >= 999.5 ? 100 : 1,
-      HealthTrend() => null,
-      TrackerTrend(:final tracker)
-          when most >= 999.5 && tracker.unit?.trim().toLowerCase() == 'ml' =>
-        10,
-      _ => most >= 100 ? 1 : null,
+  /// For something that you did or didn't on a day: 1 or 0 for each index in
+  /// [days], what to call it, which days count, and what to say without any.
+  (double? Function(int), String what, String days, String nothing) _yesDays(
+    Subject s,
+  ) {
+    if (s case TrackerSubject(:final tracker)
+        when tracker.type == TrackerType.yesNo) {
+      return (
+        (i) => TrackerTrend(tracker).valueOn(days[i]),
+        'You answered yes for “${s.name}”',
+        'days with an answer',
+        'Nothing is logged for “${s.name}”',
+      );
+    }
+    final (habit, what) = switch (s) {
+      TagSubject(:final tag) => (Habit.tag(tag), 'used the tag “$tag”'),
+      _ => (
+        Habit.logged((s as TrackerSubject).tracker.id),
+        'logged “${s.name}”',
+      ),
     };
-    double? one(double? v) => v == null
-        ? null
-        : step != null
-        ? (v / step).roundToDouble() * step
-        : m is HealthTrend
-        ? shownValue(m.metric, v)
-        : roundForReading(v);
-    return (one(a), one(b));
+    // Days before you had it say nothing, and are left out.
+    final known = knownDays(habit, days, _allTrackers);
+    return (
+      (i) => !known(days[i].day)
+          ? null
+          : (habit.tag == null
+                ? days[i].trackers.containsKey(habit.trackerId)
+                : days[i].tags.contains(habit.tag))
+          ? 1
+          : 0,
+      'You $what',
+      'days',
+      'You haven’t $what',
+    );
   }
 
-  /// How many days have an entry or a tag. Days before you had it say nothing,
-  /// and are left out.
-  Statement _logged(Habit habit, String what, Subject s, int length) {
+  /// How many days have an entry or a tag.
+  Statement _logged(Subject s, int length) {
     final st = _stretch(length, fullDays: true);
-    final known = knownDays(habit, days, _allTrackers);
-    double? on(int i) => !known(days[i].day)
-        ? null
-        : switch (s) {
-            TagSubject(:final tag) => days[i].tags.contains(tag),
-            _ => days[i].trackers.containsKey(habit.trackerId),
-          }
-        ? 1
-        : 0;
+    final (on, what, days, nothing) = _yesDays(s);
+    final (then, now) = (_values(st.then, on), _values(st.now, on));
+    return _counts(
+      Comparison(then, now),
+      st,
+      s,
+      length,
+      what: what,
+      days: days,
+      nothing: nothing,
+      name: '${s.name}, how often',
+      more:
+          st.now.$2 - st.now.$1 + st.then.$2 - st.then.$1 + 2 ==
+              then.length + now.length
+          ? ''
+          : ' Days before you first had it aren’t counted.',
+    );
+  }
+
+  Statement _answers(Subject s, int length) {
+    final st = _stretch(length, fullDays: true);
+    final (on, what, days, nothing) = _yesDays(s);
     return _counts(
       Comparison(_values(st.then, on), _values(st.now, on)),
       st,
       s,
       length,
       what: what,
-      days: 'days',
-      nothing: what.replaceFirst('You ', 'You haven’t '),
-      name: '${s.name}, how often',
-      more:
-          st.now.$2 - st.now.$1 + st.then.$2 - st.then.$1 + 2 ==
-              [..._values(st.then, on), ..._values(st.now, on)].length
-          ? ''
-          : ' Days before you first had it aren’t counted.',
+      days: days,
+      nothing: nothing,
+      name: s.name,
     );
   }
 
-  Statement _answers(Tracker t, Subject s, int length) {
-    final st = _stretch(length, fullDays: true);
-    double? on(int i) => TrackerTrend(t).valueOn(days[i]);
-    return _counts(
-      Comparison(_values(st.then, on), _values(st.now, on)),
-      st,
-      s,
-      length,
-      what: 'You answered yes for “${t.name}”',
-      days: 'days with an answer',
-      nothing: 'Nothing is logged for “${t.name}”',
-      name: t.name,
-    );
+  /// "on 3 of 7 days in the last 7 full days".
+  static String _part(Group g, String days, String when) {
+    final yes = g.values.where((v) => v == 1).length;
+    return 'on ${yes == 0 ? 'none' : yes} of ${g.count} '
+        '${g.count == 1 ? days.replaceFirst('days', 'day') : days} $when';
   }
 
   Statement _counts(
@@ -461,12 +518,7 @@ class StatementBook {
     String more = '',
   }) {
     final (now, then) = (c.after, c.before);
-    String part(Group g, String when) {
-      final yes = g.values.where((v) => v == 1).length;
-      return 'on ${yes == 0 ? 'none' : yes} of ${g.count} '
-          '${g.count == 1 ? days.replaceFirst('days', 'day') : days} $when';
-    }
-
+    String part(Group g, String when) => _part(g, days, when);
     final (a, b) = (then.average ?? 0, now.average ?? 0);
     final change = _judge(c, (a * 100).round() != (b * 100).round(), b > a);
     final String text;
@@ -500,20 +552,18 @@ class StatementBook {
     );
   }
 
-  Statement? _total(Tracker t, Subject s) {
-    final st = _stretch(7, fullDays: true);
-    final own = [
-      for (var i = st.now.$1; i <= st.now.$2; i++) ?days[i].trackers[t.id],
-    ];
+  Statement? _total(Tracker t, Subject s, int length) {
+    final (first, last) = _whole(length, fullDays: true);
+    final own = [for (var i = first; i <= last; i++) ?days[i].trackers[t.id]];
     if (own.isEmpty) return null;
     final sum = own.fold(0.0, (sum, d) => sum + d.total);
     return Statement(
       subject: s.id,
-      period: 'week/total',
+      period: '${_period(length)}/total',
       text:
-          'You logged ${formatAmount(sum, t.unit)} in all for “${t.name}” '
-          '${st.inNow}, on ${_count(own.length, 'day')}.',
-      dates: [st.dates.first],
+          'You logged ${formatAmount(sum, t.unit)} in all for “${t.name}” in '
+          'the last $length full days, on ${_count(own.length, 'day')}.',
+      dates: [(label: 'Last $length full days', value: _dates(first, last))],
     );
   }
 
@@ -539,8 +589,9 @@ class StatementBook {
       which(const {Change.same}),
       which(const {Change.tooEarly}),
     );
-    final when = length == 7
-        ? 'In the last 7 full days, next to the 21 days before'
+    final when = length <= 14
+        ? 'In the last 7 full days, next to the ${length == 7 ? 21 : 7} days '
+              'before'
         : 'At the end of the last $length days, next to the start';
     String names(List<Statement> of) => of.map((x) => x.name).join('; ');
     return ExplainTopic(
@@ -550,9 +601,13 @@ class StatementBook {
           subject: 'all',
           period: _period(length),
           text:
-              '$when, ${clear.isEmpty ? 'none' : clear.length} of '
-              '${_count(all.length, 'comparison')} '
-              '${clear.length == 1 ? 'shows' : 'show'} a clear change.'
+              '$when, ${switch ((clear.length, all.length)) {
+                (0, 1) => 'the only comparison shows no',
+                (1, 1) => 'the only comparison shows a',
+                (0, final n) => 'none of $n comparisons shows a',
+                (1, final n) => '1 of $n comparisons shows a',
+                (final c, final n) => '$c of $n comparisons show a',
+              }} clear change.'
               '${early.isEmpty ? '' : ' For ${early.length}, it is too early to say.'}',
         ),
         ...clear,
@@ -565,6 +620,32 @@ class StatementBook {
     );
   }
 
+  /// Nothing at all on [day].
+  Statement nothingOn(LocalDay day) => Statement(
+    subject: 'all',
+    period: '$day',
+    text:
+        'Nothing is recorded for '
+        '${_when(day, today).replaceFirst(RegExp('^on '), '')}.',
+    isMissing: true,
+  );
+
+  /// Your own words on [day], or null without any.
+  Statement? wordsOn(Tracker t, LocalDay day) {
+    final words = [
+      for (final e in _on(day)?.trackers[t.id]?.entries ?? const <Entry>[])
+        if (e.words?.trim() case final w? when w.isNotEmpty) '“$w”',
+    ];
+    if (words.isEmpty) return null;
+    return Statement(
+      subject: TrackerSubject(t).id,
+      period: '$day/words',
+      text:
+          '${_capital(_when(day, today))} you wrote for “${t.name}”: '
+          '${words.join(', ').replaceAll('\n', ' ')}.',
+    );
+  }
+
   // Words ----------------------------------------------------------------------
 
   /// In the middle of a sentence, after "your".
@@ -573,8 +654,8 @@ class StatementBook {
     _ => lowerFirst(healthLabel(m)),
   };
 
-  static String _did(DayMetric m, double v) {
-    final value = formatMetric(m, v);
+  static String _did(DayMetric m, double v, [double? beside]) {
+    final value = formatMetric(m, v, beside);
     return switch (m) {
       DayMetric.asleepMinutes => 'you slept $value',
       DayMetric.inBedMinutes => 'you were in bed for $value',
@@ -592,6 +673,40 @@ class StatementBook {
       _ => 'your ${_noun(m)} was $value',
     };
   }
+}
+
+/// How a sentence about an average speaks of [m].
+class _Words {
+  _Words(this.m);
+  final TrendMetric m;
+
+  late final _health = m is HealthTrend ? (m as HealthTrend).metric : null;
+  bool get _isNight => _health != null && isNightly(_health);
+
+  String get day => _health == null
+      ? 'day with “${m.label}”'
+      : _isNight
+      ? 'night'
+      : _health == DayMetric.exerciseMinutes
+      ? 'day with a workout'
+      : 'day';
+
+  String count(Group g) => _health == null
+      ? '${_count(g.count, 'day')} logged'
+      : '${_count(g.count, _isNight ? 'night' : 'day')} recorded';
+
+  String did(double v, [double? beside]) => switch (m) {
+    HealthTrend(:final metric) => StatementBook._did(metric, v, beside),
+    TrackerTrend(:final tracker) when tracker.type == TrackerType.rating =>
+      'your rating was ${m.format(v, beside)}',
+    _ => 'you logged ${m.format(v, beside)}',
+  };
+
+  String get nothing => switch (m) {
+    HealthTrend(:final metric) =>
+      'Nothing is recorded for your ${StatementBook._noun(metric)}',
+    _ => 'Nothing is logged for “${m.label}”',
+  };
 }
 
 typedef _Stretch = ({

@@ -988,7 +988,9 @@ void main() {
     expect(formatMetric(DayMetric.skinTemperature, .34), '+0.3 °C');
     expect(formatMetric(DayMetric.skinTemperature, -.02), '0 °C');
     expect(formatGap(DayMetric.asleepMinutes, -38), '38 min');
-    expect(shownGap(DayMetric.distance, 1249, 1151), 0);
+    // Both would be 1.2 km, so they get one more decimal.
+    expect(shownGap(DayMetric.distance, 1249, 1151), -100);
+    expect(shownGap(DayMetric.distance, 5234, 5234), 0);
     expect(describeGap(DayMetric.breathing, 14.24, 13.96), '0.2 /min lower');
     expect(describeGap(DayMetric.asleepMinutes, 400.4, 438.5), '39 min longer');
   });
@@ -1083,6 +1085,10 @@ void main() {
     expect(water.format(1234), '1.23 L');
     expect(water.describeChange(1216, 1234), '10 ml higher');
     expect(water.describeChange(996, 1004), isNotNull);
-    expect(water.describeChange(1001, 1003), isNull);
+    // Two different numbers never look equal.
+    expect(water.describeChange(1001, 1003), '2 ml higher');
+    expect(water.format(1001, 1003), '1.001 L');
+    expect(water.format(1003, 1001), '1.003 L');
+    expect(water.describeChange(1001, 1001), isNull);
   });
 }

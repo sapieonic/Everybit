@@ -297,6 +297,15 @@ void main() {
     expect(find.textContaining('AI on this phone chose'), findsOneWidget);
     expect(find.text(_helpLine), findsOneWidget);
     expect((await saved()).single.answer, contains('9,000 steps'));
+
+    // Opened again later, it still says who chose the topic.
+    await ask(tester, 'How many steps yesterday?');
+    expect(find.textContaining('AI on this phone chose'), findsNothing);
+    await tap(tester, find.text(unclear));
+    expect(find.textContaining('AI on this phone chose'), findsOneWidget);
+    expect(find.text('Chosen by the AI'), findsNothing);
+    await tap(tester, find.text('How many steps yesterday?'));
+    expect(find.textContaining('AI on this phone chose'), findsNothing);
   });
 
   testWidgets('the exact words that the AI gets have nothing private', (

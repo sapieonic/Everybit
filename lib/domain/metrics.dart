@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'health.dart';
 import 'summary.dart';
 
@@ -16,8 +18,61 @@ String healthLabel(DayMetric m) => switch (m) {
   _ => m.label,
 };
 
-/// A daily number as people read it, no more exact than it really is.
-String formatMetric(DayMetric m, double v) => switch (m) {
+/// How many decimals [values] need, so that each can be told apart from the
+/// others and from 0. Never fewer than [from], never more than needed, and
+/// never more than [most]. Below 0 it rounds to tens or hundreds.
+int decimalsFor(Iterable<double> values, {required int from, int most = 6}) {
+  // Two sums of the same numbers can differ a hair inside a computer.
+  bool same(double a, double b) =>
+      (a - b).abs() <= 1e-9 * max(a.abs(), b.abs());
+  for (var d = from; d < most; d++) {
+    if (values.every(
+      (a) =>
+          (a == 0 || roundTo(a, d) != 0) &&
+          values.every((b) => same(a, b) || roundTo(a, d) != roundTo(b, d)),
+    )) {
+      return d;
+    }
+  }
+  return most;
+}
+
+double roundTo(double v, int decimals) {
+  final step = pow(10, -decimals);
+  final r = decimals < 0
+      ? (v / step).roundToDouble() * step
+      : double.parse(v.toStringAsFixed(decimals));
+  return r == 0 ? 0 : r; // Never "-0".
+}
+
+/// A daily number as people read it, no more exact than it really is. Next to
+/// [beside], both are rounded alike.
+String formatMetric(DayMetric m, double v, [double? beside]) =>
+    _write(m, shownValue(m, v, beside));
+
+/// The value that [formatMetric] shows, as a number.
+double shownValue(DayMetric m, double v, [double? beside]) {
+  final both = [v, ?beside];
+  return roundTo(v, switch (m) {
+    // Shown as "5.2 km" from 1,000 metres up.
+    DayMetric.distance => decimalsFor(
+      both,
+      from: both.any((v) => v >= 999.5) ? -2 : 0,
+      most: 0,
+    ),
+    // A few a day, so an average of 0.4 isn't "0 floors".
+    DayMetric.floors => decimalsFor(both, from: 0, most: 2),
+    DayMetric.breathing ||
+    DayMetric.vo2max ||
+    DayMetric.weight ||
+    DayMetric.bodyFat ||
+    DayMetric.skinTemperature => 1,
+    _ => 0,
+  });
+}
+
+/// Writes a number that is rounded already.
+String _write(DayMetric m, double v) => switch (m) {
   DayMetric.exerciseMinutes ||
   DayMetric.asleepMinutes ||
   DayMetric.inBedMinutes ||
@@ -26,43 +81,23 @@ String formatMetric(DayMetric m, double v) => switch (m) {
   DayMetric.lightMinutes ||
   DayMetric.awakeMinutes => formatMinutes(v),
   DayMetric.distance =>
-    v.round() >= 1000
-        ? '${formatNumber(_round(v / 1000, 1))} km'
-        : '${v.round()} m',
-  DayMetric.steps || DayMetric.floors => formatNumber(_round(v, 0)),
-  DayMetric.calories ||
-  DayMetric.averageHeartRate ||
-  DayMetric.restingHeartRate ||
-  DayMetric.variability => '${formatNumber(_round(v, 0))} ${m.unit}',
-  DayMetric.breathing ||
-  DayMetric.vo2max ||
-  DayMetric.weight => '${formatNumber(_round(v, 1))} ${m.unit}',
-  DayMetric.bodyFat => '${formatNumber(_round(v, 1))}%',
+    v >= 1000 ? '${formatNumber(v / 1000, 3)} km' : '${v.round()} m',
+  DayMetric.steps || DayMetric.floors => formatNumber(v),
+  DayMetric.bodyFat => '${formatNumber(v)}%',
   // How far from usual, so the sign matters.
   DayMetric.skinTemperature =>
-    '${_round(v, 1) > 0 ? '+' : ''}${formatNumber(_round(v, 1))} ${m.unit}',
-};
-
-/// The value that [formatMetric] shows, as a number.
-double shownValue(DayMetric m, double v) => switch (m) {
-  DayMetric.distance =>
-    v.round() >= 1000 ? _round(v / 1000, 1) * 1000 : _round(v, 0),
-  DayMetric.breathing ||
-  DayMetric.vo2max ||
-  DayMetric.weight ||
-  DayMetric.bodyFat ||
-  DayMetric.skinTemperature => _round(v, 1),
-  _ => _round(v, 0),
+    '${v > 0 ? '+' : ''}${formatNumber(v)} ${m.unit}',
+  _ => '${formatNumber(v)} ${m.unit}',
 };
 
 /// How far [to] is above [from], going by the values on screen. Worked out from
-/// the exact ones, "3 bpm" could stand next to 60 and 58.
+/// the exact values, "7.2" next to "7.1" could be a gap of 0.
 double shownGap(DayMetric m, double from, double to) =>
-    _round(shownValue(m, to) - shownValue(m, from), 1);
+    roundTo(shownValue(m, to, from) - shownValue(m, from, to), 3);
 
-/// The size of a gap between two values, without a sign: "38 min", "3 bpm".
+/// The size of a [shownGap], without a sign: "38 min", "3 bpm".
 String formatGap(DayMetric m, double gap) {
-  final text = formatMetric(m, gap.abs());
+  final text = _write(m, gap.abs());
   return text.startsWith('+') ? text.substring(1) : text;
 }
 
@@ -88,13 +123,21 @@ bool growsUntilMidnight(DayMetric m) => switch (m) {
   _ => false,
 };
 
-double _round(double v, int decimals) {
-  final r = double.parse(v.toStringAsFixed(decimals));
-  return r == 0 ? 0 : r; // Never "-0".
+/// How many decimals an average of logged amounts gets: one, unless it is
+/// large or small, or [values] need more to be told apart.
+int decimalsForAmounts(Iterable<double> values, {bool inLitres = false}) {
+  final top = values.fold(0.0, (top, v) => max(top, v.abs()));
+  return decimalsFor(
+    values,
+    from: inLitres
+        ? -1 // Steps of 10 ml: "1.25 L".
+        : top >= 100
+        ? 0
+        : top >= 1
+        ? 1
+        : 2,
+  );
 }
-
-/// An average of logged amounts, with one decimal at most.
-double roundForReading(double v) => _round(v, v.abs() < 100 ? 1 : 0);
 
 /// For a name in the middle of a sentence: "coffee", but still "B12", "REM
 /// sleep" and "iPad".

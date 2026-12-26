@@ -25,14 +25,15 @@ sealed class TrendMetric {
   bool get growsDuringDay;
   bool get isYesNo => false;
 
-  /// One value, or an average of several.
-  String format(double v);
+  /// One value, or an average of several. Next to [beside], both are rounded
+  /// alike, and as exactly as it takes to tell them apart.
+  String format(double v, [double? beside]);
 
   /// A short form for the side of the chart.
   String formatAxis(double v) => format(v);
 
-  /// "3 bpm lower", or null when both look the same. Goes by the values on
-  /// screen, so that it always agrees with them.
+  /// "3 bpm lower", or null when both look the same. Goes by the values as
+  /// [format] shows them next to each other, so that it always agrees.
   String? describeChange(double from, double to);
 }
 
@@ -49,7 +50,7 @@ class HealthTrend extends TrendMetric {
   @override
   bool get growsDuringDay => growsUntilMidnight(metric);
   @override
-  String format(double v) => formatMetric(metric, v);
+  String format(double v, [double? beside]) => formatMetric(metric, v, beside);
   @override
   String formatAxis(double v) => switch (metric) {
     DayMetric.distance => format(v),
@@ -90,18 +91,28 @@ class TrackerTrend extends TrendMetric {
   @override
   bool get isYesNo => tracker.type == TrackerType.yesNo;
   @override
-  String format(double v) => switch (tracker.type) {
-    TrackerType.yesNo => '${(v * 100).round()}%',
-    TrackerType.rating => '${formatNumber(roundForReading(v))} of 5',
-    _ => formatAmount(_asRead(v), tracker.unit),
-  };
+  String format(double v, [double? beside]) => _write(_shown(v, beside));
 
-  /// As exact as [format] shows it. Large volumes are shown in litres with two
-  /// decimals, so they are rounded to 10 ml.
-  double _asRead(double v) =>
-      v >= 1000 && tracker.unit?.trim().toLowerCase() == 'ml'
-      ? (v / 10).roundToDouble() * 10
-      : roundForReading(v);
+  /// Shares of days are shown in percent.
+  double _shown(double v, [double? beside]) => isYesNo
+      ? (v * 100).roundToDouble()
+      : roundTo(
+          v,
+          decimalsForAmounts(
+            [v, ?beside],
+            // From 1,000 ml up, it is shown in litres.
+            inLitres:
+                max(v, beside ?? 0) >= 999.5 &&
+                tracker.unit?.trim().toLowerCase() == 'ml',
+          ),
+        );
+
+  /// Writes a number that is rounded already.
+  String _write(double v) => switch (tracker.type) {
+    TrackerType.yesNo => '${v.round()}%',
+    TrackerType.rating => '${formatNumber(v, 6)} of 5',
+    _ => formatAmount(v, tracker.unit, 6),
+  };
 
   @override
   String formatAxis(double v) => switch (tracker.type) {
@@ -110,13 +121,12 @@ class TrackerTrend extends TrendMetric {
   };
   @override
   String? describeChange(double from, double to) {
-    double shown(double v) => isYesNo ? (v * 100).roundToDouble() : _asRead(v);
-    final gap = roundForReading(shown(to) - shown(from));
+    final gap = roundTo(_shown(to, from) - _shown(from, to), 6);
     if (gap == 0) return null;
     final size = switch (tracker.type) {
       TrackerType.yesNo => '${formatNumber(gap.abs())} percentage points',
-      TrackerType.rating => formatNumber(gap.abs()),
-      _ => formatAmount(gap.abs(), tracker.unit),
+      TrackerType.rating => formatNumber(gap.abs(), 6),
+      _ => _write(gap.abs()),
     };
     return '$size ${gap > 0 ? 'higher' : 'lower'}';
   }
@@ -238,14 +248,12 @@ class Trend {
   String get headline {
     if (all.count == 0) return '${metric.label}: nothing in this time';
     if (averageChanged) {
-      final (from, to) = (
-        metric.format(comparison.before.average!),
-        metric.format(comparison.after.average!),
-      );
+      final (a, b) = (comparison.before.average!, comparison.after.average!);
+      final (from, to) = (metric.format(a, b), metric.format(b, a));
       if (metric.isYesNo) {
         return '${metric.label}: yes on $from of days, then on $to';
       }
-      final up = comparison.after.average! > comparison.before.average!;
+      final up = b > a;
       return '${metric.label} ${up ? 'rose' : 'fell'} from $from to $to'
           '${_logged == null ? '' : ' on days you logged it'}';
     }

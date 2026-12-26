@@ -14,6 +14,7 @@ import 'links.dart';
 import 'meanings.dart';
 import 'metrics.dart';
 import 'statements.dart';
+import 'tracker_type.dart';
 
 /// Everything saved that a question may need.
 class ExplainData {
@@ -146,35 +147,88 @@ Reply replyTo(
 
   final own = ownSubjects(question, book.trackers, data.tags);
   // "Sunday roast" is no Sunday, and "Night walk" has no steps.
-  var q = plainWords(question);
+  var named = question.toLowerCase();
   for (final s in own) {
-    q = ' $q '.replaceAll(' ${plainWords(s.name)} ', ' , ').trim();
+    final words = plainWords(s.name).split(' ').map(RegExp.escape);
+    named = named.replaceAll(
+      RegExp(
+        '(?<![\\p{L}\\p{N}])${words.join('[^\\p{L}\\p{N}]+')}'
+        '(?![\\p{L}\\p{N}])',
+        unicode: true,
+      ),
+      ' , ',
+    );
   }
-  final time = AskedTime.of(q, book.today);
+  final time = AskedTime.of(named, book.today);
   if (time.isUnknown) return const NotCovered(Uncovered.time);
+  // Without the time, "the day before yesterday" isn't before anything.
+  final q = time.rest;
 
   final judges = kind == QuestionKind.judgement;
-  if (time.days.isEmpty) {
-    final link = askedLink(question, data.days, data.trackers, clock: clock);
-    if (link != null) {
-      return Said(
-        topicFromLink(link, question: question),
-        caveat: judges ? Caveat.judgement : null,
-      );
-    }
+  final link = time.days.isEmpty || asksForLink(q)
+      ? askedLink(question, data.days, data.trackers, clock: clock)
+      : null;
+  if (link != null) {
+    final compared = topicFromLink(link, question: question);
+    final asked = [
+      for (final d in time.days)
+        for (final x in _answer(book, [
+          HealthSubject(link.outcome),
+        ], AskedTime.on(d)))
+          x,
+    ];
+    return Said(
+      ExplainTopic(
+        question: question,
+        statements: [
+          ...asked,
+          if (!time.isNone && !time.lengths.contains(LinkResult.nights))
+            _linkNote,
+          ...compared.statements,
+        ],
+        facts: compared.facts,
+      ),
+      caveat: judges ? Caveat.judgement : null,
+    );
   }
   if (_search.hasMatch(q)) return const NotCovered(Uncovered.search);
 
+  // "What did I eat yesterday?"
+  if (_meals.hasMatch(q)) {
+    final written = [
+      for (final t in book.trackers)
+        if (t.type == TrackerType.words &&
+            (own.isEmpty || own.any((s) => s.name == t.name)))
+          t,
+    ];
+    final words = [
+      for (final t in written)
+        for (final d
+            in time.isNone
+                ? [book.today, book.today.addDays(-1)]
+                : [for (final d in time.days) d.day])
+          ?book.wordsOn(t, d),
+    ];
+    if (words.isNotEmpty) {
+      return Said(ExplainTopic(question: question, statements: words));
+    }
+    if (own.isEmpty) own.addAll(written.map(TrackerSubject.new));
+  }
+
   final metrics = metricsNamed(q);
   final subjects = [...own, for (final m in metrics) HealthSubject(m)];
-  // "How was last night?"
+  // "How was last night?", "Was it a bad night?"
   if (subjects.isEmpty && time.days.any((d) => d.isNight)) {
     subjects.add(const HealthSubject(DayMetric.asleepMinutes));
   }
   Said say(List<Subject> about, {Caveat? caveat, bool byAi = false}) => Said(
     ExplainTopic(
       question: question,
-      statements: [..._answer(book, about, time), ..._freshness(data, about)],
+      statements: [
+        if (_isPartOfDay(time, about)) _wholeDayNote,
+        ..._answer(book, about, time),
+        ..._freshness(data, about),
+      ],
     ),
     caveat: caveat,
     chosenByAi: byAi,
@@ -187,31 +241,53 @@ Reply replyTo(
           ? Caveat.judgement
           : _why.hasMatch(q)
           ? Caveat.cause
-          : _pairs.hasMatch(q)
+          : _pairs.hasMatch(q) || subjects.length > 1 && _without.hasMatch(q)
           ? Caveat.pair
           : null,
     );
   }
-  if (judges && !_everything.hasMatch(q)) {
+  // "How was yesterday?", "Was Friday a good day?"
+  final asksAll =
+      _everything.hasMatch(q) ||
+      _everything.hasMatch(plainWords(question)) ||
+      time.days.isNotEmpty && _howWas.hasMatch(q) ||
+      judges && !time.isNone;
+  if (judges && !asksAll) {
     return Said(
       ExplainTopic(question: question, statements: const []),
       caveat: Caveat.judgement,
     );
   }
-  if (book.withData.isEmpty) return const NothingYet();
-  if (_everything.hasMatch(q)) {
-    final ExplainTopic all;
-    if (time.days.isEmpty) {
-      all = book.overview(question, time.lengths.firstOrNull ?? 7);
-    } else {
-      all = ExplainTopic(
+  final caveat = judges
+      ? Caveat.judgement
+      : _why.hasMatch(q)
+      ? Caveat.cause
+      : null;
+  if (asksAll && time.days.isNotEmpty) {
+    final found = [
+      for (final x in _answer(book, book.withData, time))
+        if (!x.isMissing) x,
+    ];
+    return Said(
+      ExplainTopic(
         question: question,
         statements: [
-          for (final x in _answer(book, book.withData, time))
-            if (!x.isMissing) x,
+          if (time.isPart && found.isNotEmpty) _wholeDayNote,
+          ...found,
+          if (found.isEmpty)
+            for (final d in time.days) book.nothingOn(d.day),
+          ..._freshness(data, const [
+            HealthSubject(DayMetric.steps),
+          ], always: found.isEmpty),
         ],
-      );
-    }
+      ),
+      caveat: caveat,
+    );
+  }
+  if (book.withData.isEmpty) return const NothingYet();
+  if (asksAll) {
+    final length = time.lengths.firstOrNull ?? 7;
+    final all = book.overview(question, length);
     if (all.statements.isEmpty) return const NothingYet();
     return Said(
       ExplainTopic(
@@ -219,11 +295,7 @@ Reply replyTo(
         statements: [...all.statements, ..._freshness(data, book.withData)],
         facts: all.facts,
       ),
-      caveat: judges
-          ? Caveat.judgement
-          : _why.hasMatch(q)
-          ? Caveat.cause
-          : null,
+      caveat: caveat,
     );
   }
   return Unclear(
@@ -238,17 +310,44 @@ Reply replyTo(
   );
 }
 
+/// Links are never about one night or one week.
+const _linkNote = Statement(
+  subject: 'note',
+  period: 'link',
+  text:
+      'One night or a few weeks can’t show whether two things go together, so '
+      'this compares the last ${LinkResult.nights} days.',
+);
+
+const _wholeDayNote = Statement(
+  subject: 'note',
+  period: 'day',
+  text: 'Explain only knows whole days, so this is about all of that day.',
+);
+
+/// "Yesterday morning", or "last night" for something that isn't sleep.
+bool _isPartOfDay(AskedTime time, List<Subject> about) =>
+    (time.isPart || time.days.any((d) => d.isNight)) &&
+    about.any(
+      (s) =>
+          s is! HealthSubject ||
+          !isNightly(s.metric) && s.metric != DayMetric.restingHeartRate,
+    );
+
 /// Whether doses can be counted for the time in [question]: see `dosePeriod`.
 bool _countsDoses(String question, LocalDay today) {
+  final plain = plainWords(question);
   final time = AskedTime.of(
-    plainWords(question)
-        .replaceAll(RegExp(r'\b(this|last|past|the) month\b'), ' '),
+    plain.replaceAll(RegExp(r'\b(this|last|past|the) month\b'), ' '),
     today,
   );
   return !time.isUnknown &&
-      !time.lengths.contains(90) &&
-      time.days.every((d) => !d.isNight && today.daysSince(d.day) < 2) &&
-      time.days.length < 2;
+      time.lengths.every((n) => n == 7 || n == 28) &&
+      (time.days.isEmpty ||
+          time.days.length == 1 &&
+              !time.days.single.isNight &&
+              today.daysSince(time.days.single.day) < 2 &&
+              RegExp(r'\b(today|yesterday|this morning)\b').hasMatch(plain));
 }
 
 /// Looks for one day, a time of day, or days above or below a number.
@@ -258,24 +357,38 @@ final _search = RegExp(
   r'what (day|night|time)|when did|what time|bedtimes?|'
   r'(over|above|under|below|more than|less than|fewer than|at least|at most) '
   r'\d+|\d{1,2} ?(am|pm|a m|p m)|(at|after|before|past) \d{1,2} \d{2}|streak|'
-  r'in a row)\b',
+  r'in a row|noon|midnight|dawn|lunch ?time|dinner ?time|(at|for|during|before|after) '
+  r'(lunch|dinner|breakfast)|(?<!good )(mornings?|afternoons?|evenings?))\b',
+);
+
+/// Asks for the words you logged.
+final _meals = RegExp(
+  r"\b(what('s| is| was)?|which) .{0,12}\b(eat|ate|eaten|food|meals?|write|"
+  r'wrote|written)\b|\bwhat did i have\b',
 );
 
 /// Asks about everything at once.
 final _everything = RegExp(
   r"\b(changed?|differ\w*|stands? out|stood out|unusual|summary|recap|"
-  r'overview|sum up|numbers|data|trends?|habits?|entries|logged|tracked|'
+  r'overview|sum up|numbers|data|trends?|habits?|entries|log|logged|tracked|'
   r"compare|how (am|was) i doing|how (did|do) i do|about my (day|week))\b|^how('s| is| was| did) "
   r'(my |the )?((this |last |past )?week|day|yesterday|today|'
   r'((last |on )?\w+day))( go| going)?$',
 );
 
+/// What is left of "How was the day before yesterday?" without the time.
+final _howWas = RegExp(r'^how (was|did)( my| the| on|,)*( go)?$');
+
 final _why = RegExp(r"\b(why|reasons?|caus(e|es|ed|ing)|how come)\b");
 final _pairs = RegExp(
-  r'\b(affect(s|ed)?|effects?|impact(s|ed)?|influences?|links?|linked|'
-  r'depends?|after|before|because of|when i|if i|helps?|related|'
+  r'\b(affect(s|ed|ing)?|effects?|impact(s|ed|ing)?|influences?|links?|linked|'
+  r'depends?|after|before|because of|due to|when (i|my)|if (i|my)|'
+  r'help(s|ed|ing)?|related|(?<!\bi )(raise|lower|improve|change|hurt)s? my|'
   r'on (days|nights) with(out)?)\b',
 );
+
+/// "How many days without coffee?" is about one thing.
+final _without = RegExp(r'\bwithout\b');
 
 /// The sentences about [subjects] for [time], or the latest day and the week
 /// when the question names no time.
@@ -295,11 +408,18 @@ List<Statement> _answer(
     return d.day == today.addDays(-1) ? [today, d.day] : [d.day];
   }
 
+  /// All of a longer time first, as that is what was asked.
+  List<Statement> long(Subject s, int n) {
+    if (n == 7 || time.isWeekByWeek) return book.over(s, n);
+    final whole = book.whole(s, n);
+    return [...whole, if (whole.any((x) => !x.isMissing)) ...book.over(s, n)];
+  }
+
   Iterable<Statement> about(Subject s) => [
     if (time.isNone) ?_latest(book, s),
     for (final d in time.days)
       for (final day in days(s, d)) ?book.onDay(s, day),
-    for (final n in time.isNone ? const {7} : time.lengths) ...book.over(s, n),
+    for (final n in time.isNone ? const {7} : time.lengths) ...long(s, n),
   ];
 
   final all = <String, Statement>{};
@@ -360,14 +480,26 @@ Statement? _latest(StatementBook book, Subject s) {
 /// Says when Fitbit data is missing because it wasn't read, which otherwise
 /// looks like a quiet day. A sentence, and no fact below it, as the ones above
 /// it can't be understood without it.
-List<Statement> _freshness(ExplainData data, List<Subject> about) {
+///
+/// With [always], also when that was today.
+List<Statement> _freshness(
+  ExplainData data,
+  List<Subject> about, {
+  bool always = false,
+}) {
   final at = data.lastSync, today = data.book.today;
-  if (at == null ||
-      !about.any((s) => s is HealthSubject) ||
-      !DateTime.utc(at.year, at.month, at.day).isBefore(today.date)) {
-    return const [];
-  }
+  if (at == null || !about.any((s) => s is HealthSubject)) return const [];
   final day = LocalDay(at.year, at.month, at.day);
+  if (day.compareTo(today) >= 0) {
+    return [
+      if (always)
+        Statement(
+          subject: 'fitbit',
+          period: '$day',
+          text: 'Your Fitbit data was last read today.',
+        ),
+    ];
+  }
   return [
     Statement(
       subject: 'fitbit',
@@ -385,20 +517,33 @@ List<Statement> _freshness(ExplainData data, List<Subject> about) {
 /// of the daily health numbers, and no others.
 const starterNames = {'Water', 'Coffee', 'Meals', 'Mood'};
 
-/// Whether the AI may see [question]. Not with a word from the name of a
-/// medicine, a tag or a tracker of yours in it, also when that has a small
-/// typing mistake, and not with a word about medicine or illness.
+/// Whether the AI may see [question]. Not with a word about medicine or
+/// illness, and not with a word from the name of a medicine, a tag or a tracker
+/// of yours. A word with one slip counts too, if the one in the name has at
+/// least three letters, and so does a longer or shorter form of it.
 bool mayAskAi(String question, ExplainData data) {
   if (isAboutHealth(question)) return false;
-  final asked = nameWords(question);
+  final words = plainWords(question).split(' ');
+  final asked = {
+    ...nameWords(question),
+    // "T 4" for "T4", and "break up" for "breakup".
+    for (var i = 1; i < words.length; i++) words[i - 1] + words[i],
+  };
   // "Travelling" for a tag called "travel".
   bool starts(String a, String b) =>
-      min(a.length, b.length) >= 4 && (a.startsWith(b) || b.startsWith(a));
+      min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a));
   bool names(String name) {
     final telling = tellingWords(name);
     return telling.isEmpty
         ? howMuchNamed(question, name) > 0
-        : telling.any((t) => asked.any((a) => sameWord(a, t) || starts(a, t)));
+        : telling.any(
+            (t) => asked.any(
+              (a) =>
+                  a == t ||
+                  !isCommonWord(a) &&
+                      (sameWord(a, t, shortest: 3) || starts(a, t)),
+            ),
+          );
   }
 
   return ![
