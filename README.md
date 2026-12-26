@@ -52,9 +52,11 @@ flutter test
 | `lib/domain` | Plain rules: which day an entry belongs to, totals, goals. |
 | `lib/data` | The encrypted database, and every change the app can make to it. |
 | `lib/backup` | The locked backup file, and restoring it. |
-| `lib/platform` | The only code that touches the phone's key storage and file screen. An iPhone version starts here. |
+| `lib/platform` | The only code that touches the phone's key storage, file screen and home screen. An iPhone version starts here. |
+| `android/app/src/main/kotlin` | Draws the home screen widget, and passes its taps on to `lib/platform/home_screen.dart`. |
 | `lib/ui` | Screens. |
 
 - A day runs from 04:00 to 04:00 (`dayStartHour` in `lib/domain/day.dart`). Each entry stores its day, so changing this later needs a migration of old entries.
 - After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, so that a test can upgrade from every older version. Fitbit readings and medicines should get tables of their own.
+- The home screen widget is drawn while the app is closed, so what it shows can't stay in the encrypted database. It sits in the app's private storage in plain text: the names of up to four usuals, one day's totals and the last sync time, and for a short while the last tap. Never notes, tags or the words of an entry, though a usual saved without a name of its own is named after its words. It is deleted when you remove the last widget.
 - A new kind of data you enter by hand must also be added to `lib/backup/backup_service.dart`, or backups will leave it out.
