@@ -5,6 +5,22 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- For TestHealthData, which writes made-up records on an emulator. The real
+         app can only read. -->
+    <uses-permission android:name="android.permission.health.WRITE_STEPS"/>
+    <uses-permission android:name="android.permission.health.WRITE_DISTANCE"/>
+    <uses-permission android:name="android.permission.health.WRITE_EXERCISE"/>
+    <uses-permission android:name="android.permission.health.WRITE_SLEEP"/>
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE"/>
+    <uses-permission android:name="android.permission.health.WRITE_RESTING_HEART_RATE"/>
+    <uses-permission android:name="android.permission.health.WRITE_HEART_RATE_VARIABILITY"/>
+    <uses-permission android:name="android.permission.health.WRITE_RESPIRATORY_RATE"/>
     <!-- Tells the development app apart from the real one on your phone. -->
-    <application android:label="Everybit dev" tools:replace="android:label"/>
+    <application android:label="Everybit dev" tools:replace="android:label">
+        <!-- Only adb holds this permission. -->
+        <receiver
+            android:name=".TestHealthData"
+            android:exported="true"
+            android:permission="android.permission.DUMP"/>
+    </application>
 </manifest>

@@ -81,4 +81,7 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Writes test records, in development builds only. The same version as the
+    // health package uses.
+    debugImplementation("androidx.health.connect:connect-client:1.2.0-alpha06")
 }
