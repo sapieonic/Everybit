@@ -317,6 +317,16 @@ void main() {
       expect(await store.doses(today.addDays(1), today.addDays(9)), isEmpty);
     });
 
+    test('after a new day began still means the day it came for', () async {
+      await store.update(m, draft(['03:30']));
+      await sync();
+      wait(const Duration(hours: 22, minutes: 10)); // 04:10 on the 27th.
+      expect(screen(), ['03:30 Iron']);
+      await press(takenButton);
+      expect((await store.doses(today, today)).single.due, t('03:30'));
+      expect(await store.doses(today.addDays(1), today.addDays(9)), isEmpty);
+    });
+
     test('pressed twice, and in the app too, is one answer', () async {
       wait(const Duration(hours: 15, minutes: 3));
       final payload = phone.alarms.values
