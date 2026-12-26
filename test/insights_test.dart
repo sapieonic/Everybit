@@ -689,8 +689,8 @@ void main() {
         heart(wall(12), [(0, 90)]),
       ]);
       expect(r.heart, [
-        [(minute: 245.0, bpm: 65.0), (minute: 255.0, bpm: 80.0)],
-        [(minute: 485.0, bpm: 90.0)],
+        [(minute: 242.5, bpm: 65.0), (minute: 252.0, bpm: 80.0)],
+        [(minute: 480.0, bpm: 90.0)],
       ]);
       expect(r.latestHeart, (minute: 480.0, bpm: 90.0));
       expect((r.lowest, r.highest), (60, 90));

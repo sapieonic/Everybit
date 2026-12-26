@@ -86,6 +86,7 @@ enum ScoreMeasure {
   String formatTarget(double t) => switch (this) {
     restingHeartRate => t == 0 ? 'Your normal' : 'Normal +${formatNumber(t)}',
     variability => '${formatNumber(t)}% of normal',
+    steps => '${formatMetric(metric, t)} steps',
     _ => formatMetric(metric, t),
   };
 
@@ -95,7 +96,7 @@ enum ScoreMeasure {
       'Full points from ${formatMetric(metric, t)}. Less sleep gets that '
           'share of the points.',
     steps || exercise =>
-      'Full points from ${formatMetric(metric, t)} the day before. Less gets '
+      'Full points from ${formatTarget(t)} the day before. Less gets '
           'that share of the points.',
     restingHeartRate =>
       '${t == 0 ? 'Full points up to your normal.' : 'Full points up to ${formatNumber(t)} bpm above your normal.'} '
@@ -139,6 +140,9 @@ class ScoreRules {
   const ScoreRules({this.on = false, required this.parts});
 
   static const key = 'own_score';
+  static const notGoogles =
+      'This is your own score. It won’t match the ones in Google Health, which '
+      'use rules Google doesn’t share.';
 
   static final ScoreRules initial = ScoreRules(
     parts: [
@@ -239,7 +243,7 @@ class ScoredPart {
     }
     final shown = formatMetric(m.metric, v);
     if (!m.usesNormal) {
-      final target = formatMetric(m.metric, part.target);
+      final target = m.formatTarget(part.target);
       return '$shown of $target${m.fromDayBefore ? ', the day before' : ''}';
     }
     final n = normal;

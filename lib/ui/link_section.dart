@@ -1,0 +1,343 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../data/database.dart';
+import '../domain/daily.dart';
+import '../domain/health.dart';
+import '../domain/links.dart';
+import '../domain/metrics.dart';
+import '../domain/summary.dart';
+import '../domain/tracker_type.dart';
+import 'charts.dart';
+import 'common.dart';
+import 'insight_providers.dart';
+import 'theme.dart';
+
+/// A choice from a list that can be long.
+class Picker<T extends Object> extends StatelessWidget {
+  const Picker({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+  });
+  final String label;
+  final T? value;
+  final Map<T, String> options;
+  final ValueChanged<T> onChanged;
+
+  @override
+  Widget build(BuildContext context) => DropdownButtonFormField<T>(
+    // The field keeps its own value, so another one needs another field.
+    key: ValueKey((label, value)),
+    initialValue: value,
+    isExpanded: true,
+    itemHeight: null, // Grows with large text.
+    decoration: InputDecoration(labelText: label),
+    items: [
+      for (final MapEntry(:key, value: name) in options.entries)
+        DropdownMenuItem(
+          value: key,
+          child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+        ),
+    ],
+    onChanged: (v) {
+      if (v != null && v != value) onChanged(v);
+    },
+  );
+}
+
+/// Nights after days with a habit, next to nights after days without it.
+class LinkSection extends ConsumerWidget {
+  const LinkSection({
+    super.key,
+    required this.days,
+    required this.trackers,
+    required this.choice,
+  });
+  final List<DailySummary> days;
+  final List<Tracker> trackers;
+  final LinkChoice choice;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    void save(LinkChoice c) =>
+        trySaving(ScaffoldMessenger.of(context), () async {
+          await ref
+              .read(insightsStoreProvider)
+              .setPreference(LinkChoice.key, c.encode());
+          return true;
+        });
+    void setHabit(Habit h) =>
+        save(LinkChoice(habit: h, outcome: choice.outcome));
+
+    final habit = choice.habit;
+    final tracker = trackers.where((t) => t.id == habit?.trackerId).firstOrNull;
+    final options = {
+      for (final t in trackers)
+        if (t == tracker || days.any((d) => d.trackers.containsKey(t.id)))
+          't:${t.id}': t.name,
+      for (final tag in {
+        for (final d in days) ...d.tags,
+        ?habit?.tag,
+      }.toList()..sort())
+        '#:$tag': 'Tagged “$tag”',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Habits and nights', style: text.titleMedium),
+        const SizedBox(height: 4),
+        Text(
+          'Compares the nights after days with a habit to the nights after '
+          'days without it.',
+          style: text.bodySmall,
+        ),
+        const SizedBox(height: 16),
+        if (options.isEmpty)
+          const Text('Log something first, then choose it here.')
+        else ...[
+          Picker<String>(
+            label: 'Habit',
+            value: tracker != null
+                ? 't:${tracker.id}'
+                : habit?.tag == null
+                ? null
+                : '#:${habit!.tag}',
+            options: options,
+            onChanged: (id) => setHabit(
+              id.startsWith('#:')
+                  ? Habit.tag(id.substring(2))
+                  : _usual(trackers.firstWhere((t) => t.id == id.substring(2))),
+            ),
+          ),
+          if (tracker != null && habit != null) ...[
+            const SizedBox(height: 8),
+            _HabitDetails(
+              key: ValueKey((tracker.id, habit.kind)),
+              tracker: tracker,
+              habit: habit,
+              usualAmount: _usualAmount(tracker),
+              onChanged: setHabit,
+            ),
+          ],
+          const SizedBox(height: 16),
+          Picker<DayMetric>(
+            label: 'Compare by',
+            value: choice.outcome,
+            options: {for (final m in linkOutcomes) m: healthLabel(m)},
+            onChanged: (m) => save(LinkChoice(habit: habit, outcome: m)),
+          ),
+          const SizedBox(height: 20),
+          if (habit == null)
+            const Text('Choose a habit to see the comparison.')
+          else
+            _Result(
+              findLink(
+                habit,
+                choice.outcome,
+                days,
+                trackers,
+                clock: (m) =>
+                    formatTime(context, DateTime.utc(2000, 1, 1, 0, m)),
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+
+  /// The question asked first about a tracker.
+  static Habit _usual(Tracker t) => switch (t.type) {
+    TrackerType.yesNo => Habit.yes(t.id),
+    TrackerType.rating => Habit.rated(t.id, 4),
+    _ => Habit.logged(t.id),
+  };
+
+  /// A sensible amount to start from: your goal, or an ordinary day.
+  double _usualAmount(Tracker t) {
+    if (t.goalValue case final goal? when goal > 0) return goal;
+    final totals = [
+      for (final d in days)
+        if (d.trackers[t.id] case final s?) s.total,
+    ]..sort();
+    return totals.isEmpty ? 1 : totals[totals.length ~/ 2];
+  }
+}
+
+/// Asks what counts: any at all, an amount, a rating or a time of day.
+class _HabitDetails extends StatefulWidget {
+  const _HabitDetails({
+    super.key,
+    required this.tracker,
+    required this.habit,
+    required this.usualAmount,
+    required this.onChanged,
+  });
+  final Tracker tracker;
+  final Habit habit;
+  final double usualAmount;
+  final ValueChanged<Habit> onChanged;
+
+  @override
+  State<_HabitDetails> createState() => _HabitDetailsState();
+}
+
+class _HabitDetailsState extends State<_HabitDetails> {
+  late final _amount = TextEditingController(
+    text: widget.habit.kind == HabitKind.atLeast
+        // No thousands separator, which the field would refuse.
+        ? formatNumber(widget.habit.number!).replaceAll(',', '')
+        : '',
+  );
+  String? _error;
+
+  static const _afternoon = 15 * 60;
+
+  @override
+  void dispose() {
+    _amount.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final (t, h) = (widget.tracker, widget.habit);
+    final kinds = Habit.kindsFor(t.type);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (kinds.length > 1)
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final k in kinds)
+                ChoiceChip(
+                  label: Text(switch (k) {
+                    HabitKind.atLeast => 'An amount',
+                    HabitKind.after => 'After a time',
+                    _ => 'Any at all',
+                  }),
+                  selected: h.kind == k,
+                  onSelected: (_) {
+                    if (h.kind == k) return;
+                    widget.onChanged(switch (k) {
+                      HabitKind.atLeast => Habit.atLeast(
+                        t.id,
+                        widget.usualAmount,
+                      ),
+                      HabitKind.after => Habit.after(t.id, _afternoon),
+                      _ => Habit.logged(t.id),
+                    });
+                  },
+                ),
+            ],
+          ),
+        if (h.kind == HabitKind.rated)
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final n in const [2, 3, 4, 5])
+                ChoiceChip(
+                  label: Text(n == 5 ? '5' : '$n or more'),
+                  selected: h.number == n,
+                  onSelected: (_) =>
+                      widget.onChanged(Habit.rated(t.id, n.toDouble())),
+                ),
+            ],
+          ),
+        if (h.kind == HabitKind.atLeast) ...[
+          const SizedBox(height: 8),
+          TextField(
+            controller: _amount,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: [LengthLimitingTextInputFormatter(10)],
+            decoration: InputDecoration(
+              labelText: 'At least, over the whole day',
+              suffixText: t.unit,
+              errorText: _error,
+              errorMaxLines: 3,
+            ),
+            onChanged: (typed) {
+              final n = parseNumber(typed);
+              final ok = n != null && n > 0;
+              setState(
+                () =>
+                    _error = ok ? null : 'Enter an amount, such as 250 or 1.5.',
+              );
+              if (ok) widget.onChanged(Habit.atLeast(t.id, n));
+            },
+          ),
+        ],
+        if (h.kind == HabitKind.after)
+          ActionChip(
+            avatar: const Icon(Icons.schedule, size: 18),
+            label: Text('After ${_clock(context, h.number!.toInt())}'),
+            tooltip: 'Change the time',
+            onPressed: () async {
+              final now = h.number!.toInt();
+              final picked = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay(hour: now ~/ 60, minute: now % 60),
+              );
+              if (picked == null) return;
+              widget.onChanged(
+                Habit.after(t.id, picked.hour * 60 + picked.minute),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  static String _clock(BuildContext context, int m) =>
+      formatTime(context, DateTime.utc(2000, 1, 1, 0, m));
+}
+
+class _Result extends StatelessWidget {
+  const _Result(this.r);
+  final LinkResult r;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final p = Palette.of(context);
+    final averages = [r.withHabit.average, r.withoutHabit.average];
+    final most = averages.nonNulls.fold(0.0, (a, b) => b > a ? b : a);
+    Widget side(String name, double? average, int count, Color colour) =>
+        LabelledBar(
+          name: name,
+          below: count == 1 ? '1 day' : '$count days',
+          value: average == null ? '–' : formatMetric(r.outcome, average),
+          fraction: average == null || most <= 0 ? null : average / most,
+          colour: colour,
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(r.headline, style: text.titleLarge),
+        const SizedBox(height: 8),
+        side(r.withName, r.withHabit.average, r.withHabit.count, p.apricot),
+        side(
+          r.withoutName,
+          r.withoutHabit.average,
+          r.withoutHabit.count,
+          p.violet,
+        ),
+        const SizedBox(height: 8),
+        Text(r.detail),
+        const SizedBox(height: 6),
+        const Text('${LinkResult.caution}.'),
+        const SizedBox(height: 6),
+        Text(
+          'Averages from the last '
+          '${LinkResult.nights} days. Days you logged nothing are left out.',
+          style: text.bodySmall,
+        ),
+      ],
+    );
+  }
+}

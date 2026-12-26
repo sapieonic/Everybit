@@ -52,6 +52,7 @@ class DayReadings {
         at.add(Duration(minutes: r.offsetMinutes));
 
     final sums = List.filled(_day ~/ bucket, 0.0);
+    final minutes = List.filled(_day ~/ bucket, 0.0);
     final counts = List.filled(_day ~/ bucket, 0);
     HeartPoint? latest;
     double? lowest, highest;
@@ -65,6 +66,7 @@ class DayReadings {
           final m = from + s.second / 60;
           if (m < 0 || m >= _day) continue;
           sums[m ~/ bucket] += s.bpm;
+          minutes[m ~/ bucket] += m;
           counts[m ~/ bucket]++;
           if (latest == null || m >= latest.minute) {
             latest = (minute: m, bpm: s.bpm);
@@ -89,7 +91,7 @@ class DayReadings {
     final heart = <List<HeartPoint>>[];
     for (var i = 0; i < counts.length; i++) {
       if (counts[i] == 0) continue;
-      final p = (minute: (i + .5) * bucket, bpm: sums[i] / counts[i]);
+      final p = (minute: minutes[i] / counts[i], bpm: sums[i] / counts[i]);
       if (heart.isNotEmpty && p.minute - heart.last.last.minute <= longestGap) {
         heart.last.add(p);
       } else {
