@@ -81,4 +81,7 @@ flutter {
 
 dependencies {
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Explain: Gemini Nano, which runs on the phone. See PhoneAi.kt.
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }

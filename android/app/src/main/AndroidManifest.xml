@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <application
         android:label="Everybit"
         android:allowBackup="false"
@@ -33,6 +34,28 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Explain uses Google's library for the AI in Android (PhoneAi.kt).
+             The library reports its own use to Google through a part called
+             "transport". That could never send anything, as Everybit has no
+             internet permission, but it would save its reports on the phone
+             and keep trying. Without TransportBackendDiscovery, it finds
+             nowhere to send a report and drops it at once, with only a line
+             in the log. The other two only do the sending later. -->
+        <service
+            android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
+            tools:node="remove" />
+        <service
+            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService"
+            tools:node="remove" />
+        <receiver
+            android:name="com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"
+            tools:node="remove" />
+        <!-- Starts the library each time the app opens, on every phone.
+             PhoneAi.kt starts it instead, only when Explain needs it. -->
+        <provider
+            android:name="com.google.mlkit.common.internal.MlKitInitProvider"
+            android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

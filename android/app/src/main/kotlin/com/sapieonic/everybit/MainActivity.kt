@@ -1,6 +1,20 @@
 package com.sapieonic.everybit
 
 import io.flutter.embedding.android.FlutterFragmentActivity
+import io.flutter.embedding.engine.FlutterEngine
 
 // Health Connect's permission screen needs a FragmentActivity.
-class MainActivity : FlutterFragmentActivity()
+class MainActivity : FlutterFragmentActivity() {
+    private var phoneAi: PhoneAi? = null
+
+    override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
+        super.configureFlutterEngine(flutterEngine)
+        phoneAi = PhoneAi(this, flutterEngine.dartExecutor.binaryMessenger)
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        phoneAi?.close()
+        phoneAi = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+}
