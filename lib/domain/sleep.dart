@@ -1,0 +1,118 @@
+import '../data/database.dart';
+import 'health.dart';
+
+/// One stretch of a stage, as wall-clock times.
+typedef StageStretch = ({SleepStage stage, DateTime from, DateTime to});
+
+/// Sleep that belongs together: one record, or several with short breaks.
+class SleepBlock {
+  SleepBlock._(this._records) {
+    for (final r in _records) {
+      final start = _wallStart(r);
+      final detail = r.detail;
+      if (detail == null) continue;
+      for (final s in SleepDetail.decode(detail).stages) {
+        if (s.to <= s.from) continue;
+        stages.add((
+          stage: s.stage,
+          from: start.add(Duration(seconds: s.from)),
+          to: start.add(Duration(seconds: s.to)),
+        ));
+      }
+    }
+  }
+
+  final List<HealthRecord> _records;
+
+  /// Oldest first. Empty when the Fitbit shared none.
+  final List<StageStretch> stages = [];
+
+  DateTime get start => _wallStart(_records.first);
+  DateTime get end =>
+      start.add(_records.last.endAt.difference(_records.first.startAt));
+
+  /// How many records it is made of. The time between them is not sleep.
+  int get pieces => _records.length;
+
+  /// Minutes between the start and end of each record.
+  late final double inBed = _records.fold(0, (sum, r) => sum + _length(r));
+
+  /// Minutes awake, as far as the stages say.
+  double get _awake => minutesOf(SleepStage.awake);
+
+  /// Whether light, deep and REM are known.
+  bool get hasStages => stages.any(
+    (s) => s.stage != SleepStage.asleep && s.stage != SleepStage.awake,
+  );
+
+  /// With stages, their sum without the time awake. Without any, the whole
+  /// time, as nothing says how much of it you were awake.
+  late final double asleep = stages.any((s) => s.stage.isAsleep)
+      ? SleepStage.values
+            .where((s) => s.isAsleep)
+            .fold(0, (sum, s) => sum + minutesOf(s))
+      : inBed - _awake;
+
+  double minutesOf(SleepStage stage) => stages
+      .where((s) => s.stage == stage)
+      .fold(0, (sum, s) => sum + s.to.difference(s.from).inSeconds / 60);
+
+  static DateTime _wallStart(HealthRecord r) =>
+      r.startAt.add(Duration(minutes: r.offsetMinutes));
+  static double _length(HealthRecord r) =>
+      r.endAt.difference(r.startAt).inSeconds / 60;
+}
+
+/// The night you woke up from on a day, and the naps of that day.
+class DaySleep {
+  DaySleep._(this.night, this.naps);
+
+  final SleepBlock? night;
+  final List<SleepBlock> naps;
+
+  /// Breaks shorter than this, such as an hour awake at 03:00, are part of the
+  /// same night.
+  static const longestBreak = Duration(hours: 2);
+
+  /// Sleep that starts between these hours and is shorter than
+  /// [longestNap] is a nap. Longer sleep by day is a night, for anyone who
+  /// works nights.
+  static const napFrom = 9, napUntil = 20, longestNap = 3 * 60;
+
+  factory DaySleep.of(List<HealthRecord> records) {
+    final sorted = [...records]..sort((a, b) => a.startAt.compareTo(b.startAt));
+    // The same sleep can be there twice, for example as an edited copy. The
+    // longer one wins, so that no hour counts twice.
+    final kept = <HealthRecord>[];
+    for (final r in sorted) {
+      if (!r.endAt.isAfter(r.startAt)) continue;
+      if (kept.isEmpty || !r.startAt.isBefore(kept.last.endAt)) {
+        kept.add(r);
+      } else if (SleepBlock._length(r) > SleepBlock._length(kept.last)) {
+        kept.last = r;
+      }
+    }
+    final groups = <List<HealthRecord>>[];
+    for (final r in kept) {
+      if (groups.isNotEmpty &&
+          r.startAt.difference(groups.last.last.endAt) <= longestBreak) {
+        groups.last.add(r);
+      } else {
+        groups.add([r]);
+      }
+    }
+    final blocks = [for (final g in groups) SleepBlock._(g)];
+    bool isNap(SleepBlock b) =>
+        b.start.hour >= napFrom &&
+        b.start.hour < napUntil &&
+        b.inBed < longestNap;
+    SleepBlock? night;
+    for (final b in blocks) {
+      if (!isNap(b) && (night == null || b.asleep > night.asleep)) night = b;
+    }
+    return DaySleep._(night, [
+      for (final b in blocks)
+        if (b != night) b,
+    ]);
+  }
+}
