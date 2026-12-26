@@ -7,6 +7,9 @@ import 'domain/day.dart';
 import 'ui/add_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
+import 'ui/medicine_form.dart';
+import 'ui/medicine_providers.dart';
+import 'ui/medicines_screen.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
@@ -21,6 +24,14 @@ class EverybitApp extends ConsumerStatefulWidget {
 
 class _EverybitAppState extends ConsumerState<EverybitApp> {
   late final GoRouter _router = _buildRouter();
+
+  @override
+  void initState() {
+    super.initState();
+    followReminders(ref, () {
+      if (_router.state.uri.path != '/medicines') _router.push('/medicines');
+    });
+  }
 
   @override
   void dispose() {
@@ -85,6 +96,12 @@ GoRouter _buildRouter() => GoRouter(
     GoRoute(
       path: '/tracker/:id',
       builder: (_, s) => TrackerForm(trackerId: s.pathParameters['id']),
+    ),
+    GoRoute(path: '/medicines', builder: (_, _) => const MedicinesScreen()),
+    GoRoute(path: '/medicine', builder: (_, _) => const MedicineForm()),
+    GoRoute(
+      path: '/medicine/:id',
+      builder: (_, s) => MedicineForm(medicineId: s.pathParameters['id']),
     ),
   ],
 );

@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../backup/backup_codec.dart';
 import '../backup/backup_service.dart';
 import 'common.dart';
+import 'medicine_providers.dart';
 import 'providers.dart';
 
 String _count(int n, String one, String many) =>
@@ -78,6 +79,12 @@ class _DataScreenState extends ConsumerState<DataScreen> {
     );
     if (backup == null || !mounted) return;
     final now = await ref.read(repositoryProvider).counts();
+    // An older backup may have no medicines, and then yours would go.
+    final mine = (await ref.read(medicineStoreProvider).medicines()).length;
+    final medicines = mine == 0 && backup.medicines.isEmpty
+        ? ''
+        : 'Medicines are replaced too: $mine now, '
+              '${backup.medicines.length} in the backup. ';
     if (!mounted) return;
     final made = backup.madeAt.toLocal();
     final sure = await showDialog<bool>(
@@ -92,6 +99,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           'It replaces the '
           '${_count(now.trackers, 'tracker', 'trackers')} and '
           '${_count(now.entries, 'entry', 'entries')} in the app now. '
+          '$medicines'
           'You can’t undo this.',
         ),
         actions: [

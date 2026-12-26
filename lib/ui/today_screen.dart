@@ -7,6 +7,7 @@ import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'day_line.dart';
+import 'medicines_screen.dart';
 import 'providers.dart';
 import 'theme.dart';
 
@@ -92,6 +93,7 @@ class TodayScreen extends ConsumerWidget {
             onTap: () => context.go('/data'),
           ),
         ],
+        MedicinesTile(day: day),
         const SizedBox(height: 16),
         DayLine(summaries: all),
         const SizedBox(height: 12),
