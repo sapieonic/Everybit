@@ -8,6 +8,11 @@ import '../data/database.dart';
 import '../data/open_database.dart';
 import 'key_store.dart';
 
+/// The shape of [withSavedData], so that tests can hand over a database.
+typedef OpenData = Future<T?> Function<T>(
+  Future<T> Function(EverybitDatabase db) work,
+);
+
 const _portName = 'everybit_saved_in_background';
 
 /// Runs [work] with the saved data while the app itself may be closed, then

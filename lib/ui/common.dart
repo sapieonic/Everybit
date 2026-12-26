@@ -6,6 +6,8 @@ import '../domain/day.dart';
 import '../domain/tracker_type.dart';
 import 'theme.dart';
 
+export '../domain/quick_items.dart' show shorten;
+
 String formatTime(BuildContext context, DateTime wall) =>
     DateFormat(MediaQuery.alwaysUse24HourFormatOf(context) ? 'HH:mm' : 'h:mm a')
         .format(wall);
@@ -36,12 +38,6 @@ String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
   'Yesterday' => ' to yesterday',
   final name => ' to $name',
 };
-
-/// Long words cut to one line's worth, for messages and names of usuals.
-String shorten(String words) {
-  final line = words.trim().replaceAll(RegExp(r'\s+'), ' ').characters;
-  return line.length <= 40 ? '$line' : '${line.take(40).string.trimRight()}…';
-}
 
 /// Shows a short message, with Undo when the change can be taken back.
 void showMessage(

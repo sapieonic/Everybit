@@ -122,7 +122,7 @@ class _SummaryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final (big, small) = _value();
+    final (big, small) = s.value;
     final below = _below();
     return Semantics(
       button: true,
@@ -171,35 +171,6 @@ class _SummaryRow extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  (String, String?) _value() {
-    final t = s.tracker;
-    switch (t.type) {
-      case TrackerType.amount:
-        var total = s.total, goal = t.goalValue, unit = t.unit ?? '';
-        if (unit.toLowerCase() == 'ml' && (goal ?? total) >= 1000) {
-          total /= 1000;
-          goal = goal == null ? null : goal / 1000;
-          unit = 'L';
-        }
-        if (goal == null) {
-          return s.isEmpty ? ('–', null) : (formatNumber(total), unit);
-        }
-        final word = t.goalKind == GoalKind.atMost ? 'of at most' : 'of';
-        return (
-          formatNumber(total),
-          '$word ${formatNumber(goal)} $unit'.trimRight(),
-        );
-      case TrackerType.yesNo:
-        return (s.anyYes == null ? '–' : (s.anyYes! ? 'Yes' : 'No'), null);
-      case TrackerType.rating:
-        return s.isEmpty
-            ? ('–', null)
-            : (s.average!.toStringAsFixed(s.count == 1 ? 0 : 1), 'of 5');
-      case TrackerType.words:
-        return s.isEmpty ? ('–', null) : ('${s.count}', 'logged');
-    }
   }
 
   String? _below() {

@@ -17,4 +17,10 @@ class MainActivity : FlutterFragmentActivity() {
         phoneAi = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
+
+    // Any app may start this activity. It must not choose the screen that opens.
+    // The widget's own links go through HomeScreenTarget, a fixed list.
+    override fun getInitialRoute(): String? = null
+
+    override fun shouldHandleDeeplinking(): Boolean = false
 }
