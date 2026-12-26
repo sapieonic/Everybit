@@ -36,9 +36,14 @@ enum HealthProblem {
 /// * A bookmark is saved in the same transaction as the data it follows. After
 ///   a crash or an error, the old one is still there and the same step is
 ///   repeated. Records are saved by their ID, so repeating changes nothing.
+/// * The list of changes isn't complete. Android 14's Health Connect leaves out
+///   records that were deleted by a stretch of time instead of one by one. So
+///   once a day, and on "Sync now", the last 30 days are read again and
+///   compared, but only a week of heart rate, which is far more to read. If
+///   something has gone unannounced, everything older is compared too.
 ///
 /// Each sync has two parts. First comes what is new, for every kind. Then come
-/// older days, in pieces, for as long as there are any left to read.
+/// older days, in pieces, for as long as there are any left to read or compare.
 class HealthSync {
   HealthSync(this._source, this._store, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
@@ -62,6 +67,10 @@ class HealthSync {
   /// asked for with the extra permission.
   static const _daysBack = 30;
   static const _historyDaysBack = 365;
+
+  /// How often to compare. A little less than a day, so that opening the app
+  /// each morning is enough.
+  static const _compareEvery = Duration(hours: 20);
 
   /// After a longer pause, heart rate is read by the day instead.
   static const _changesOfHeartRate = Duration(days: 2);
@@ -229,6 +238,9 @@ class HealthSync {
       }
       try {
         await _syncKind(kind, sync);
+        if (sync != null) {
+          await _compareAgain(kind, access.history, force: force);
+        }
         worked = true;
       } on HealthSourceException catch (e) {
         if (e.trouble == HealthTrouble.denied && await _switchedOff(kind)) {
@@ -302,12 +314,14 @@ class HealthSync {
     final read = await _read(kind, from);
     final KindSync after;
     if (sync == null) {
-      after = KindSync(bookmark: read.bookmark, first: from, at: read.to);
+      after = _started(read, from);
     } else {
       after = sync
           .copyWith(
             bookmark: read.bookmark,
             at: read.to,
+            compared: paused ? null : read.to,
+            downTo: paused ? null : () => null,
             // Anything older may have changed too. A bookmark lasts a month, so
             // one that fails sooner didn't expire: often there was simply too
             // much new data, such as months that Google Health added at once.
@@ -320,6 +334,52 @@ class HealthSync {
           .filled(from, _today().addDays(1));
     }
     await _save(kind, read, after);
+  }
+
+  static KindSync _started(_Read read, LocalDay first) => KindSync(
+    bookmark: read.bookmark,
+    first: first,
+    at: read.to,
+    compared: read.to,
+  );
+
+  /// Has the recent days compared again when it is time for it. That happens in
+  /// [_readOlder].
+  Future<void> _compareAgain(
+    HealthKind kind,
+    HistoryAccess access, {
+    required bool force,
+  }) async {
+    final sync = (await _store.kindSyncs())[kind]!;
+    final now = _now();
+    final since = sync.compared == null ? null : now.difference(sync.compared!);
+    if (!force && since != null && !since.isNegative && since < _compareEvery) {
+      return;
+    }
+    final recent = _today().addDays(
+      1 - (kind == HealthKind.heartRate ? _firstDays : _daysBack),
+    );
+    final everything =
+        sync.downTo == null && sync.checked.compareTo(_limit(sync, access)) > 0;
+    // Finish that first, or it might start over every day.
+    if (everything && sync.checked.compareTo(recent) <= 0) return;
+    await _store.saveSync(
+      kind,
+      sync.copyWith(
+        checked: _today().addDays(1),
+        downTo: () => everything ? null : recent,
+        compared: now,
+      ),
+    );
+  }
+
+  /// The earliest day to compare. With the history permission, this goes on to
+  /// where it was out of reach before.
+  LocalDay _limit(KindSync sync, HistoryAccess access) {
+    final limit = access == HistoryAccess.on
+        ? sync.first
+        : _later(sync.first, _today().addDays(1 - _daysBack));
+    return sync.downTo == null ? limit : _later(limit, sync.downTo!);
   }
 
   Future<void> _save(HealthKind kind, _Read read, KindSync after) async {
@@ -336,6 +396,7 @@ class HealthSync {
           ? null
           : _store.zone.startOf(_today().addDays(1 - _daysBack)),
       sync: after,
+      ifGone: after.copyWith(downTo: () => null),
     );
   }
 
@@ -464,9 +525,8 @@ class HealthSync {
       );
     }
 
-    // Days saved before the bookmark was lost, and any gap among them. With the
-    // history permission, this goes on to where it was out of reach before.
-    final limit = history ? sync.first : _later(sync.first, oldest);
+    // Days saved earlier, and any gap among them.
+    final limit = _limit(sync, access);
     if (sync.checked.compareTo(limit) > 0) {
       return piece(sync.checked, limit, (from) => sync.copyWith(checked: from));
     }
@@ -504,10 +564,7 @@ class HealthSync {
         continue;
       }
       read.seen.forEach((a, at) => _latest(seen, a, at));
-      reads[kind] = (
-        records: read.records,
-        sync: KindSync(bookmark: read.bookmark, first: first, at: read.to),
-      );
+      reads[kind] = (records: read.records, sync: _started(read, first));
     }
     if (reads.isEmpty) return HealthProblem.failed;
     await _store.replaceAll(app, reads, seen: seen);

@@ -115,7 +115,7 @@ class _Connected extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Text(
                   sync.stage == SyncStage.readingOlder
-                      ? 'Adding older days…'
+                      ? 'Reading older days…'
                       : 'Looking for new data…',
                   style: text.bodySmall,
                 ),

@@ -184,6 +184,7 @@ class HealthStore {
     required DateTime from,
     required DateTime to,
     required KindSync sync,
+    KindSync? ifGone,
     DateTime? goneFrom,
     Map<String, DateTime> seen = const {},
   }) => db.transaction(() async {
@@ -197,17 +198,22 @@ class HealthStore {
                   r.startAt.isSmallerThanValue(_ms(to)),
             ))
             .get();
+    final gone = {
+      for (final r in before)
+        if (!ids.contains(r.id)) r.id,
+    };
     await _save(
       kind,
       records: records,
-      deleted: {
-        for (final r in before)
-          if (!ids.contains(r.id)) r.id,
-      },
-      sync: sync,
+      deleted: gone,
+      sync: gone.isEmpty ? sync : ifGone ?? sync,
       seen: seen,
     );
   });
+
+  /// Notes how far a kind has come, without any records.
+  Future<void> saveSync(HealthKind kind, KindSync sync) =>
+      _set(_kindKey(kind), sync.encode());
 
   /// Saves one page of changes together with the bookmark that follows it, so
   /// that a crash can neither skip a change nor lose one.

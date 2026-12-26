@@ -134,6 +134,8 @@ class KindSync {
     required this.first,
     required this.at,
     LocalDay? checked,
+    this.downTo,
+    this.compared,
     this.gaps = const [],
     this.lapsed = false,
   }) : checked = checked ?? first;
@@ -147,6 +149,13 @@ class KindSync {
       at: DateTime.fromMillisecondsSinceEpoch(m['at'] as int, isUtc: true),
       // Earlier versions had no such notes.
       checked: m['checked'] == null ? null : day(m['checked']),
+      downTo: m['downTo'] == null ? null : day(m['downTo']),
+      compared: m['compared'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(
+              m['compared'] as int,
+              isUtc: true,
+            ),
       gaps: [
         for (final g in m['gaps'] as List? ?? const [])
           (from: day((g as List).first), to: day(g.last)),
@@ -165,10 +174,16 @@ class KindSync {
   /// When the saved copy was last up to date.
   final DateTime at;
 
-  /// The bookmark was lost, and only the days from here on have been compared
-  /// with Health Connect since. Those from [first] up to here still have to be.
-  /// The same as [first] when there is nothing to do.
+  /// The saved copy is being compared with Health Connect, going back in time,
+  /// and only the days from here on are done. Those from [first], or from
+  /// [downTo] if that is later, up to here still have to be.
   final LocalDay checked;
+
+  /// Where the comparison may stop, or null to go on to [first].
+  final LocalDay? downTo;
+
+  /// When the last comparison started.
+  final DateTime? compared;
 
   /// Days after [first] that were never read as a whole, oldest first. Either
   /// that is still to come, or they are out of reach without the history
@@ -187,6 +202,8 @@ class KindSync {
     LocalDay? first,
     DateTime? at,
     LocalDay? checked,
+    LocalDay? Function()? downTo,
+    DateTime? compared,
     List<DaySpan>? gaps,
     bool? lapsed,
   }) => KindSync(
@@ -194,6 +211,8 @@ class KindSync {
     first: first ?? this.first,
     at: at ?? this.at,
     checked: checked ?? this.checked,
+    downTo: downTo == null ? this.downTo : downTo(),
+    compared: compared ?? this.compared,
     gaps: gaps ?? this.gaps,
     lapsed: lapsed ?? this.lapsed,
   );
@@ -230,6 +249,8 @@ class KindSync {
     'first': '$first',
     'at': at.millisecondsSinceEpoch,
     'checked': '$checked',
+    if (downTo != null) 'downTo': '$downTo',
+    if (compared != null) 'compared': compared!.millisecondsSinceEpoch,
     'gaps': [
       for (final g in gaps) ['${g.from}', '${g.to}'],
     ],

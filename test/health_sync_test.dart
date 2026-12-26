@@ -120,10 +120,14 @@ void main() {
     expect(await sync.run(), isNull);
     expect(await stepsOn(364), 5);
     expect(await ids(), ['old']);
-    source.calls.clear();
+    source.reads.clear();
     later(const Duration(days: 2));
     expect(await sync.run(), isNull);
-    expect(source.calls.where((c) => c.startsWith('read')), isEmpty);
+    // Only the last days are compared, not the whole year.
+    final earliest = source.reads
+        .map((r) => r.from)
+        .reduce((a, b) => a.isBefore(b) ? a : b);
+    expect(now.difference(earliest).inDays, 30);
   });
 
   test('history allowed later is added to what is there', () async {
@@ -291,6 +295,107 @@ void main() {
     },
   );
 
+  group('a record deleted without a word', () {
+    Future<void> start() async {
+      for (final back in [0, 3, 25]) {
+        source.put(walk('$back', back, 100));
+      }
+      await connect();
+      await sync.run();
+      expect(await ids(), containsAll(['0', '25', '3']));
+    }
+
+    test('goes within a day', () async {
+      await start();
+      source
+        ..deleteUnannounced('3')
+        ..deleteUnannounced('25');
+      later(const Duration(hours: 1));
+      await sync.run();
+      expect(await stepsOn(3), 100);
+      later(const Duration(hours: 20));
+      expect(await sync.run(), isNull);
+      expect(await ids(), ['0']);
+      expect(await stepsOn(3), isNull);
+      expect(await stepsOn(25), isNull);
+
+      // And not again until the next day.
+      source.reads.clear();
+      later(const Duration(hours: 1));
+      await sync.run();
+      expect(source.reads, isEmpty);
+    });
+
+    test('goes at once with Sync now, also today', () async {
+      await start();
+      source.deleteUnannounced('0');
+      later(const Duration(minutes: 1));
+      expect(await sync.run(force: true), isNull);
+      expect(await ids(), ['25', '3']);
+      expect(await stepsOn(0), isNull);
+    });
+
+    test('has everything older compared too', () async {
+      source.history = HistoryAccess.on;
+      source.put(walk('200', 200, 100));
+      await start();
+      source.deleteUnannounced('200');
+      later(const Duration(days: 1));
+      await sync.run();
+      // Nothing recent has gone, so there is no reason to look that far.
+      expect(await ids(), contains('200'));
+      source.deleteUnannounced('25');
+      later(const Duration(days: 1));
+      expect(await sync.run(), isNull);
+      expect(await ids(), ['0', '3']);
+    });
+
+    test('is found although the app is closed in the middle', () async {
+      source.history = HistoryAccess.on;
+      await start();
+      for (final back in [3, 25]) {
+        source.deleteUnannounced('$back');
+      }
+      var reads = 0;
+      source.before = (call) async {
+        if (call == 'read steps' && ++reads == 2) {
+          throw const HealthSourceException(HealthTrouble.denied);
+        }
+      };
+      later(const Duration(days: 1));
+      await sync.run();
+      expect(await ids(), ['0', '25']);
+      source.before = null;
+      sync = HealthSync(source, store, now: () => now);
+      later(const Duration(hours: 1));
+      expect(await sync.run(), isNull);
+      expect(await ids(), ['0']);
+    });
+
+    test('may be too old to be shown, and then it stays', () async {
+      source.history = HistoryAccess.on;
+      source.put(walk('60', 60, 100));
+      await start();
+      source.history = HistoryAccess.off;
+      source.deleteUnannounced('3');
+      later(const Duration(days: 1));
+      expect(await sync.run(), isNull);
+      expect(await ids(), ['0', '25', '60']);
+    });
+
+    test('is looked for in a week of heart rate only', () async {
+      await start();
+      source.reads.clear();
+      later(const Duration(days: 1));
+      await sync.run();
+      final from = [
+        for (final r in source.reads)
+          if (r.kind == HealthKind.heartRate) r.from,
+      ].reduce((a, b) => a.isBefore(b) ? a : b);
+      expect(now.difference(from).inDays, 7);
+    });
+  });
+
   group('an expired bookmark', () {
     test('rereads the missing days and drops what has gone', () async {
       source.put(walk('a', 1, 100));
@@ -367,7 +472,9 @@ void main() {
       today.addDays(1),
       today.addDays(9),
     ]);
-    expect(source.reads.where((r) => r.kind == heart), hasLength(1));
+    for (final r in source.reads.where((r) => r.kind == heart)) {
+      expect(now.difference(r.from).inDays, lessThanOrEqualTo(12));
+    }
 
     // After more than two weeks, the older days follow in pieces.
     later(const Duration(days: 20));
@@ -672,7 +779,10 @@ void main() {
       await sync.run();
       expect(source.calls, isEmpty);
       await sync.run(force: true);
-      expect(source.calls, hasLength(HealthKind.values.length));
+      expect(
+        source.calls.where((c) => c.startsWith('changes')),
+        hasLength(HealthKind.values.length),
+      );
       source.calls.clear();
       later(const Duration(minutes: 6));
       await sync.run();

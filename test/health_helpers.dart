@@ -119,6 +119,9 @@ class FakeHealthSource implements HealthSource {
     _log.add((kind: r.kind, id: id, deleted: true));
   }
 
+  /// Like deleting a stretch of time: the list of changes doesn't mention it.
+  void deleteUnannounced(String id) => records.remove(id)!;
+
   Future<void> _call(String name, HealthKind kind) async {
     final call = '$name ${kind.code}';
     calls.add(call);
