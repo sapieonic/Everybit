@@ -2,6 +2,7 @@ import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/health_connection.dart';
 import 'package:everybit/platform/health_source.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health/health.dart';
 
@@ -168,6 +169,109 @@ void main() {
       expect((c.bookmark, c.hasMore, c.expired), ('next', true, false));
     },
   );
+
+  test('a record deleted and written again is read again', () async {
+    // The page doesn't tell which came last.
+    for (final exists in [true, false]) {
+      reply = (c) => c.method == 'getChanges'
+          ? {
+              'changes': [
+                {
+                  'type': 'upsert',
+                  'dataTypeKey': 'WEIGHT',
+                  'dataPoint': point('kg', t(5), t(5), {'value': 70}),
+                },
+                {'type': 'delete', 'recordId': 'kg'},
+              ],
+              'nextChangesToken': 'next',
+              'hasMore': false,
+              'changesTokenExpired': false,
+            }
+          : page([
+              if (exists) point('kg', t(5), t(5), {'value': 71}),
+            ]);
+      final c = await source.changes(HealthKind.weight, 'token');
+      expect([for (final r in c.records) r.number], [if (exists) 71]);
+      expect(c.deleted, {if (!exists) 'kg'});
+    }
+  });
+
+  group('off screen, "there is nothing" is not believed', () {
+    void go(List<AppLifecycleState> states) =>
+        states.forEach(binding.handleAppLifecycleStateChanged);
+    const leave = [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ];
+    const back = [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ];
+    final nothing = {
+      'changes': const <Object?>[],
+      'nextChangesToken': 'next',
+      'hasMore': false,
+      'changesTokenExpired': false,
+    };
+    Object? empty(MethodCall c) =>
+        c.method == 'getChanges' ? nothing : page([]);
+    setUp(() => go([AppLifecycleState.resumed]));
+    tearDown(() => go([AppLifecycleState.resumed]));
+
+    Future<void> expectDenied() async {
+      await expectLater(
+        source.read(HealthKind.steps, t(0), t(1)).toList(),
+        trouble(HealthTrouble.denied),
+      );
+      go([...back]);
+      await expectLater(
+        source.changes(HealthKind.steps, 'token'),
+        trouble(HealthTrouble.denied),
+      );
+    }
+
+    test('when it left during the read', () async {
+      reply = (c) {
+        go(leave);
+        return empty(c);
+      };
+      await expectDenied();
+    });
+
+    test('when it left and came back during the read', () async {
+      reply = (c) {
+        go([...leave, ...back]);
+        return empty(c);
+      };
+      await expectDenied();
+    });
+
+    test('when it was off screen all along', () async {
+      reply = empty;
+      go(leave);
+      await expectLater(
+        source.changes(HealthKind.steps, 'token'),
+        trouble(HealthTrouble.denied),
+      );
+      expect(calls, isEmpty);
+    });
+
+    test('but a dialog on top is no reason to stop', () async {
+      reply = (c) {
+        go([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+        return empty(c);
+      };
+      expect(await source.read(HealthKind.steps, t(0), t(1)).toList(), [
+        isEmpty,
+      ]);
+      expect(
+        (await source.changes(HealthKind.steps, 'token')).bookmark,
+        'next',
+      );
+    });
+  });
 
   test('what is allowed is asked kind by kind', () async {
     reply = (c) => switch (c.method) {

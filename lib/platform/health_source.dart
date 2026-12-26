@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:health/health.dart';
 
 import '../domain/health.dart';
@@ -112,9 +113,33 @@ abstract interface class HealthSource {
 /// Health Connect, through the `health` package. That package uses a preview
 /// version of Google's library, so nothing outside this file knows about it.
 class PhoneHealthSource implements HealthSource {
-  PhoneHealthSource({Health? health}) : _given = health;
+  PhoneHealthSource({Health? health}) : _given = health {
+    _life = AppLifecycleListener(onHide: () => _left++);
+  }
   final Health? _given;
   late final Health _health = _given ?? Health();
+
+  /// Counts how often the app left the screen.
+  ///
+  /// Health Connect only shows data to an app on screen. Usually it refuses,
+  /// but it isn't documented that it always does, and "there is nothing" would
+  /// make the sync delete saved days. A dialog on top of the app doesn't count.
+  int _left = 0;
+  // Lasts as long as the app.
+  // ignore: unused_field
+  late final AppLifecycleListener _life;
+
+  /// Fails with [HealthTrouble.denied] when the app is off screen, or was since
+  /// [left] was noted.
+  void _onScreen([int? left]) {
+    final now = WidgetsBinding.instance.lifecycleState;
+    if (_left != (left ?? _left) ||
+        now == AppLifecycleState.hidden ||
+        now == AppLifecycleState.paused ||
+        now == AppLifecycleState.detached) {
+      throw const HealthSourceException(HealthTrouble.denied, 'off screen');
+    }
+  }
 
   static const _settings = MethodChannel('everybit/health_connect');
 
@@ -221,6 +246,8 @@ class PhoneHealthSource implements HealthSource {
     DateTime from,
     DateTime to,
   ) async* {
+    _onScreen();
+    final left = _left;
     // The package cuts the samples of a record to the time asked for, and a
     // cut record would replace the whole one. So it is asked for a day more on
     // both sides, longer than any one record, and the extra records are left
@@ -234,16 +261,20 @@ class PhoneHealthSource implements HealthSource {
             sampled ? to.add(_day) : to,
           ).map((points) => _recordsFrom(kind, points));
     await for (final records in pages) {
+      _onScreen(left);
       yield [
         for (final r in records)
           if (!r.start.isBefore(from) && r.start.isBefore(to)) r,
       ];
     }
+    _onScreen(left);
   }
 
   @override
   Future<HealthChanges> changes(HealthKind kind, String bookmark) =>
       _guard(() async {
+        _onScreen();
+        final left = _left;
         final page = await _health.getChanges(
           changesToken: bookmark,
           // Health Connect hides what Everybit wrote itself. Only the test
@@ -253,23 +284,27 @@ class PhoneHealthSource implements HealthSource {
         if (page == null) {
           throw HealthSourceException(HealthTrouble.failed, 'no changes');
         }
+        final expired = page.changesTokenExpired;
         final deleted = page.deletedRecordIds.toSet();
-        final points = [
-          for (final p in page.upsertedDataPoints)
-            if (p.type == _types[kind] && !deleted.contains(p.uuid)) p,
-        ];
-        return HealthChanges(
+        final fresh = <HealthDataPoint>[], again = <HealthDataPoint>[];
+        for (final p in page.upsertedDataPoints) {
+          if (expired || p.type != _types[kind]) continue;
           // A changed night comes without its stages and a changed workout
-          // without its totals, so both are read again.
-          records: page.changesTokenExpired
-              ? const []
-              : kind == HealthKind.sleep || kind == HealthKind.exercise
-              ? await _again(kind, points)
-              : _recordsFrom(kind, points),
-          deleted: deleted,
+          // without its totals. And of a record that is both changed and
+          // deleted, the page doesn't tell which came last: an app can write a
+          // record again under the same ID.
+          final incomplete =
+              kind == HealthKind.sleep || kind == HealthKind.exercise;
+          (incomplete || deleted.contains(p.uuid) ? again : fresh).add(p);
+        }
+        final reread = await _again(kind, again);
+        _onScreen(left);
+        return HealthChanges(
+          records: [..._recordsFrom(kind, fresh), ...reread],
+          deleted: deleted.difference({for (final r in reread) r.id}),
           bookmark: page.nextChangesToken,
           hasMore: page.hasMore,
-          expired: page.changesTokenExpired,
+          expired: expired,
         );
       });
 
