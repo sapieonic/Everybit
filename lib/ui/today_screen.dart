@@ -143,7 +143,11 @@ class _SummaryRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              Flexible(
+              // Up to about three fifths of the row, so that large text wraps.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: MediaQuery.sizeOf(context).width * .55,
+                ),
                 child: Text.rich(
                   textAlign: TextAlign.end,
                   TextSpan(

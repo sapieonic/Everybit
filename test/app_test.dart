@@ -82,6 +82,8 @@ void main() {
   ) async {
     await start(tester);
     expect(find.text('Nothing logged yet today'), findsOneWidget);
+    // Values line up on the right, with the same margin as the names.
+    expect(tester.getTopRight(find.text('–').first).dx, 340);
     await tap(tester, button('Add')); // 1
     await tap(tester, find.text('250 ml')); // 2
     final e = (await repo.entriesOn(today)).single;
