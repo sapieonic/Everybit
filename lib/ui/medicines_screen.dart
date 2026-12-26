@@ -59,7 +59,11 @@ class MedicinesTile extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 12),
       child: Tile(
         title: 'Medicines',
-        detail: takenLine(doses, today: day == ref.watch(todayProvider)),
+        detail:
+            takenLine(doses, today: day == ref.watch(todayProvider)) +
+            (ref.watch(remindersBlockedProvider)
+                ? '\nYour phone blocks reminders'
+                : ''),
         onTap: () {
           ref.read(medicineDayProvider.notifier).show(day);
           context.push('/medicines');

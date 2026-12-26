@@ -80,10 +80,43 @@ class _LauncherState extends State<Launcher> {
         theme: everybitTheme(Brightness.light),
         darkTheme: everybitTheme(Brightness.dark),
         home: opened.connectionState == ConnectionState.done
-            ? CannotOpenScreen(onRetry: _retry, onStartFresh: _startFresh)
+            ? switch (opened.error) {
+                CannotOpenData(needsNewerApp: true) => const TooOldScreen(),
+                _ => CannotOpenScreen(
+                  onRetry: _retry,
+                  onStartFresh: _startFresh,
+                ),
+              }
             : const Scaffold(),
       );
     },
+  );
+}
+
+/// An older version of the app was installed over a newer one. There is nothing
+/// to repair and no reason to start empty.
+class TooOldScreen extends StatelessWidget {
+  const TooOldScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 48, 20, 20),
+        children: [
+          Text(
+            'This version of Everybit is too old',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Your data was saved by a newer version, and it is still here. '
+            'Install the newer version again to open it. Don’t uninstall '
+            'Everybit first, because that deletes your data.',
+          ),
+        ],
+      ),
+    ),
   );
 }
 

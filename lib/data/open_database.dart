@@ -1,17 +1,22 @@
 import 'dart:io';
 import 'dart:math';
 
+import 'package:drift/drift.dart' show ApplyInterceptor;
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' show Database;
 
 import '../platform/key_store.dart';
 import 'database.dart';
+import 'retry_busy.dart';
 
 /// The saved data is there but cannot be unlocked.
 class CannotOpenData implements Exception {
   CannotOpenData(this.reason);
   final Object reason;
+
+  /// Nothing is wrong with the data: this app is too old for it.
+  bool get needsNewerApp => originalError(reason) is NewerData;
 
   /// Leaves the details out: a database error can quote the key.
   @override
@@ -45,15 +50,28 @@ Future<EverybitDatabase> openEverybit(Directory folder, KeyStore keys) async {
   } catch (e) {
     throw CannotOpenData(e);
   }
+  try {
+    // Right after an update, the app and a reminder may both upgrade it.
+    return await retryBusy(() => _open(file, key));
+  } catch (e) {
+    throw CannotOpenData(e);
+  }
+}
+
+/// Always with a new object, because one that failed to open stays broken.
+Future<EverybitDatabase> _open(File file, String key) async {
   final db = EverybitDatabase(
-    NativeDatabase.createInBackground(file, setup: _unlockWith(key)),
+    NativeDatabase.createInBackground(
+      file,
+      setup: _unlockWith(key),
+    ).interceptWith(RetryWhenBusy()),
   );
   try {
     await db.customSelect('SELECT count(*) FROM trackers').get();
     return db;
-  } catch (e) {
+  } catch (_) {
     await db.close();
-    throw CannotOpenData(e);
+    rethrow;
   }
 }
 

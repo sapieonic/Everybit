@@ -232,6 +232,25 @@ void main() {
     expect(phone.asked, 1);
   });
 
+  testWidgets('Today says so when the phone blocks reminders, and medicines '
+      'alone are worth a backup', (tester) async {
+    await start(
+      tester,
+      before: () async {
+        await add('Iron', ['21:00'], on: DateTime(2026, 12, 20, 9));
+        phone.allowed = false;
+      },
+    );
+    expect(find.textContaining('Your phone blocks reminders'), findsOneWidget);
+    expect(find.text('Time to back up'), findsNothing);
+    phone.allowed = true;
+    now = now.add(const Duration(days: 2));
+    comeBack(tester);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Your phone blocks reminders'), findsNothing);
+    expect(find.text('Time to back up'), findsOneWidget);
+  });
+
   testWidgets('late or failing reminders are not kept quiet about', (
     tester,
   ) async {

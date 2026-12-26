@@ -101,6 +101,23 @@ final reminderAccessProvider = FutureProvider.autoDispose<ReminderAccess>((
   return ref.watch(remindersProvider).access();
 });
 
+/// Asks to show notifications, unless that is allowed already. A refusal shows
+/// on Today and on Medicines, with the way to change it.
+Future<void> askToShowReminders(Reminders phone) async {
+  try {
+    if (!(await phone.access()).allowed) await phone.askToShow();
+  } catch (_) {
+    // The medicines are saved. Medicines shows what the phone allows.
+  }
+}
+
+/// True when you want to be reminded and the phone shows no notifications.
+final remindersBlockedProvider = Provider.autoDispose<bool>((ref) {
+  final medicines = ref.watch(medicinesProvider).value ?? const [];
+  return medicines.any((m) => m.remind && !m.stopped) &&
+      ref.watch(reminderAccessProvider).value?.allowed == false;
+});
+
 /// Keeps the phone's reminders in step with the medicines for as long as the
 /// app runs: at the start, after every change, also one from a restore or a
 /// reminder's button, when a new day begins, and when you come back. The value

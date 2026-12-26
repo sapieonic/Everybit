@@ -66,6 +66,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
   Future<void> _restore() => _run(() async {
     final messenger = ScaffoldMessenger.of(context);
     final service = ref.read(backupServiceProvider);
+    final phone = ref.read(remindersProvider);
     final file = await ref.read(backupFilesProvider).pick();
     if (file == null || !mounted) return;
     final backup = await showDialog<BackupContents>(
@@ -121,8 +122,13 @@ class _DataScreenState extends ConsumerState<DataScreen> {
     await service.restore(backup);
     showMessage(
       messenger,
-      'Restored ${_count(backup.entries.length, 'entry', 'entries')}',
+      'Restored ${_count(backup.entries.length, 'entry', 'entries')}'
+      '${backup.medicines.isEmpty ? '' : ' and ${_count(backup.medicines.length, 'medicine', 'medicines')}'}',
     );
+    if (backup.medicines.any((m) => m.remind && !m.stopped)) {
+      await askToShowReminders(phone);
+      if (mounted) ref.invalidate(reminderAccessProvider);
+    }
   });
 
   @override
