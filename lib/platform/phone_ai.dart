@@ -75,22 +75,22 @@ class GeminiNano implements PhoneAi {
   }
 
   @override
-  Stream<DownloadProgress> download() async* {
+  Stream<DownloadProgress> download() {
     var done = 0;
     int? total;
-    try {
-      await for (final event in _downloads.receiveBroadcastStream()) {
-        final e = event as Map;
-        done = e['done'] as int? ?? done;
-        final size = e['total'] as int? ?? 0;
-        if (size > 0) total = size;
-        yield (done: done, total: total);
-      }
-    } on PlatformException catch (e) {
-      throw _problem(e);
-    } on MissingPluginException {
-      throw const PhoneAiException(PhoneAiProblem.unsupported);
-    }
+    return _downloads
+        .receiveBroadcastStream()
+        .map((event) {
+          final e = event as Map;
+          done = e['done'] as int? ?? done;
+          final size = e['total'] as int? ?? 0;
+          if (size > 0) total = size;
+          return (done: done, total: total);
+        })
+        .handleError(
+          (Object e) => throw _problem(e as PlatformException),
+          test: (e) => e is PlatformException,
+        );
   }
 
   @override

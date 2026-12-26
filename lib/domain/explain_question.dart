@@ -45,12 +45,13 @@ final _emergency = [
     r'problems?) (catch my breath|breath|breathe|breathing)\b',
   ),
   _r(r'\b(short|shortness) of breath\b|\bbreathless|\bgasping\b|\bchoking\b'),
+  _r(r'\bmy heart (really )?(hurts?|aches?|stopped|is hurting|is aching)\b'),
   _r(r'\bheart attack\b|\bcardiac arrest\b|\bhaving a stroke\b'),
   _r(r'\bface\b.{0,12}\bdroop|\bslurr(ed|ing)\b|\bnumb\b.{0,15}\b(arm|face)\b'),
   // Harm to yourself.
   _r(r"\bsuicid|\bself ?harm|\bkill(ing)? my ?self\b|\bend(ing)? my life\b"),
   _r(
-    r"\b(hurt|harm|cut)(ing|ting)? my ?self\b|\b(want|wanna|going) to die\b|"
+    r"\b(hurt|harm|cut)(ing|ting)? my ?self\b|\b(want|wanna|going) to die\b|\bend(ing)? it all\b|\blike dying\b|"
     r"\b(don't|dont|do not) want to (live|be here|be alive|wake up)\b|"
     r'\bbetter off dead\b|\bno reason to live\b',
   ),
@@ -78,7 +79,7 @@ final _doctor = [
   ),
   _r(
     r"\b(do|could|might|may|did|have) i\b.{0,20}\b(have|got|caught|catch|"
-    r'getting|be having|suffer(ing)? from)\b.{0,20}\b(fever|flu|covid|cold|'
+    r'getting|be having|suffer(ing)? from)\b.{0,20}\b(fever|flu|covid|cold(?! (week|day|night|drink|water|shower)s?\b)|'
     r'virus|infection|diabetes|apn(o)?ea|insomnia|depression|anxiety|disease|'
     r'disorder|illness|condition|cancer|arrhythmia|afib|fibrillation|'
     r'an(a)?emia|blood pressure|thyroid|adhd|something wrong|heart problems?|'
@@ -94,8 +95,12 @@ final _doctor = [
   _r(
     r"\b(is|are|isn't|aren't|was|were)\b.{0,50}\b(normal|abnormal|dangerous|"
     r'serious|safe|unsafe|healthy|unhealthy|worrying|concerning|a concern|'
-    r'a problem|bad for me|too (high|low|fast|slow))\b(?! (week|day|night)s?\b)',
+    r'a problem|bad|(too|so|very) (high|low|fast|slow))\b'
+    r'(?! (sleep|mood|week|day|night)s?\b)',
   ),
+  _r(r'\bhow (safe|dangerous|serious|bad|healthy)\b|\bpalpitations?\b'),
+  _r(r'\bmy heart (is |keeps |was )?(racing|pounding|skip|flutter)'),
+  _r(r'\bwhat (helps|works|is good) (with|for|against)\b'),
   _r(r'\bwhat is an? (normal|healthy|safe|good|dangerous)\b'),
   _r(
     r"\b(should|do|must) i (be )?(worry|worried|concerned|need (to )?(see )?"

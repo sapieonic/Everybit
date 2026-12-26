@@ -17,10 +17,17 @@ String encodeFacts(List<ExplainFact> facts) => jsonEncode([
   for (final f in facts) [f.label, f.value],
 ]);
 
-List<ExplainFact> decodeFacts(String text) => [
-  for (final f in jsonDecode(text) as List)
-    (label: (f as List)[0] as String, value: f[1] as String),
-];
+/// Reads [encodeFacts]. Any other text is kept as one fact, never lost.
+List<ExplainFact> decodeFacts(String text) {
+  try {
+    return [
+      for (final f in jsonDecode(text) as List)
+        (label: (f as List)[0] as String, value: f[1] as String),
+    ];
+  } catch (_) {
+    return [(label: 'Facts', value: text)];
+  }
+}
 
 /// Asks what a word means, not about your own numbers, such as "What does
 /// heart rate variability mean?". The AI gets no facts for these.

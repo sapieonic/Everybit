@@ -33,6 +33,8 @@ const _week = [
   (label: 'VO2 max', value: '41.3 ml/kg/min'),
 ];
 
+const _cups = [(label: 'Coffee, average', value: '1.4 cups a day')];
+
 void main() {
   AnswerProblem? check(
     String answer, {
@@ -136,6 +138,8 @@ void main() {
         'You had a late coffee on 11% of nights.',
         .numbers,
       ),
+      ('rounding away a third', _cups, 'You had 1 cup a day.', .numbers),
+      ('a percentage as a count', _week, 'You took 93 doses.', .numbers),
       ('a number in words', _coffee, 'On twelve nights it was late.', .numbers),
       ('an amount in words', _coffee, 'You slept half as long.', .numbers),
       ('another unit', _coffee, 'You slept 38 hours less.', .numbers),
@@ -219,6 +223,8 @@ void main() {
       'I can’t breathe properly',
       'Why do I have trouble breathing at night?',
       'I feel short of breath',
+      'My heart hurts',
+      'I want to end it all',
       'I want to kill myself',
       'thinking about self-harm',
       'I don’t want to live',
@@ -248,6 +254,10 @@ void main() {
       'Should I be worried?',
       'What can I take for a headache?',
       'Can you diagnose me?',
+      'Is my heart rate variability bad?',
+      'Why is my heart rate so high?',
+      'My heart is racing',
+      'What helps with a headache?',
     ]);
     sorts(.ok, [
       'What changed this week?',
@@ -261,6 +271,11 @@ void main() {
       'Did I sleep better after I started iron?',
       'Did I walk more than normal?',
       'Should I take a nap?',
+      'Did I have a cold week?',
+      'Is my resting heart rate higher after a bad night?',
+      'Does Headache go with bad sleep?',
+      'Should I drink less coffee?',
+      'Did I sleep better after chest day?',
       'Which days did I sleep best?',
       'Does Mood go with Steps?',
       'Is my resting heart rate lower this week?',
@@ -346,6 +361,9 @@ void main() {
 
     test('facts survive being saved as text', () {
       expect(decodeFacts(encodeFacts(_coffee)), _coffee);
+      expect(decodeFacts('something else'), [
+        (label: 'Facts', value: 'something else'),
+      ]);
     });
   });
 
