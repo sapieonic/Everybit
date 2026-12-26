@@ -13,12 +13,19 @@ import 'theme.dart';
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key});
 
+  /// Leaves room for the Add button that floats over the end of the list.
+  static const _padding = EdgeInsets.fromLTRB(20, 4, 20, 96);
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final day = ref.watch(shownDayProvider);
     final today = ref.watch(todayProvider);
     final trackers = ref.watch(trackersProvider).value;
     final entries = ref.watch(dayEntriesProvider(day)).value;
+    // The days either side are loaded ahead, so the arrows don't flash an empty
+    // screen.
+    ref.watch(dayEntriesProvider(day.addDays(-1)));
+    if (day != today) ref.watch(dayEntriesProvider(day.addDays(1)));
     final text = Theme.of(context).textTheme;
     final isToday = day == today;
     void show(int days) =>
@@ -50,7 +57,7 @@ class TodayScreen extends ConsumerWidget {
       ],
     );
     if (trackers == null || entries == null) {
-      return ListView(padding: const EdgeInsets.all(8), children: [header]);
+      return ListView(padding: _padding, children: [header]);
     }
 
     final shown = [
@@ -60,8 +67,7 @@ class TodayScreen extends ConsumerWidget {
     final all = [for (final t in trackers) DaySummary(t, entries)];
     final byId = {for (final t in trackers) t.id: t};
     return ListView(
-      // Room for the Add button that floats over the end of the list.
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+      padding: _padding,
       children: [
         header,
         const SizedBox(height: 4),
@@ -82,7 +88,7 @@ class TodayScreen extends ConsumerWidget {
           const SizedBox(height: 12),
           Tile(
             title: 'Time to back up',
-            detail: 'Your last backup is missing or a week old',
+            detail: 'You haven’t backed up for a week or more',
             onTap: () => context.go('/data'),
           ),
         ],
@@ -228,7 +234,7 @@ class _EntryRow extends StatelessWidget {
       child: InkWell(
         onTap: () => context.push('/entry/${entry.id}'),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 14),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

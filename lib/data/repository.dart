@@ -175,7 +175,10 @@ class Repository {
       if (!t.hidden &&
           t.id != id &&
           t.name.toLowerCase() == name.toLowerCase()) {
-        throw InvalidValue('You already have a tracker called ${t.name}.');
+        throw InvalidValue(
+          'You already have a tracker called ${t.name}. Rename one of them '
+          'first.',
+        );
       }
     }
   }
@@ -297,7 +300,8 @@ class Repository {
     db.usuals,
   )..orderBy([(u) => OrderingTerm(expression: u.createdAt)])).watch();
 
-  Future<Usual> addUsual(
+  /// Returns null when this tracker already has exactly this usual.
+  Future<Usual?> addUsual(
     Tracker tracker, {
     required String label,
     double? number,
@@ -306,6 +310,9 @@ class Repository {
   }) async {
     checkValue(tracker.type, number, words);
     if (label.trim().isEmpty) throw InvalidValue('Give the usual a name.');
+    if (label.trim().length > 60) {
+      throw InvalidValue('Use a shorter name for the usual.');
+    }
     final usual = Usual(
       id: newId(),
       trackerId: tracker.id,
@@ -315,6 +322,17 @@ class Repository {
       tags: _cleanTags(tags),
       createdAt: _stamp(),
     );
+    final all = await (db.select(
+      db.usuals,
+    )..where((u) => u.trackerId.equals(tracker.id))).get();
+    for (final u in all) {
+      if (u.label == usual.label &&
+          u.number == usual.number &&
+          u.words == usual.words &&
+          '${u.tags}' == '${usual.tags}') {
+        return null;
+      }
+    }
     await db.into(db.usuals).insert(usual);
     return usual;
   }
@@ -328,14 +346,14 @@ class Repository {
   /// Undo for both.
   Future<Undoable> withUsual(
     Future<Undoable> Function() change,
-    Future<Usual> Function() addUsual,
+    Future<Usual?> Function() addUsual,
   ) => db.transaction(() async {
     final usual = await addUsual();
     final entry = await change();
     return Undoable(
       () => db.transaction(() async {
         await entry.undo();
-        await deleteUsual(usual);
+        if (usual != null) await deleteUsual(usual);
       }),
     );
   });

@@ -67,11 +67,11 @@ String formatValue(Tracker t, double? number, String? words) =>
       TrackerType.words => words ?? '',
     };
 
-/// Reads what someone typed, accepting a comma as the decimal point.
-/// "1,500" is refused rather than guessed at.
+/// Reads what someone typed, such as "250", "1.5", ".5" or "2.", accepting a
+/// comma as the decimal point. "1,500" is refused rather than guessed at.
 double? parseNumber(String text) {
   final t = text.trim();
-  if (!RegExp(r'^\d+([.,]\d{1,2})?$').hasMatch(t)) return null;
+  if (!RegExp(r'^(\d+([.,]\d{0,2})?|[.,]\d{1,2})$').hasMatch(t)) return null;
   return double.tryParse(t.replaceAll(',', '.'));
 }
 

@@ -10,6 +10,14 @@ String formatTime(BuildContext context, DateTime wall) =>
     DateFormat(MediaQuery.alwaysUse24HourFormatOf(context) ? 'HH:mm' : 'h:mm a')
         .format(wall);
 
+/// "16:00" or "4 pm", short enough to sit under the day line.
+String formatHour(BuildContext context, int hour) {
+  final at = DateTime.utc(2000, 1, 1, hour);
+  return MediaQuery.alwaysUse24HourFormatOf(context)
+      ? formatTime(context, at)
+      : DateFormat('h a').format(at).toLowerCase();
+}
+
 /// "Thu 24 Dec", with the year when it isn't the current one.
 String formatDate(DateTime d, {DateTime? now}) => DateFormat(
   d.year == (now ?? DateTime.now()).year ? 'EEE d MMM' : 'EEE d MMM y',
@@ -28,6 +36,12 @@ String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
   'Yesterday' => ' to yesterday',
   final name => ' to $name',
 };
+
+/// Long words cut to one line's worth, for messages and names of usuals.
+String shorten(String words) {
+  final line = words.trim().replaceAll(RegExp(r'\s+'), ' ').characters;
+  return line.length <= 40 ? '$line' : '${line.take(40).string.trimRight()}…';
+}
 
 /// Shows a short message, with Undo when the change can be taken back.
 void showMessage(
@@ -86,34 +100,39 @@ class Tile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    // Names that only differ at the end must not look the same.
+    final lines = MediaQuery.textScalerOf(context).scale(10) > 13 ? 3 : 2;
     return Material(
       color: Palette.of(context).sun,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 56),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  title,
-                  style: text.titleMedium?.copyWith(fontSize: 15),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                if (detail != null)
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    detail!,
-                    style: text.bodySmall,
-                    maxLines: 1,
+                    title,
+                    style: text.titleMedium?.copyWith(fontSize: 15),
+                    maxLines: lines,
                     overflow: TextOverflow.ellipsis,
                   ),
-              ],
+                  if (detail != null)
+                    Text(
+                      detail!,
+                      style: text.bodySmall,
+                      maxLines: lines,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                ],
+              ),
             ),
           ),
         ),
@@ -239,9 +258,12 @@ class WhenField extends StatelessWidget {
       firstDate: DateTime(2000),
       lastDate: plain(last),
       helpText: 'Which day does it count towards?',
+      // Typing a date would mean month first, unlike the rest of the app.
+      initialEntryMode: DatePickerEntryMode.calendarOnly,
     );
     if (picked == null) return;
     final day = LocalDay(picked.year, picked.month, picked.day);
+    if (day == moment.day) return; // "Now" stays "Now".
     onChanged(day.wallAt(moment.wall.hour, moment.wall.minute));
   }
 
@@ -254,6 +276,10 @@ class WhenField extends StatelessWidget {
       ),
     );
     if (picked == null) return;
+    if (picked.hour == moment.wall.hour &&
+        picked.minute == moment.wall.minute) {
+      return;
+    }
     var wall = moment.day.wallAt(picked.hour, picked.minute);
     // At 08:00, "01:00" means last night, not the night still to come.
     final phoneNow = Moment.fromLocal(now).wall;
@@ -263,6 +289,54 @@ class WhenField extends StatelessWidget {
     }
     onChanged(wall);
   }
+}
+
+/// Asks before Back throws away something you typed. Also holds the screen
+/// open while it is [busy] saving.
+class KeepTyped extends StatelessWidget {
+  const KeepTyped({
+    super.key,
+    required this.fields,
+    required this.changed,
+    required this.busy,
+    required this.child,
+  });
+
+  final List<Listenable> fields;
+  final bool Function() changed;
+  final bool busy;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge(fields),
+    child: child,
+    builder: (context, child) => PopScope(
+      canPop: !busy && !changed(),
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped || busy) return;
+        final leave = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Leave without saving?'),
+            content: const Text('What you changed here will be lost.'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('Leave'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Stay'),
+              ),
+            ],
+          ),
+        );
+        if (leave == true && context.mounted) Navigator.pop(context);
+      },
+      child: child!,
+    ),
+  );
 }
 
 /// The main button of a form, for a scaffold's `bottomNavigationBar`. That

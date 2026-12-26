@@ -51,9 +51,13 @@ class MemoryKeys implements KeyStore {
 class MemoryFiles implements BackupFiles {
   Uint8List? saved;
   String? name;
+
+  /// What saving does. The person can cancel, and storage can fail.
+  bool Function() outcome = () => true;
   @override
   Future<bool> save(String n, Uint8List bytes) async {
     name = n;
+    if (!outcome()) return false;
     saved = bytes;
     return true;
   }

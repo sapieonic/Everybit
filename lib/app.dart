@@ -102,39 +102,49 @@ class _Home extends StatelessWidget {
       1 => ('New tracker', '/tracker'),
       _ => null,
     };
-    return Scaffold(
-      body: SafeArea(child: shell),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
-      floatingActionButton: button == null
-          ? null
-          : Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () => context.push(button.$2),
-                  child: Text(button.$1),
+    return PopScope(
+      // Back goes to Today first, and only then leaves the app.
+      canPop: shell.currentIndex == 0,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) shell.goBranch(0);
+      },
+      child: Scaffold(
+        body: SafeArea(child: shell),
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+        floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
+        floatingActionButton: button == null
+            ? null
+            : Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: () => context.push(button.$2),
+                    child: Text(button.$1),
+                  ),
                 ),
               ),
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: shell.currentIndex,
+          onDestinationSelected: (i) =>
+              shell.goBranch(i, initialLocation: i == shell.currentIndex),
+          destinations: const [
+            NavigationDestination(
+              icon: Icon(Icons.today_outlined),
+              selectedIcon: Icon(Icons.today),
+              label: 'Today',
             ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: shell.currentIndex,
-        onDestinationSelected: (i) =>
-            shell.goBranch(i, initialLocation: i == shell.currentIndex),
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.today_outlined),
-            selectedIcon: Icon(Icons.today),
-            label: 'Today',
-          ),
-          NavigationDestination(icon: Icon(Icons.checklist), label: 'Trackers'),
-          NavigationDestination(
-            icon: Icon(Icons.lock_outline),
-            selectedIcon: Icon(Icons.lock),
-            label: 'Data',
-          ),
-        ],
+            NavigationDestination(
+              icon: Icon(Icons.checklist),
+              label: 'Trackers',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.lock_outline),
+              selectedIcon: Icon(Icons.lock),
+              label: 'Data',
+            ),
+          ],
+        ),
       ),
     );
   }

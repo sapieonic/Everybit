@@ -46,3 +46,14 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# The signing key and its passwords, wherever they get unpacked
+key.properties
+*.jks
+*.keystore
+everybit-signing-key*
+
+# Built apps and exported data
+*.apk
+*.bundle
+*.everybit

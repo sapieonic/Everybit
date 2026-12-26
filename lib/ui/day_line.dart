@@ -62,12 +62,12 @@ class DayLine extends StatelessWidget {
               const SizedBox(width: _nameWidth),
               for (final h in const [4, 10, 16, 22])
                 Expanded(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      formatTime(context, DateTime.utc(2000, 1, 1, h)),
-                      style: small,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(formatHour(context, h), style: small),
                     ),
                   ),
                 ),

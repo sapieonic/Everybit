@@ -6,6 +6,7 @@ class Palette extends ThemeExtension<Palette> {
     required this.soft,
     required this.sun,
     required this.line,
+    required this.edge,
     required this.violet,
     required this.apricot,
   });
@@ -17,6 +18,9 @@ class Palette extends ThemeExtension<Palette> {
   final Color sun;
   final Color line;
 
+  /// Outlines of fields and choices, dark enough to find them.
+  final Color edge;
+
   /// Used with [apricot] and the main colour for dots on the day line.
   final Color violet;
   final Color apricot;
@@ -25,13 +29,15 @@ class Palette extends ThemeExtension<Palette> {
     soft: Color(0xFF6D4A57),
     sun: Color(0xFFFFE1CF),
     line: Color(0xFFECD5CC),
+    edge: Color(0xFFAE8580),
     violet: Color(0xFF4A55B8),
-    apricot: Color(0xFFE07B3E),
+    apricot: Color(0xFFDB7434),
   );
   static const dark = Palette(
     soft: Color(0xFFD3AEB0),
     sun: Color(0xFF4A1F2B),
     line: Color(0xFF4D2C38),
+    edge: Color(0xFF8A5F6C),
     violet: Color(0xFF98A2FF),
     apricot: Color(0xFFE09A74),
   );
@@ -102,7 +108,8 @@ ThemeData everybitTheme(Brightness brightness) {
     headlineMedium: plain(b.headlineMedium),
   );
   const pill = StadiumBorder();
-  final button = weight(t.titleMedium, FontWeight.w600);
+  // The theme has no sizes of its own yet, so these have to name theirs.
+  final button = weight(t.titleMedium, FontWeight.w600).copyWith(fontSize: 16);
   return base.copyWith(
     textTheme: t.copyWith(
       headlineSmall: weight(
@@ -119,7 +126,7 @@ ThemeData everybitTheme(Brightness brightness) {
       titleTextStyle: weight(
         t.titleLarge,
         FontWeight.w600,
-      ).copyWith(color: ink),
+      ).copyWith(color: ink, fontSize: 20),
     ),
     dividerTheme: DividerThemeData(color: p.line, space: 1),
     filledButtonTheme: FilledButtonThemeData(
@@ -141,13 +148,13 @@ ThemeData everybitTheme(Brightness brightness) {
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: BorderSide(color: p.line, width: 1.5),
+        borderSide: BorderSide(color: p.edge, width: 1.5),
       ),
     ),
     chipTheme: base.chipTheme.copyWith(
       selectedColor: hot,
       backgroundColor: page,
-      side: BorderSide(color: p.line, width: 1.5),
+      side: BorderSide(color: p.edge, width: 1.5),
       shape: pill,
       showCheckmark: false,
       secondaryLabelStyle: TextStyle(color: onHot),

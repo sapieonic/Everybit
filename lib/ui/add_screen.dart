@@ -53,7 +53,7 @@ List<QuickItem> quickItems(List<Tracker> trackers, List<Usual> usuals) {
             tracker: t,
             title: u.label,
             detail: t.type == TrackerType.words
-                ? u.words!
+                ? (u.label == shorten(u.words!) ? t.name : u.words!)
                 : '${t.name}, ${formatValue(t, u.number, u.words)}',
             number: u.number,
             words: u.words,
@@ -92,7 +92,8 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     if (WhenField.isInFuture(at, _now)) {
       return showMessage(messenger, WhenField.notYet);
     }
-    final value = formatValue(q.tracker, q.number, q.words);
+    final time = _chosen == null ? '' : ' at ${formatTime(context, at.wall)}';
+    final value = shorten(formatValue(q.tracker, q.number, q.words));
     final saved = await trySaving(
       messenger,
       () => ref
@@ -109,7 +110,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       showMessage(
         messenger,
         '${q.tracker.name}, $value added'
-        '${toDay(at.day, LocalDay.ofWall(_now))}',
+        '${toDay(at.day, LocalDay.ofWall(_now))}$time',
         undo: saved.$2,
       );
     }
@@ -118,6 +119,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   @override
   Widget build(BuildContext context) {
     ref.watch(todayProvider);
+    ref.listen(returnsProvider, (_, _) => setState(() => _chosen = null));
     final trackers = ref.watch(trackersProvider).value ?? const [];
     final quick = quickItems(
       trackers,

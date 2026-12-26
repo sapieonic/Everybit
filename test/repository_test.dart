@@ -257,7 +257,9 @@ void main() {
   test('numbers read and print the way people write them', () {
     expect(parseNumber('1,5'), 1.5);
     expect(parseNumber(' 250 '), 250);
-    for (final bad in ['', '-1', 'abc', '1,500', '1e9', '.']) {
+    expect(parseNumber('.5'), .5);
+    expect(parseNumber('2.'), 2);
+    for (final bad in ['', '-1', 'abc', '1,500', '1e9', '.', '0.125']) {
       expect(parseNumber(bad), isNull, reason: bad);
     }
     expect(formatAmount(1500, 'ml'), '1.5 L');

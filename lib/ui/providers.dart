@@ -62,29 +62,41 @@ class TodayNotifier extends Notifier<LocalDay> {
   }
 }
 
-/// The day shown on Today. Goes back to the current day whenever that changes.
-final shownDayProvider = NotifierProvider<ShownDayNotifier, LocalDay>(
-  ShownDayNotifier.new,
+/// Counts the times you came back after a while away. By then you expect Today
+/// to mean today and Add to mean now, whatever was chosen before.
+final returnsProvider = NotifierProvider<ReturnsNotifier, int>(
+  ReturnsNotifier.new,
 );
 
-class ShownDayNotifier extends Notifier<LocalDay> {
-  /// After this long away, you expect Today to mean today.
+class ReturnsNotifier extends Notifier<int> {
   static const _away = Duration(minutes: 5);
   DateTime? _left;
 
   @override
-  LocalDay build() {
+  int build() {
     final now = ref.read(nowProvider);
     final life = AppLifecycleListener(
       onHide: () => _left = now(),
       onShow: () {
         final left = _left;
-        if (left != null && now().difference(left) >= _away) {
-          state = ref.read(todayProvider);
-        }
+        if (left != null && now().difference(left) >= _away) state++;
       },
     );
     ref.onDispose(life.dispose);
+    return 0;
+  }
+}
+
+/// The day shown on Today. Goes back to the current day whenever that changes,
+/// and when you return after a while.
+final shownDayProvider = NotifierProvider<ShownDayNotifier, LocalDay>(
+  ShownDayNotifier.new,
+);
+
+class ShownDayNotifier extends Notifier<LocalDay> {
+  @override
+  LocalDay build() {
+    ref.watch(returnsProvider);
     return ref.watch(todayProvider);
   }
 

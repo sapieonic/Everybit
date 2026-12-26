@@ -1,0 +1,66 @@
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
+import 'package:everybit/data/database.dart';
+import 'package:everybit/data/repository.dart';
+import 'package:everybit/main.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  Future<Repository> working() async {
+    final repo = Repository(
+      EverybitDatabase(
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
+      ),
+    );
+    await repo.addStarters();
+    return repo;
+  }
+
+  testWidgets('data that can’t be opened is never replaced without asking', (
+    tester,
+  ) async {
+    final asked = <bool>[];
+    Future<Repository> open({bool fresh = false}) async {
+      asked.add(fresh);
+      return fresh ? working() : throw StateError('no key');
+    }
+
+    Future<void> tap(String text) async {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(Launcher(open: open));
+    await tester.pumpAndSettle();
+    const problem = 'Everybit can’t open your saved data';
+    expect(find.text(problem), findsOneWidget);
+    await tap('Try again');
+    expect(find.text(problem), findsOneWidget);
+    await tap('Start with an empty app');
+    await tap('Cancel');
+    expect(asked, [false, false]);
+    await tap('Start with an empty app');
+    await tap('Start empty');
+    expect(asked, [false, false, true]);
+    expect(find.text('Water'), findsOneWidget);
+  });
+
+  testWidgets('trying again opens the app when the problem has passed', (
+    tester,
+  ) async {
+    var tries = 0;
+    await tester.pumpWidget(
+      Launcher(
+        open: ({bool fresh = false}) async =>
+            tries++ == 0 ? throw StateError('busy') : working(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Water'), findsOneWidget);
+  });
+}

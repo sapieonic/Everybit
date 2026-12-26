@@ -11,17 +11,27 @@ Your entries live only inside the app. Removing the app removes them.
 1. **Back up first**, from the Data tab, and keep the file somewhere other than the phone.
 2. **Keep the signing key.** Android updates an app only if the new version is signed with the same key. The key is `android/everybit-release.jks`, with its passwords in `android/key.properties`. Neither is in git. Keep a copy of both somewhere safe. Without them, you can only remove the app and restore from a backup.
 3. **Raise the number after `+`** in the `version` line of `pubspec.yaml` for each new version.
-4. **Update with `adb install -r`**, never `flutter install` or `flutter run --release`. If those can't update the app, they uninstall it first, and your entries go with it.
+4. **Update with `adb install -r`**, never `flutter install` or `flutter run --release`. `flutter install` always removes the app first, and `flutter run --release` does so when it can't update it. Your entries go with it.
 
 Plain `flutter run` is safe. It installs a separate app called "Everybit dev".
 
 ## Build and install
 
-You need Flutter 3.50.4, JDK 17 or newer, and the Android SDK with platform 36.
+You need Flutter 3.50.4, JDK 17 or newer, and the Android SDK with platform 36. The first build also downloads the encrypted SQLite library and a few more Android SDK parts, so it needs the internet and accepted licences:
+
+```bash
+flutter doctor --android-licenses
+```
+
+**Put the signing key in place first.** Copy `everybit-release.jks` and `key.properties` into `android/`. Without them the build still reports success, but Android refuses to install the result.
+
+Then build:
 
 ```bash
 flutter build apk --release --split-per-abi
 ```
+
+On the phone, turn on USB debugging in Developer options and plug it in. `adb` is in the Android SDK's `platform-tools` folder.
 
 ```bash
 adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
@@ -46,5 +56,5 @@ flutter test
 | `lib/ui` | Screens. |
 
 - A day runs from 04:00 to 04:00 (`dayStartHour` in `lib/domain/day.dart`). Each entry stores its day, so changing this later needs a migration of old entries.
-- After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Fitbit readings and medicines should get tables of their own.
+- After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, so that a test can upgrade from every older version. Fitbit readings and medicines should get tables of their own.
 - A new kind of data you enter by hand must also be added to `lib/backup/backup_service.dart`, or backups will leave it out.

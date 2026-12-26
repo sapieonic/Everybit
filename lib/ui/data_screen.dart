@@ -196,6 +196,7 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
   bool _hide = true;
   bool _busy = false;
   String? _error;
+  final _errorKey = GlobalKey();
 
   @override
   void dispose() {
@@ -205,18 +206,27 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
     super.dispose();
   }
 
+  /// Shows what is wrong, and scrolls to it if the keyboard covers it.
+  void _fail(String message) {
+    if (!mounted) return;
+    setState(() => _error = message);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final at = _errorKey.currentContext;
+      if (at != null) Scrollable.ensureVisible(at, alignment: 1);
+    });
+  }
+
   Future<void> _go() async {
     if (_busy) return;
     final password = _password.text;
     if (widget.isNew) {
       if (password.length < BackupCodec.minPasswordLength) {
-        return setState(
-          () => _error =
-              'Use at least ${BackupCodec.minPasswordLength} characters.',
+        return _fail(
+          'Use at least ${BackupCodec.minPasswordLength} characters.',
         );
       }
       if (password != _again.text) {
-        return setState(() => _error = 'The two passwords don’t match.');
+        return _fail('The two passwords don’t match.');
       }
     }
     setState(() {
@@ -227,11 +237,9 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
       final result = await widget.run(password);
       if (mounted) Navigator.pop(context, result);
     } on BackupProblem catch (e) {
-      if (mounted) setState(() => _error = e.message);
+      _fail(e.message);
     } catch (_) {
-      if (mounted) {
-        setState(() => _error = 'That didn’t work. Nothing was changed.');
-      }
+      _fail('That didn’t work. Nothing was changed.');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -270,6 +278,7 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
           if (_error != null) ...[
             const SizedBox(height: 12),
             Semantics(
+              key: _errorKey,
               liveRegion: true,
               child: Text(
                 _error!,

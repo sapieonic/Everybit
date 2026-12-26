@@ -42,6 +42,11 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
   bool _busy = false;
   bool _missing = false;
 
+  /// What was here before you changed anything.
+  Object? _start;
+  Object get _state =>
+      (_value.text, _note.text, _tags.text, _choice, _chosen, _saveUsual);
+
   DateTime get _now => ref.read(nowProvider)();
   Moment get _moment => _chosen ?? Moment.fromLocal(_now);
 
@@ -61,39 +66,42 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     final known = await repo.knownTags();
     if (!mounted) return;
     if (tracker.isEmpty) return setState(() => _missing = true);
-    setState(() {
-      final t = _tracker = tracker.single;
-      _known = known;
-      _old = old;
-      if (old != null) {
-        _chosen = momentOf(old);
-        _note.text = old.note ?? '';
-        _tags.text = old.tags.join(', ');
-        switch (t.type) {
-          case TrackerType.amount:
-            _value.text = _plain(old.number!);
-          case TrackerType.words:
-            _value.text = old.words!;
-          case TrackerType.yesNo || TrackerType.rating:
-            _choice = old.number;
-        }
-        return;
+    setState(() => _fill(tracker.single, old, known));
+    _start = _state;
+  }
+
+  void _fill(Tracker t, Entry? old, List<String> known) {
+    _tracker = t;
+    _known = known;
+    _old = old;
+    if (old != null) {
+      _chosen = momentOf(old);
+      _note.text = old.note ?? '';
+      _tags.text = old.tags.join(', ');
+      switch (t.type) {
+        case TrackerType.amount:
+          _value.text = _plain(old.number!);
+        case TrackerType.words:
+          _value.text = old.words!;
+        case TrackerType.yesNo || TrackerType.rating:
+          _choice = old.number;
       }
-      _chosen = widget.at;
-      final day = ref.read(shownDayProvider);
-      if (_chosen == null && day != ref.read(todayProvider)) {
-        final now = _now;
-        _chosen = Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
-      }
-      if (t.type == TrackerType.amount && t.usualAmount != null) {
-        _value.text = _plain(t.usualAmount!);
-        _value.selection = TextSelection(
-          baseOffset: 0,
-          extentOffset: _value.text.length,
-        );
-      }
-      if (t.type == TrackerType.yesNo) _choice = 1;
-    });
+      return;
+    }
+    _chosen = widget.at;
+    final day = ref.read(shownDayProvider);
+    if (_chosen == null && day != ref.read(todayProvider)) {
+      final now = _now;
+      _chosen = Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
+    }
+    if (t.type == TrackerType.amount && t.usualAmount != null) {
+      _value.text = _plain(t.usualAmount!);
+      _value.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: _value.text.length,
+      );
+    }
+    if (t.type == TrackerType.yesNo) _choice = 1;
   }
 
   /// Without thousands separators, so it can be typed over and read back.
@@ -129,7 +137,10 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     };
     final words = t.type == TrackerType.words ? typed : null;
     if (t.type == TrackerType.amount && number == null) {
-      return showMessage(messenger, 'Enter an amount, such as 250 or 1.5.');
+      return showMessage(
+        messenger,
+        'Enter an amount with up to two decimals, such as 1500 or 1.5.',
+      );
     }
     setState(() => _busy = true);
     final repo = ref.read(repositoryProvider);
@@ -164,9 +175,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         change,
         () => repo.addUsual(
           t,
-          label: name.isEmpty
-              ? (words?.trim() ?? formatValue(t, number, words))
-              : name,
+          label: name.isEmpty ? shorten(formatValue(t, number, words)) : name,
           number: number,
           words: words,
           tags: _tagList,
@@ -179,7 +188,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     context.pop();
     showMessage(
       messenger,
-      '${t.name}, ${formatValue(t, number, words)} '
+      '${t.name}, ${shorten(formatValue(t, number, words))} '
       '${old == null ? 'added' : 'saved'}'
       '${toDay(at.day, LocalDay.ofWall(_now))}',
       undo: undo,
@@ -188,11 +197,14 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
 
   Future<void> _delete() async {
     final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
     final undo = await trySaving(
       messenger,
       () => ref.read(repositoryProvider).deleteEntry(_old!),
     );
-    if (undo == null || !mounted) return;
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (undo == null) return;
     context.pop();
     showMessage(messenger, 'Entry deleted', undo: undo);
   }
@@ -210,87 +222,95 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     }
     final text = Theme.of(context).textTheme;
     const gap = SizedBox(height: 20);
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(t.name),
-        actions: [
-          if (_old != null)
-            IconButton(
-              tooltip: 'Delete entry',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: _busy ? null : _delete,
+    return KeepTyped(
+      fields: [_value, _note, _tags],
+      changed: () => _state != _start,
+      busy: _busy,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(t.name),
+          actions: [
+            if (_old != null)
+              IconButton(
+                tooltip: 'Delete entry',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _busy ? null : _delete,
+              ),
+          ],
+        ),
+        bottomNavigationBar: BottomButton(
+          label: 'Save',
+          onPressed: _busy ? null : _save,
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          children: [
+            _valueField(t),
+            gap,
+            WhenField(
+              moment: _moment,
+              now: _now,
+              isNow: _chosen == null,
+              onChanged: (wall) => setState(
+                () => _chosen = _old == null
+                    ? Moment.fromPhoneWall(wall)
+                    : Moment.fromWall(wall, momentOf(_old!).offset),
+              ),
             ),
-        ],
-      ),
-      bottomNavigationBar: BottomButton(
-        label: 'Save',
-        onPressed: _busy ? null : _save,
-      ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-        children: [
-          _valueField(t),
-          gap,
-          WhenField(
-            moment: _moment,
-            now: _now,
-            isNow: _chosen == null,
-            onChanged: (wall) => setState(
-              () => _chosen = _old == null
-                  ? Moment.fromPhoneWall(wall)
-                  : Moment.fromWall(wall, momentOf(_old!).offset),
-            ),
-          ),
-          gap,
-          TextField(
-            controller: _note,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(
-              labelText: 'Note, if you want one',
-            ),
-          ),
-          if (t.type == TrackerType.words) ...[
             gap,
             TextField(
-              controller: _tags,
-              decoration: const InputDecoration(
-                labelText: 'Tags',
-                hintText: 'outside food, travel',
-                helperText: 'Separate tags with commas',
-              ),
-            ),
-            if (_known.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final tag in _known)
-                    ActionChip(label: Text(tag), onPressed: () => _addTag(tag)),
-                ],
-              ),
-            ],
-          ],
-          const SizedBox(height: 8),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Keep as a usual'),
-            subtitle: Text(
-              'Log it with one tap from Add',
-              style: text.bodySmall,
-            ),
-            value: _saveUsual,
-            onChanged: (v) => setState(() => _saveUsual = v),
-          ),
-          if (_saveUsual)
-            TextField(
-              controller: _usualName,
+              controller: _note,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(
-                labelText: 'Name for the usual',
-                hintText: 'Breakfast',
+                labelText: 'Note, if you want one',
               ),
             ),
-        ],
+            if (t.type == TrackerType.words) ...[
+              gap,
+              TextField(
+                controller: _tags,
+                decoration: const InputDecoration(
+                  labelText: 'Tags',
+                  hintText: 'outside food, travel',
+                  helperText: 'Separate tags with commas',
+                ),
+              ),
+              if (_known.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final tag in _known)
+                      ActionChip(
+                        label: Text(tag),
+                        onPressed: () => _addTag(tag),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+            const SizedBox(height: 8),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Keep as a usual'),
+              subtitle: Text(
+                'Log it with one tap from Add',
+                style: text.bodySmall,
+              ),
+              value: _saveUsual,
+              onChanged: (v) => setState(() => _saveUsual = v),
+            ),
+            if (_saveUsual)
+              TextField(
+                controller: _usualName,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  labelText: 'Name for the usual',
+                  hintText: 'Breakfast',
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

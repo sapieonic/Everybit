@@ -17,16 +17,13 @@ void main() {
 /// Opens the database, then shows the app. If the saved data can't be
 /// unlocked, it says so instead of starting empty.
 class Launcher extends StatefulWidget {
-  const Launcher({super.key});
+  const Launcher({super.key, this.open = openOnPhone});
 
-  @override
-  State<Launcher> createState() => _LauncherState();
-}
+  /// Opens the saved data, or starts an empty app when [fresh]. Tests replace
+  /// it.
+  final Future<Repository> Function({bool fresh}) open;
 
-class _LauncherState extends State<Launcher> {
-  late Future<Repository> _opening = _open();
-
-  static Future<Repository> _open({bool fresh = false}) async {
+  static Future<Repository> openOnPhone({bool fresh = false}) async {
     final folder = await getApplicationSupportDirectory();
     final open = fresh ? startFresh : openEverybit;
     final repo = Repository(await open(folder, PhoneKeyStore()));
@@ -34,9 +31,21 @@ class _LauncherState extends State<Launcher> {
     return repo;
   }
 
-  void _retry() => setState(() => _opening = _open());
+  @override
+  State<Launcher> createState() => _LauncherState();
+}
 
-  void _startFresh() => setState(() => _opening = _open(fresh: true));
+class _LauncherState extends State<Launcher> {
+  late Future<Repository> _opening = widget.open();
+
+  void _retry() => _try(widget.open());
+
+  void _startFresh() => _try(widget.open(fresh: true));
+
+  void _try(Future<Repository> opening) => setState(() {
+    // The builder below shows a failure, even one that comes before it listens.
+    _opening = opening..ignore();
+  });
 
   @override
   Widget build(BuildContext context) => FutureBuilder(

@@ -32,9 +32,22 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
   late bool _ready = widget.trackerId == null;
   Tracker? _old;
 
+  /// What was here before you changed anything.
+  late Object _start;
+  Object get _state => (
+    _name.text,
+    _unit.text,
+    _usual.text,
+    _goal.text,
+    _type,
+    _goalKind,
+    _show,
+  );
+
   @override
   void initState() {
     super.initState();
+    _start = _state;
     if (widget.trackerId != null) _load();
   }
 
@@ -58,6 +71,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
       _locked = locked;
       _ready = true;
     });
+    _start = _state;
   }
 
   static String _plain(double? v) => v == null
@@ -77,7 +91,9 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
   double? _number(TextEditingController c, String what) {
     if (c.text.trim().isEmpty) return null;
     return parseNumber(c.text) ??
-        (throw InvalidValue('Check the $what. Use a number such as 1.5.'));
+        (throw InvalidValue(
+          'Check the $what. Use a number with up to two decimals, such as 1500 or 1.5.',
+        ));
   }
 
   Future<void> _save() async {
@@ -127,154 +143,164 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     const gap = SizedBox(height: 20);
     final numbers = [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))];
     const pad = TextInputType.numberWithOptions(decimal: true);
-    return Scaffold(
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: Text(widget.trackerId == null ? 'New tracker' : 'Edit tracker'),
-        actions: [
-          TextButton(onPressed: context.pop, child: const Text('Cancel')),
-          const SizedBox(width: 8),
-        ],
-      ),
-      bottomNavigationBar: !_ready
-          ? null
-          : BottomButton(
-              label: 'Save tracker',
-              onPressed: _busy ? null : _save,
+    return KeepTyped(
+      fields: [_name, _unit, _usual, _goal],
+      changed: () => _state != _start,
+      busy: _busy,
+      child: Scaffold(
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          title: Text(
+            widget.trackerId == null ? 'New tracker' : 'Edit tracker',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.maybePop(context),
+              child: const Text('Cancel'),
             ),
-      body: !_ready
-          ? null
-          : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-              children: [
-                TextField(
-                  controller: _name,
-                  autofocus: _old == null,
-                  textCapitalization: TextCapitalization.sentences,
-                  textInputAction: TextInputAction.next,
-                  decoration: const InputDecoration(
-                    labelText: 'Name',
-                    hintText: 'Tea',
-                  ),
-                ),
-                gap,
-                Text('What do you record?', style: text.bodySmall),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  children: [
-                    for (final t in TrackerType.values)
-                      ChoiceChip(
-                        label: Text(t.label),
-                        selected: _type == t,
-                        onSelected: _locked
-                            ? null
-                            : (_) => setState(() => _type = t),
-                      ),
-                  ],
-                ),
-                if (_locked)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      'The type and unit are fixed now that there are '
-                      'entries. To change them, hide this tracker and '
-                      'start a new one.',
-                      style: text.bodySmall,
+            const SizedBox(width: 8),
+          ],
+        ),
+        bottomNavigationBar: !_ready
+            ? null
+            : BottomButton(
+                label: 'Save tracker',
+                onPressed: _busy ? null : _save,
+              ),
+        body: !_ready
+            ? null
+            : ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                children: [
+                  TextField(
+                    controller: _name,
+                    autofocus: _old == null,
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.next,
+                    decoration: const InputDecoration(
+                      labelText: 'Name',
+                      hintText: 'Tea',
                     ),
                   ),
-                if (amount) ...[
                   gap,
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: _unit,
-                          enabled: !_locked,
-                          decoration: const InputDecoration(
-                            labelText: 'Unit',
-                            hintText: 'cup',
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextField(
-                          controller: _usual,
-                          keyboardType: pad,
-                          inputFormatters: numbers,
-                          decoration: const InputDecoration(
-                            labelText: 'Usual amount',
-                            hintText: '1',
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'With a usual amount, you can log it with one tap '
-                    'from Add.',
-                    style: text.bodySmall,
-                  ),
-                  gap,
-                  Text('Daily goal, if you want one', style: text.bodySmall),
+                  Text('What do you record?', style: text.bodySmall),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 8,
+                    runSpacing: 4,
                     children: [
-                      for (final g in [null, ...GoalKind.values])
+                      for (final t in TrackerType.values)
                         ChoiceChip(
-                          label: Text(g?.label ?? 'None'),
-                          selected: _goalKind == g,
-                          onSelected: (_) => setState(() => _goalKind = g),
+                          label: Text(t.label),
+                          selected: _type == t,
+                          onSelected: _locked
+                              ? null
+                              : (_) => setState(() => _type = t),
                         ),
                     ],
                   ),
-                  if (_goalKind != null) ...[
-                    const SizedBox(height: 12),
-                    ValueListenableBuilder(
-                      valueListenable: _unit,
-                      builder: (_, unit, _) => TextField(
-                        controller: _goal,
-                        keyboardType: pad,
-                        inputFormatters: numbers,
-                        decoration: InputDecoration(
-                          labelText: '${_goalKind!.label}, each day',
-                          suffixText: unit.text,
-                        ),
-                      ),
-                    ),
-                  ],
-                ],
-                const SizedBox(height: 12),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Show on Today'),
-                  value: _show,
-                  onChanged: (v) => setState(() => _show = v),
-                ),
-                if (usuals.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text('Usuals', style: text.titleMedium),
-                  for (final u in usuals)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(u.label),
-                      subtitle: Text(
-                        formatValue(_old!, u.number, u.words),
+                  if (_locked)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text(
+                        'The type and unit are fixed now that there are '
+                        'entries. To change them, hide this tracker and '
+                        'start a new one.',
                         style: text.bodySmall,
                       ),
-                      trailing: IconButton(
-                        tooltip: 'Remove ${u.label}',
-                        icon: const Icon(Icons.close),
-                        onPressed: () => _removeUsual(u),
-                      ),
                     ),
+                  if (amount) ...[
+                    gap,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _unit,
+                            enabled: !_locked,
+                            decoration: const InputDecoration(
+                              labelText: 'Unit',
+                              hintText: 'cup',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextField(
+                            controller: _usual,
+                            keyboardType: pad,
+                            inputFormatters: numbers,
+                            decoration: const InputDecoration(
+                              labelText: 'Usual amount',
+                              hintText: '1',
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'With a usual amount, you can log it with one tap '
+                      'from Add.',
+                      style: text.bodySmall,
+                    ),
+                    gap,
+                    Text('Daily goal, if you want one', style: text.bodySmall),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 8,
+                      children: [
+                        for (final g in [null, ...GoalKind.values])
+                          ChoiceChip(
+                            label: Text(g?.label ?? 'None'),
+                            selected: _goalKind == g,
+                            onSelected: (_) => setState(() => _goalKind = g),
+                          ),
+                      ],
+                    ),
+                    if (_goalKind != null) ...[
+                      const SizedBox(height: 12),
+                      ValueListenableBuilder(
+                        valueListenable: _unit,
+                        builder: (_, unit, _) => TextField(
+                          controller: _goal,
+                          keyboardType: pad,
+                          inputFormatters: numbers,
+                          decoration: InputDecoration(
+                            labelText: '${_goalKind!.label}, each day',
+                            suffixText: unit.text,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 12),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Show on Today'),
+                    value: _show,
+                    onChanged: (v) => setState(() => _show = v),
+                  ),
+                  if (usuals.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Text('Usuals', style: text.titleMedium),
+                    for (final u in usuals)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text(u.label),
+                        subtitle: Text(
+                          formatValue(_old!, u.number, u.words),
+                          style: text.bodySmall,
+                        ),
+                        trailing: IconButton(
+                          tooltip: 'Remove ${u.label}',
+                          icon: const Icon(Icons.close),
+                          onPressed: () => _removeUsual(u),
+                        ),
+                      ),
+                  ],
                 ],
-              ],
-            ),
+              ),
+      ),
     );
   }
 

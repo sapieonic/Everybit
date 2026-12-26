@@ -67,7 +67,10 @@ class TrackersScreen extends ConsumerWidget {
     onTap: () => context.push('/tracker/${t.id}'),
     trailing: TextButton(
       onPressed: () => _toggle(context, ref, t),
-      child: Text(t.hidden ? 'Show' : 'Hide'),
+      child: Text(
+        t.hidden ? 'Show' : 'Hide',
+        semanticsLabel: '${t.hidden ? 'Show' : 'Hide'} ${t.name}',
+      ),
     ),
   );
 
