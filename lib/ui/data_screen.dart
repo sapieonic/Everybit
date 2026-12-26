@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../backup/backup_codec.dart';
 import '../backup/backup_service.dart';
 import 'common.dart';
+import 'health_section.dart';
 import 'providers.dart';
 
 String _count(int n, String one, String many) =>
@@ -163,6 +164,8 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           'your password, so its contents stay private.',
           style: text.bodySmall,
         ),
+        const SizedBox(height: 32),
+        const HealthSection(),
       ],
     );
   }

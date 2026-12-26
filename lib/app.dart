@@ -5,8 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'domain/day.dart';
 import 'ui/add_screen.dart';
+import 'ui/connect_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
+import 'ui/health_privacy.dart';
+import 'ui/health_providers.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
@@ -21,6 +24,13 @@ class EverybitApp extends ConsumerStatefulWidget {
 
 class _EverybitAppState extends ConsumerState<EverybitApp> {
   late final GoRouter _router = _buildRouter();
+
+  @override
+  void initState() {
+    super.initState();
+    // Fitbit data follows in the background. No screen waits for it.
+    ref.read(healthSyncProvider);
+  }
 
   @override
   void dispose() {
@@ -85,6 +95,11 @@ GoRouter _buildRouter() => GoRouter(
     GoRoute(
       path: '/tracker/:id',
       builder: (_, s) => TrackerForm(trackerId: s.pathParameters['id']),
+    ),
+    GoRoute(path: '/connect', builder: (_, _) => const ConnectScreen()),
+    GoRoute(
+      path: '/health-privacy',
+      builder: (_, _) => const HealthPrivacyScreen(),
     ),
   ],
 );
