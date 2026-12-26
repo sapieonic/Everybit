@@ -1,35 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:drift/drift.dart';
-import 'package:drift/native.dart';
-import 'package:everybit/data/database.dart';
 import 'package:everybit/data/open_database.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
-
-/// Stands in for a later version that adds Fitbit readings and medicines.
-class FutureDatabase extends EverybitDatabase {
-  FutureDatabase(super.e);
-  @override
-  int get schemaVersion => 2;
-  @override
-  MigrationStrategy get migration => MigrationStrategy(
-    onUpgrade: (m, from, to) => transaction(() async {
-      await customStatement(
-        'CREATE TABLE readings (id TEXT PRIMARY KEY, kind TEXT NOT NULL, '
-        'day TEXT NOT NULL, value REAL NOT NULL)',
-      );
-      await customStatement(
-        'CREATE TABLE medicines (id TEXT PRIMARY KEY, name TEXT NOT NULL)',
-      );
-      await customStatement('PRAGMA user_version = $to');
-    }),
-    beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
-  );
-}
 
 void main() {
   late Directory dir;
@@ -123,26 +99,34 @@ void main() {
     await db.close();
   });
 
-  test('a later version can add tables without losing entries', () async {
-    final file = File('${dir.path}/plain.db');
-    final v1 = Repository(EverybitDatabase(NativeDatabase(file)));
-    final w = await v1.createTracker(water);
-    final (e, _) = await v1.addEntry(w, at: at(2026, 12, 26, 9), number: 250);
-    await v1.db.close();
+  test(
+    'the background opens what is there, and never creates anything',
+    () async {
+      expect(await openExisting(dir, keys), isNull);
+      expect(keys.keys, isEmpty);
+      expect(dir.listSync(), isEmpty);
+      await logWater();
+      final db = await openExisting(dir, keys);
+      expect(await db!.select(db.entries).get(), hasLength(1));
+      await db.close();
+    },
+  );
 
-    final v2 = FutureDatabase(NativeDatabase(file));
-    expect(fields(await v2.select(v2.entries).get()), fields([e]));
-    await v2.customInsert(
-      "INSERT INTO readings VALUES ('a', 'steps', '2026-12-26', 420)",
-    );
-    await v2.close();
-
-    // Going back to the older app is refused, and nothing is lost.
-    final old = EverybitDatabase(NativeDatabase(file));
-    await expectLater(
-      old.select(old.entries).get(),
-      throwsA(predicate((e) => '$e'.contains('newer version of Everybit'))),
-    );
-    await old.close();
+  test('the app and the background can save at the same time', () async {
+    await logWater();
+    final app = Repository(await openEverybit(dir, keys));
+    final widget = Repository((await openExisting(dir, keys))!);
+    final w = (await app.trackers()).single;
+    await Future.wait([
+      for (var i = 0; i < 20; i++)
+        (i.isEven ? app : widget).addEntry(
+          w,
+          at: at(2026, 12, 26, 9, i),
+          number: 250,
+        ),
+    ]);
+    expect(await app.db.select(app.db.entries).get(), hasLength(21));
+    await widget.db.close();
+    await app.db.close();
   });
 }

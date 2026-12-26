@@ -5,6 +5,7 @@ import 'package:path_provider/path_provider.dart';
 import 'app.dart';
 import 'data/open_database.dart';
 import 'data/repository.dart';
+import 'platform/background.dart';
 import 'platform/key_store.dart';
 import 'ui/providers.dart';
 import 'ui/theme.dart';
@@ -28,6 +29,7 @@ class Launcher extends StatefulWidget {
     final open = fresh ? startFresh : openEverybit;
     final repo = Repository(await open(folder, PhoneKeyStore()));
     await repo.addStarters();
+    refreshAfterBackgroundSaves(repo.db);
     return repo;
   }
 

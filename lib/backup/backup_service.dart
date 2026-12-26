@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import '../data/database.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/medicine.dart';
 import '../domain/tracker_type.dart';
 import 'backup_codec.dart';
 
@@ -13,12 +14,22 @@ class BackupContents {
     required this.trackers,
     required this.entries,
     required this.usuals,
+    required this.medicines,
+    required this.schedules,
+    required this.doses,
+    required this.explanations,
+    required this.preferences,
   });
 
   final DateTime madeAt;
   final List<Tracker> trackers;
   final List<Entry> entries;
   final List<Usual> usuals;
+  final List<Medicine> medicines;
+  final List<Schedule> schedules;
+  final List<Dose> doses;
+  final List<Explanation> explanations;
+  final List<Preference> preferences;
 }
 
 /// Turns your data into a locked file, and back.
@@ -30,8 +41,12 @@ class BackupService {
   EverybitDatabase get _db => repo.db;
 
   /// Version of the data inside the file, separate from the file's own layout.
-  /// Raise it when medicines or anything else you enter joins the backup.
-  static const _dataVersion = 1;
+  /// Raise it when anything else you enter joins the backup, and give older
+  /// files a sensible default in [open].
+  ///
+  /// 1: trackers, entries and usuals.
+  /// 2: also medicines, explanations and preferences.
+  static const _dataVersion = 2;
 
   Future<Uint8List> export(String password, {required DateTime at}) async {
     final data = await _db.transaction(
@@ -45,6 +60,25 @@ class BackupService {
         'usuals': [
           for (final u in await _db.select(_db.usuals).get()) _usualOut(u),
         ],
+        'medicines': [
+          for (final m in await _db.select(_db.medicines).get())
+            _medicineOut(m),
+        ],
+        'schedules': [
+          for (final s in await _db.select(_db.schedules).get())
+            _scheduleOut(s),
+        ],
+        'doses': [
+          for (final d in await _db.select(_db.doses).get()) _doseOut(d),
+        ],
+        'explanations': [
+          for (final x in await _db.select(_db.explanations).get())
+            _explanationOut(x),
+        ],
+        'preferences': [
+          for (final p in await _db.select(_db.preferences).get())
+            {'key': p.key, 'value': p.value},
+        ],
       },
     );
     return BackupCodec.lock(data, password, cost: cost);
@@ -54,17 +88,32 @@ class BackupService {
   Future<BackupContents> open(Uint8List file, String password) async {
     final data = await BackupCodec.unlock(file, password);
     try {
-      if ((data['data_version'] as int) > _dataVersion) {
-        throw const NewerBackup();
-      }
-      List<T> list<T>(String key, T Function(Map<String, Object?>) read) => [
-        for (final m in data[key] as List) read((m as Map).cast()),
+      final version = data['data_version'] as int;
+      if (version > _dataVersion) throw const NewerBackup();
+      List<T> list<T>(
+        String key,
+        T Function(Map<String, Object?>) read, {
+        int since = 1,
+      }) => [
+        // A list that this version should have, but does not, is damage.
+        if (version >= since)
+          for (final m in data[key] as List) read((m as Map).cast()),
       ];
       final contents = BackupContents(
         madeAt: DateTime.parse(data['made_at'] as String),
         trackers: list('trackers', _trackerIn),
         entries: list('entries', _entryIn),
         usuals: list('usuals', _usualIn),
+        medicines: list('medicines', _medicineIn, since: 2),
+        schedules: list('schedules', _scheduleIn, since: 2),
+        doses: list('doses', _doseIn, since: 2),
+        explanations: list('explanations', _explanationIn, since: 2),
+        preferences: list(
+          'preferences',
+          (m) =>
+              Preference(key: m['key'] as String, value: m['value'] as String),
+          since: 2,
+        ),
       );
       _check(contents);
       return contents;
@@ -79,10 +128,16 @@ class BackupService {
     }
   }
 
-  /// Replaces everything with the backup, in one step. If any part fails, the
-  /// database rolls back to what it was.
+  /// Replaces everything you entered with the backup, in one step. If any part
+  /// fails, the database rolls back to what it was. Fitbit data stays, because
+  /// it is only a copy and is not in the backup.
   Future<void> restore(BackupContents b) async {
     await _db.transaction(() async {
+      await _db.delete(_db.preferences).go();
+      await _db.delete(_db.explanations).go();
+      await _db.delete(_db.doses).go();
+      await _db.delete(_db.schedules).go();
+      await _db.delete(_db.medicines).go();
       await _db.delete(_db.usuals).go();
       await _db.delete(_db.entries).go();
       await _db.delete(_db.trackers).go();
@@ -90,6 +145,11 @@ class BackupService {
         batch.insertAll(_db.trackers, b.trackers);
         batch.insertAll(_db.entries, b.entries);
         batch.insertAll(_db.usuals, b.usuals);
+        batch.insertAll(_db.medicines, b.medicines);
+        batch.insertAll(_db.schedules, b.schedules);
+        batch.insertAll(_db.doses, b.doses);
+        batch.insertAll(_db.explanations, b.explanations);
+        batch.insertAll(_db.preferences, b.preferences);
       });
       await repo.setLastBackup(b.madeAt);
     });
@@ -109,6 +169,25 @@ class BackupService {
     }
     for (final t in b.trackers) {
       if ((t.goalKind == null) != (t.goalValue == null)) bad();
+    }
+
+    void unique(Iterable<Object> keys) {
+      if (keys.toSet().length != keys.length) bad();
+    }
+
+    final medicines = {for (final m in b.medicines) m.id};
+    unique([for (final m in b.medicines) m.id]);
+    unique([for (final s in b.schedules) s.id]);
+    unique([for (final d in b.doses) d.id]);
+    unique([for (final d in b.doses) '${d.medicineId} ${d.day} ${d.due}']);
+    unique([for (final x in b.explanations) x.id]);
+    unique([for (final p in b.preferences) p.key]);
+    for (final s in b.schedules) {
+      if (!medicines.contains(s.medicineId)) bad();
+      checkSchedule(s.times, s.weekdays);
+    }
+    for (final d in b.doses) {
+      if (!medicines.contains(d.medicineId)) bad();
     }
   }
 
@@ -196,6 +275,86 @@ class BackupService {
     number: _double(m['number']),
     words: m['words'] as String?,
     tags: _tags(m['tags']),
+    createdAt: _time(m['created_at']),
+  );
+
+  static Map<String, Object?> _medicineOut(Medicine m) => {
+    'id': m.id,
+    'name': m.name,
+    'dose': m.dose,
+    'remind': m.remind,
+    'stopped': m.stopped,
+    'sort_order': m.sortOrder,
+    'created_at': _ms(m.createdAt),
+  };
+
+  static Medicine _medicineIn(Map<String, Object?> m) => Medicine(
+    id: m['id'] as String,
+    name: m['name'] as String,
+    dose: m['dose'] as String,
+    remind: m['remind'] as bool,
+    stopped: m['stopped'] as bool,
+    sortOrder: m['sort_order'] as int,
+    createdAt: _time(m['created_at']),
+  );
+
+  static Map<String, Object?> _scheduleOut(Schedule s) => {
+    'id': s.id,
+    'medicine': s.medicineId,
+    'first_day': '${s.firstDay}',
+    'last_day': s.lastDay?.toString(),
+    'times': [for (final t in s.times) '$t'],
+    'weekdays': s.weekdays.toList()..sort(),
+  };
+
+  static Schedule _scheduleIn(Map<String, Object?> m) => Schedule(
+    id: m['id'] as String,
+    medicineId: m['medicine'] as String,
+    firstDay: LocalDay.parse(m['first_day'] as String),
+    lastDay: m['last_day'] == null
+        ? null
+        : LocalDay.parse(m['last_day'] as String),
+    times: [for (final t in m['times'] as List) ClockTime.parse(t as String)],
+    weekdays: (m['weekdays'] as List).cast<int>().toSet(),
+  );
+
+  static Map<String, Object?> _doseOut(Dose d) => {
+    'id': d.id,
+    'medicine': d.medicineId,
+    'day': '${d.day}',
+    'due': '${d.due}',
+    'status': d.status.code,
+    'at': _ms(d.at),
+    'offset_minutes': d.offsetMinutes,
+    'created_at': _ms(d.createdAt),
+    'updated_at': _ms(d.updatedAt),
+  };
+
+  static Dose _doseIn(Map<String, Object?> m) => Dose(
+    id: m['id'] as String,
+    medicineId: m['medicine'] as String,
+    day: LocalDay.parse(m['day'] as String),
+    due: ClockTime.parse(m['due'] as String),
+    status: DoseStatus.fromCode(m['status'] as String),
+    at: _time(m['at']),
+    offsetMinutes: m['offset_minutes'] as int,
+    createdAt: _time(m['created_at']),
+    updatedAt: _time(m['updated_at']),
+  );
+
+  static Map<String, Object?> _explanationOut(Explanation x) => {
+    'id': x.id,
+    'question': x.question,
+    'answer': x.answer,
+    'facts': x.facts,
+    'created_at': _ms(x.createdAt),
+  };
+
+  static Explanation _explanationIn(Map<String, Object?> m) => Explanation(
+    id: m['id'] as String,
+    question: m['question'] as String,
+    answer: m['answer'] as String,
+    facts: m['facts'] as String,
     createdAt: _time(m['created_at']),
   );
 }

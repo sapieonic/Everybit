@@ -5,7 +5,11 @@ import 'dart:typed_data';
 import 'package:cryptography/dart.dart';
 import 'package:everybit/backup/backup_codec.dart';
 import 'package:everybit/backup/backup_service.dart';
+import 'package:everybit/data/database.dart';
 import 'package:everybit/data/repository.dart';
+import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/health.dart';
+import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/domain/tracker_type.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -15,7 +19,77 @@ Future<List<String>> dump(Repository r) async => [
   ...fields(await r.trackers()),
   ...fields(await r.db.select(r.db.entries).get()),
   ...fields(await r.db.select(r.db.usuals).get()),
+  ...fields(await r.db.select(r.db.medicines).get()),
+  ...fields(await r.db.select(r.db.schedules).get()),
+  ...fields(await r.db.select(r.db.doses).get()),
+  ...fields(await r.db.select(r.db.explanations).get()),
+  ...fields(await r.db.select(r.db.preferences).get()),
 ];
+
+/// What came with version 2 of the backup.
+Future<void> fillMore(Repository r) async {
+  final db = r.db;
+  final t = DateTime.utc(2026, 12, 20, 3, 30);
+  await db
+      .into(db.medicines)
+      .insert(
+        Medicine(
+          id: 'm1',
+          name: 'Vitamin D',
+          dose: '1 tablet',
+          remind: true,
+          stopped: false,
+          sortOrder: 0,
+          createdAt: t,
+        ),
+      );
+  for (final (id, first, last) in [
+    ('s1', LocalDay(2026, 12, 20), LocalDay(2026, 12, 24)),
+    ('s2', LocalDay(2026, 12, 25), null),
+  ]) {
+    await db
+        .into(db.schedules)
+        .insert(
+          Schedule(
+            id: id,
+            medicineId: 'm1',
+            firstDay: first,
+            lastDay: last,
+            times: const [ClockTime(9, 0), ClockTime(21, 5)],
+            weekdays: const {1, 3, 7},
+          ),
+        );
+  }
+  await db
+      .into(db.doses)
+      .insert(
+        Dose(
+          id: 'd1',
+          medicineId: 'm1',
+          day: LocalDay(2026, 12, 25),
+          due: const ClockTime(21, 5),
+          status: DoseStatus.skipped,
+          at: t,
+          offsetMinutes: 330,
+          createdAt: t,
+          updatedAt: t,
+        ),
+      );
+  await db
+      .into(db.explanations)
+      .insert(
+        Explanation(
+          id: 'x1',
+          question: 'Does coffee affect my sleep?',
+          answer: 'It may.',
+          facts: 'late coffee: 6 h 42 min',
+          createdAt: t,
+        ),
+      );
+  await db
+      .into(db.preferences)
+      .insert(const Preference(key: 'score', value: '{"sleep":8}'));
+}
 
 Future<void> fill(Repository r) async {
   final w = await r.createTracker(water);
@@ -60,8 +134,9 @@ void main() {
     await target.db.close();
   });
 
-  test('restores every tracker, entry and usual on a fresh install', () async {
+  test('restores everything you entered on a fresh install', () async {
     await fill(source);
+    await fillMore(source);
     final file = await BackupService(
       source,
       cost: quick,
@@ -73,6 +148,48 @@ void main() {
     expect(await target.watchLastBackup().first, madeAt);
     await target.addStarters(); // The next launch must not add them again.
     expect(await target.trackers(), hasLength(4));
+  });
+
+  test('a backup made by version 0.1 still restores', () async {
+    await fill(source);
+    await fill(target);
+    await fillMore(target);
+    final service = BackupService(target);
+    final old = File('test/fixtures/backup_v1.bin').readAsBytesSync();
+    await service.restore(await service.open(old, 'version one'));
+    // IDs are random, so compare what they hold.
+    List<String> values(List<Entry> all) => [
+      for (final e in all) '${e.at} ${e.number} ${e.words} ${e.note} ${e.tags}',
+    ];
+    final db = source.db;
+    expect(
+      values(await target.db.select(target.db.entries).get()),
+      values(await db.select(db.entries).get()),
+    );
+    // It replaces everything, so what the old file lacks is gone too.
+    expect(await target.db.select(target.db.medicines).get(), isEmpty);
+    expect(await target.db.select(target.db.doses).get(), isEmpty);
+  });
+
+  test('Fitbit data stays when you restore', () async {
+    await fill(source);
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    final db = target.db;
+    await db
+        .into(db.healthDays)
+        .insert(
+          HealthDay(
+            day: LocalDay(2026, 12, 26),
+            metric: DayMetric.steps,
+            value: 8000,
+          ),
+        );
+    final service = BackupService(target);
+    await service.restore(await service.open(file, password));
+    expect(await db.select(db.healthDays).get(), hasLength(1));
   });
 
   test('a wrong password says so and changes nothing', () async {
@@ -195,6 +312,7 @@ void main() {
 
   test('if restoring fails halfway, everything stays as it was', () async {
     await fill(target);
+    await fillMore(target);
     final before = await dump(target);
     await fill(source);
     final service = BackupService(source, cost: quick);
@@ -208,6 +326,11 @@ void main() {
       trackers: good.trackers,
       entries: [...good.entries, good.entries.first],
       usuals: good.usuals,
+      medicines: good.medicines,
+      schedules: good.schedules,
+      doses: good.doses,
+      explanations: good.explanations,
+      preferences: good.preferences,
     );
     await expectLater(BackupService(target).restore(broken), throwsException);
     expect(await dump(target), before);

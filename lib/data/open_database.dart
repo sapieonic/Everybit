@@ -57,6 +57,14 @@ Future<EverybitDatabase> openEverybit(Directory folder, KeyStore keys) async {
   }
 }
 
+/// Opens the saved data from the background, for a widget tap or a reminder's
+/// button. Returns null when there is none yet, because only the app itself may
+/// create the database and its key.
+Future<EverybitDatabase?> openExisting(Directory folder, KeyStore keys) async =>
+    _file(folder, _newest(folder)).existsSync()
+    ? openEverybit(folder, keys)
+    : null;
+
 /// Starts an empty database beside an unreadable one. The old file and its key
 /// stay as they are, and come back into use if the new one can't be made.
 Future<EverybitDatabase> startFresh(Directory folder, KeyStore keys) async {
@@ -116,5 +124,8 @@ void Function(Database) _unlockWith(String key) => (db) {
     throw StateError('This build cannot encrypt the database.');
   }
   db.execute("PRAGMA key = 'raw:$key'");
+  // The home screen widget and reminders save from the background, perhaps
+  // while the app is saving too. Wait for each other instead of failing.
+  db.execute('PRAGMA busy_timeout = 5000');
   db.select('SELECT count(*) FROM sqlite_master');
 };
