@@ -1,0 +1,351 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' show DatabaseConnection;
+import 'package:drift/native.dart';
+import 'package:everybit/app.dart';
+import 'package:everybit/backup/backup_service.dart';
+import 'package:everybit/data/database.dart';
+import 'package:everybit/data/repository.dart';
+import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/ui/providers.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'helpers.dart';
+
+void main() {
+  late Repository repo;
+  late MemoryFiles files;
+  // In whatever time zone the test machine has.
+  var now = DateTime(2026, 12, 26, 15, 40);
+  final today = LocalDay(2026, 12, 26);
+
+  setUpAll(() async {
+    final font = FontLoader('Lexend')
+      ..addFont(
+        File('assets/fonts/Lexend.ttf')
+            .readAsBytes()
+            .then((b) => ByteData.sublistView(b)),
+      );
+    await font.load();
+  });
+
+  Future<void> start(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    // Setting a brightness also tells the app to reread the clock setting.
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    now = DateTime(2026, 12, 26, 15, 40);
+    files = MemoryFiles();
+    repo = Repository(
+      EverybitDatabase(
+        DatabaseConnection(
+          NativeDatabase.memory(),
+          closeStreamsSynchronously: true,
+        ),
+      ),
+      now: () => now,
+    );
+    await repo.addStarters();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          repositoryProvider.overrideWithValue(repo),
+          backupFilesProvider.overrideWithValue(files),
+          backupServiceProvider.overrideWithValue(
+            BackupService(repo, cost: quick),
+          ),
+          nowProvider.overrideWithValue(() => now),
+        ],
+        child: const EverybitApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Finder button(String text) => find.widgetWithText(FilledButton, text);
+  Finder field(String label) => find.widgetWithText(TextField, label);
+
+  Future<void> tap(WidgetTester tester, Finder f) async {
+    await tester.tap(f);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('a usual is logged in two taps from Today, and undone', (
+    tester,
+  ) async {
+    await start(tester);
+    expect(find.text('Nothing logged yet today'), findsOneWidget);
+    await tap(tester, button('Add')); // 1
+    await tap(tester, find.text('250 ml')); // 2
+    final e = (await repo.entriesOn(today)).single;
+    expect((e.number, wallHour(e)), (250, (15, 40)));
+    expect(find.text('Water, 250 ml added'), findsOneWidget);
+    await tap(tester, find.text('Undo'));
+    expect(await repo.entriesOn(today), isEmpty);
+  });
+
+  testWidgets('a new tracker can be used straight away', (tester) async {
+    await start(tester);
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('New tracker'));
+    await tester.enterText(field('Name'), 'Tea');
+    await tester.enterText(field('Unit'), 'cup');
+    await tester.enterText(field('Usual amount'), '1');
+    await tap(tester, find.text('At most'));
+    await tester.enterText(field('At most, each day'), '3');
+    await tap(tester, button('Save tracker'));
+    expect(find.text('Tea is ready to use'), findsOneWidget);
+    await tap(tester, find.text('Tea').first);
+    expect(find.text('Tea, 1 cup added'), findsOneWidget);
+    await tap(tester, find.text('Close'));
+    expect(find.textContaining('of at most 3 cup'), findsOneWidget);
+    expect(find.text('Tea, 1 cup'), findsOneWidget);
+  });
+
+  testWidgets('all four types can be logged', (tester) async {
+    await start(tester);
+    await repo.createTracker(
+      const TrackerDraft(name: 'Ate out', type: TrackerType.yesNo),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Coffee'));
+    await tester.enterText(field('Amount'), '1,5');
+    await tap(tester, button('Save'));
+    await tap(tester, find.text('Meals'));
+    await tap(tester, button('Save'));
+    expect(find.text('Write a few words first.'), findsOneWidget);
+    await tester.enterText(field('What was it?'), 'Dosa');
+    await tester.enterText(field('Tags'), 'outside food, late');
+    await tap(tester, button('Save'));
+    await tap(tester, find.text('Mood'));
+    await tap(tester, button('Save'));
+    expect(find.text('Choose a rating from 1 to 5.'), findsOneWidget);
+    await tap(tester, find.widgetWithText(ChoiceChip, '4'));
+    await tap(tester, button('Save'));
+    await tap(tester, find.text('Ate out'));
+    await tap(tester, find.widgetWithText(ChoiceChip, 'No'));
+    await tap(tester, button('Save'));
+    final all = await repo.entriesOn(today);
+    // The test clock stands still, so the order says nothing here.
+    expect(
+      all.map((e) => e.number ?? e.words),
+      unorderedEquals([1.5, 'Dosa', 4, 0]),
+    );
+    expect(all.singleWhere((e) => e.words != null).tags, [
+      'outside food',
+      'late',
+    ]);
+  });
+
+  testWidgets('a saved usual can be logged with one tap from Add', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, find.text('Meals'));
+    await tester.enterText(field('What was it?'), 'poha, tea');
+    await tap(tester, find.text('Keep as a usual'));
+    await tester.enterText(field('Name for the usual'), 'Breakfast');
+    await tap(tester, button('Save'));
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('Breakfast'));
+    expect((await repo.entriesOn(today)).map((e) => e.words), [
+      'poha, tea',
+      'poha, tea',
+    ]);
+  });
+
+  testWidgets('edit, undo the edit, delete, undo the delete', (tester) async {
+    await start(tester);
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('250 ml'));
+    await tap(tester, find.text('Close'));
+    await tap(tester, find.text('Water, 250 ml'));
+    await tester.enterText(field('Amount'), '400');
+    await tap(tester, button('Save'));
+    expect(find.text('Water, 400 ml'), findsOneWidget);
+    await tap(tester, find.text('Undo'));
+    expect(find.text('Water, 250 ml'), findsOneWidget);
+    await tap(tester, find.text('Water, 250 ml'));
+    await tap(tester, find.byTooltip('Delete entry'));
+    expect(await repo.entriesOn(today), isEmpty);
+    await tap(tester, find.text('Undo'));
+    expect((await repo.entriesOn(today)).single.number, 250);
+  });
+
+  testWidgets('adding while looking at yesterday logs to yesterday', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, find.byTooltip('Previous day'));
+    await tap(tester, button('Add'));
+    expect(find.text('Add to yesterday'), findsOneWidget);
+    await tap(tester, find.text('250 ml'));
+    expect(await repo.entriesOn(today), isEmpty);
+    final e = (await repo.entriesOn(today.addDays(-1))).single;
+    expect(wallHour(e), (15, 40));
+    await tap(tester, find.text('Close'));
+    await tap(tester, find.text('Water').last);
+    await tap(tester, button('Save'));
+    expect(await repo.entriesOn(today.addDays(-1)), hasLength(2));
+  });
+
+  testWidgets('after midnight, an earlier time still means last evening', (
+    tester,
+  ) async {
+    await start(tester);
+    now = DateTime(2026, 12, 27, 0, 30);
+    await tap(tester, button('Add'));
+    expect(find.text('Add to today'), findsOneWidget);
+    await tap(tester, find.text('250 ml'));
+    await tap(tester, find.byTooltip('Change the time'));
+    await tap(tester, find.byIcon(Icons.keyboard_outlined));
+    final inputs = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(inputs.first, '22');
+    await tester.enterText(inputs.last, '15');
+    await tap(tester, find.text('OK'));
+    await tap(tester, find.text('250 ml'));
+    final all = await repo.entriesOn(today);
+    expect(all.map(wallHour), [(22, 15), (0, 30)]);
+  });
+
+  testWidgets('a time that has not happened yet is refused', (tester) async {
+    await start(tester);
+    await tap(tester, button('Add'));
+    await tap(tester, find.byTooltip('Change the time'));
+    await tap(tester, find.byIcon(Icons.keyboard_outlined));
+    final inputs = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(inputs.first, '18');
+    await tap(tester, find.text('OK'));
+    await tap(tester, find.text('250 ml'));
+    expect(await repo.entriesOn(today), isEmpty);
+    expect(find.text('That time hasn’t happened yet.'), findsWidgets);
+  });
+
+  testWidgets('hide a tracker and bring it back', (tester) async {
+    await start(tester);
+    await tap(tester, find.text('Trackers'));
+    await tap(tester, find.text('Hide').first);
+    expect(find.text('Hidden'), findsOneWidget);
+    await tap(tester, find.text('Today'));
+    expect(find.text('Water'), findsNothing);
+    await tap(tester, find.text('Trackers'));
+    await tap(tester, find.text('Show'));
+    expect(find.text('Hidden'), findsNothing);
+  });
+
+  /// Locking runs in another isolate, so real time has to pass.
+  Future<void> settleReal(WidgetTester tester, Finder until) async {
+    for (var i = 0; i < 100 && until.evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+    expect(until, findsWidgets);
+  }
+
+  testWidgets('back up, fail with a wrong password, then restore', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('250 ml'));
+    await tap(tester, find.text('Close'));
+    await tap(tester, find.text('Data'));
+    expect(find.text('None yet'), findsOneWidget);
+
+    await tap(tester, button('Back up'));
+    await tester.enterText(field('Password'), 'short');
+    await tap(tester, button('Continue'));
+    expect(find.text('Use at least 8 characters.'), findsOneWidget);
+    await tester.enterText(field('Password'), 'long enough');
+    await tester.enterText(field('Password again'), 'long enoug');
+    await tap(tester, button('Continue'));
+    expect(find.text('The two passwords don’t match.'), findsOneWidget);
+    await tester.enterText(field('Password again'), 'long enough');
+    await tester.tap(button('Continue'));
+    await settleReal(tester, find.text('Backup saved'));
+    expect(files.name, 'everybit-2026-12-26-1540.everybit');
+    expect(find.text('None yet'), findsNothing);
+
+    // Log one more, which the restore should take away again.
+    await repo.addEntry(
+      (await repo.trackers()).first,
+      at: Moment.fromLocal(now),
+      number: 999,
+    );
+    await tap(tester, find.text('Restore a backup'));
+    await tester.enterText(field('Password'), 'wrong password');
+    await tester.tap(button('Open'));
+    await settleReal(tester, find.textContaining('doesn’t open this backup'));
+    expect(await repo.entriesOn(today), hasLength(2));
+
+    await tester.enterText(field('Password'), 'long enough');
+    await tester.tap(button('Open'));
+    await settleReal(tester, find.text('Replace what’s in the app?'));
+    expect(find.textContaining('has 4 trackers and 1 entry'), findsOneWidget);
+    await tap(tester, find.text('Cancel'));
+    expect(await repo.entriesOn(today), hasLength(2));
+
+    await tap(tester, find.text('Restore a backup'));
+    await tester.enterText(field('Password'), 'long enough');
+    await tester.tap(button('Open'));
+    await settleReal(tester, find.text('Replace what’s in the app?'));
+    await tap(tester, button('Replace'));
+    expect(find.text('Restored 1 entry'), findsOneWidget);
+    expect((await repo.entriesOn(today)).single.number, 250);
+  });
+
+  testWidgets('reminds you once a week has passed without a backup', (
+    tester,
+  ) async {
+    await start(tester);
+    expect(find.text('Time to back up'), findsNothing);
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('250 ml'));
+    await tap(tester, find.text('Close'));
+    expect(find.text('Time to back up'), findsNothing);
+    now = now.add(const Duration(days: 8));
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('Time to back up'), findsOneWidget);
+    expect(find.text('Nothing logged yet today'), findsOneWidget);
+  });
+
+  testWidgets('nothing overflows with large text on a small phone', (
+    tester,
+  ) async {
+    await start(tester);
+    tester.view.physicalSize = const Size(720, 1280);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    await tester.pumpAndSettle();
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('250 ml'));
+    await tap(tester, find.text('Close'));
+    await tap(tester, find.text('Trackers'));
+    await tap(tester, button('New tracker'));
+    await tap(tester, find.text('Cancel'));
+    await tap(tester, find.text('Data'));
+  });
+}
+
+(int, int) wallHour(Entry e) {
+  final w = e.at.add(Duration(minutes: e.offsetMinutes));
+  return (w.hour, w.minute);
+}

@@ -1,0 +1,125 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'domain/day.dart';
+import 'ui/add_screen.dart';
+import 'ui/data_screen.dart';
+import 'ui/entry_screen.dart';
+import 'ui/theme.dart';
+import 'ui/today_screen.dart';
+import 'ui/tracker_form.dart';
+import 'ui/trackers_screen.dart';
+
+class EverybitApp extends ConsumerStatefulWidget {
+  const EverybitApp({super.key});
+
+  @override
+  ConsumerState<EverybitApp> createState() => _EverybitAppState();
+}
+
+class _EverybitAppState extends ConsumerState<EverybitApp> {
+  late final GoRouter _router = _buildRouter();
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MaterialApp.router(
+    title: 'Everybit',
+    debugShowCheckedModeBanner: false,
+    theme: everybitTheme(Brightness.light),
+    darkTheme: everybitTheme(Brightness.dark),
+    routerConfig: _router,
+  );
+}
+
+GoRouter _buildRouter() => GoRouter(
+  initialLocation: '/today',
+  routes: [
+    StatefulShellRoute.indexedStack(
+      builder: (_, _, shell) => _Home(shell),
+      branches: [
+        for (final (path, screen) in const [
+          ('/today', TodayScreen()),
+          ('/trackers', TrackersScreen()),
+          ('/data', DataScreen()),
+        ])
+          StatefulShellBranch(
+            routes: [GoRoute(path: path, builder: (_, _) => screen)],
+          ),
+      ],
+    ),
+    GoRoute(path: '/add', builder: (_, _) => const AddScreen()),
+    GoRoute(
+      path: '/log/:tracker',
+      builder: (_, s) => EntryScreen.add(
+        trackerId: s.pathParameters['tracker']!,
+        at: s.extra as Moment?,
+      ),
+    ),
+    GoRoute(
+      path: '/entry/:id',
+      builder: (_, s) => EntryScreen.edit(entryId: s.pathParameters['id']!),
+    ),
+    GoRoute(path: '/tracker', builder: (_, _) => const TrackerForm()),
+    GoRoute(
+      path: '/tracker/:id',
+      builder: (_, s) => TrackerForm(trackerId: s.pathParameters['id']),
+    ),
+  ],
+);
+
+class _Home extends StatelessWidget {
+  const _Home(this.shell);
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) {
+    // Held by the scaffold, so that messages with Undo sit above the button
+    // and never cover it.
+    final button = switch (shell.currentIndex) {
+      0 => ('Add', '/add'),
+      1 => ('New tracker', '/tracker'),
+      _ => null,
+    };
+    return Scaffold(
+      body: SafeArea(child: shell),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
+      floatingActionButton: button == null
+          ? null
+          : Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => context.push(button.$2),
+                  child: Text(button.$1),
+                ),
+              ),
+            ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: shell.currentIndex,
+        onDestinationSelected: (i) =>
+            shell.goBranch(i, initialLocation: i == shell.currentIndex),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.today_outlined),
+            selectedIcon: Icon(Icons.today),
+            label: 'Today',
+          ),
+          NavigationDestination(icon: Icon(Icons.checklist), label: 'Trackers'),
+          NavigationDestination(
+            icon: Icon(Icons.lock_outline),
+            selectedIcon: Icon(Icons.lock),
+            label: 'Data',
+          ),
+        ],
+      ),
+    );
+  }
+}

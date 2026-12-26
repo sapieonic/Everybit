@@ -48,7 +48,13 @@ void checkValue(TrackerType type, double? number, String? words) {
     return;
   }
   if (words != null) bad('This tracker does not record words.');
-  if (number == null || !number.isFinite) bad('Enter a number first.');
+  if (number == null || !number.isFinite) {
+    bad(switch (type) {
+      TrackerType.yesNo => 'Choose yes or no.',
+      TrackerType.rating => 'Choose a rating from 1 to 5.',
+      _ => 'Enter an amount, such as 250 or 1.5.',
+    });
+  }
   switch (type) {
     case TrackerType.amount:
       if (number <= 0) bad('Enter an amount above zero.');

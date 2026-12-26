@@ -194,6 +194,27 @@ class Repository {
   Future<Entry?> entry(String id) =>
       (db.select(db.entries)..where((e) => e.id.equals(id))).getSingleOrNull();
 
+  Future<({int trackers, int entries})> counts() async {
+    Future<int> count(TableInfo table) => (db.selectOnly(
+      table,
+    )..addColumns([countAll()])).map((r) => r.read(countAll())!).getSingle();
+    return (
+      trackers: await count(db.trackers),
+      entries: await count(db.entries),
+    );
+  }
+
+  /// Tags used before, most recent first, to offer again.
+  Future<List<String>> knownTags() async {
+    final rows =
+        await (db.select(db.entries)
+              ..where((e) => e.tags.equals('[]').not())
+              ..orderBy([(e) => OrderingTerm.desc(e.at)])
+              ..limit(200))
+            .get();
+    return {for (final e in rows) ...e.tags}.take(8).toList();
+  }
+
   Future<(Entry, Undoable)> addEntry(
     Tracker tracker, {
     required Moment at,
@@ -307,6 +328,19 @@ class Repository {
       (db.select(db.settings)..where((s) => s.key.equals(_lastBackup)))
           .watchSingleOrNull()
           .map((s) => s == null ? null : DateTime.parse(s.value));
+
+  /// When the oldest entry still here was saved, or null with no entries.
+  Stream<DateTime?> watchFirstEntrySaved() {
+    final first = db.entries.createdAt.min();
+    return (db.selectOnly(db.entries)..addColumns([first])).watchSingle().map((
+      r,
+    ) {
+      final ms = r.read(first);
+      return ms == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+    });
+  }
 
   Future<void> setLastBackup(DateTime at) =>
       _set(_lastBackup, at.toUtc().toIso8601String());

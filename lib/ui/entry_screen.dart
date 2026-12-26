@@ -1,0 +1,345 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../data/database.dart';
+import '../domain/day.dart';
+import '../domain/summary.dart';
+import '../domain/tracker_type.dart';
+import 'common.dart';
+import 'day_line.dart';
+import 'providers.dart';
+
+/// Adds an entry to a tracker, or edits one.
+class EntryScreen extends ConsumerStatefulWidget {
+  const EntryScreen.add({super.key, required this.trackerId, this.at})
+    : entryId = null;
+  const EntryScreen.edit({super.key, required String this.entryId})
+    : trackerId = null,
+      at = null;
+
+  final String? trackerId;
+  final String? entryId;
+  final Moment? at;
+
+  @override
+  ConsumerState<EntryScreen> createState() => _EntryScreenState();
+}
+
+class _EntryScreenState extends ConsumerState<EntryScreen> {
+  final _value = TextEditingController();
+  final _note = TextEditingController();
+  final _tags = TextEditingController();
+  final _usualName = TextEditingController();
+  Tracker? _tracker;
+  Entry? _old;
+  double? _choice; // Yes/no or rating.
+  Moment? _chosen; // Null means "now".
+  List<String> _known = const [];
+  bool _saveUsual = false;
+  bool _busy = false;
+  bool _missing = false;
+
+  DateTime get _now => ref.read(nowProvider)();
+  Moment get _moment => _chosen ?? Moment.fromLocal(_now);
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final repo = ref.read(repositoryProvider);
+    final old = widget.entryId == null
+        ? null
+        : await repo.entry(widget.entryId!);
+    final id = old?.trackerId ?? widget.trackerId;
+    final tracker = (await repo.trackers()).where((t) => t.id == id);
+    final known = await repo.knownTags();
+    if (!mounted) return;
+    if (tracker.isEmpty) return setState(() => _missing = true);
+    setState(() {
+      final t = _tracker = tracker.single;
+      _known = known;
+      _old = old;
+      if (old != null) {
+        _chosen = momentOf(old);
+        _note.text = old.note ?? '';
+        _tags.text = old.tags.join(', ');
+        switch (t.type) {
+          case TrackerType.amount:
+            _value.text = _plain(old.number!);
+          case TrackerType.words:
+            _value.text = old.words!;
+          case TrackerType.yesNo || TrackerType.rating:
+            _choice = old.number;
+        }
+        return;
+      }
+      _chosen = widget.at;
+      final day = ref.read(shownDayProvider);
+      if (_chosen == null && day != ref.read(todayProvider)) {
+        final now = _now;
+        _chosen = Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
+      }
+      if (t.type == TrackerType.amount && t.usualAmount != null) {
+        _value.text = _plain(t.usualAmount!);
+        _value.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: _value.text.length,
+        );
+      }
+      if (t.type == TrackerType.yesNo) _choice = 1;
+    });
+  }
+
+  /// Without thousands separators, so it can be typed over and read back.
+  static String _plain(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
+
+  @override
+  void dispose() {
+    for (final c in [_value, _note, _tags, _usualName]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  List<String> get _tagList => _tags.text.split(',');
+
+  Future<void> _save() async {
+    final t = _tracker!, old = _old;
+    final messenger = ScaffoldMessenger.of(context);
+    if (WhenField.isInFuture(_moment, _now)) {
+      return showMessage(messenger, WhenField.notYet);
+    }
+    final typed = _value.text;
+    final number = switch (t.type) {
+      TrackerType.words => null,
+      // An untouched value is kept exactly, however it was first saved.
+      TrackerType.amount =>
+        old != null && typed == _plain(old.number!)
+            ? old.number
+            : parseNumber(typed),
+      _ => _choice,
+    };
+    final words = t.type == TrackerType.words ? typed : null;
+    if (t.type == TrackerType.amount && number == null) {
+      return showMessage(messenger, 'Enter an amount, such as 250 or 1.5.');
+    }
+    setState(() => _busy = true);
+    final repo = ref.read(repositoryProvider);
+    final undo = await trySaving(messenger, () async {
+      checkValue(t.type, number, words);
+      if (_saveUsual) {
+        final name = _usualName.text.trim();
+        await repo.addUsual(
+          t,
+          label: name.isEmpty
+              ? (words?.trim() ?? formatValue(t, number, words))
+              : name,
+          number: number,
+          words: words,
+          tags: _tagList,
+        );
+      }
+      if (old == null) {
+        final (_, undo) = await repo.addEntry(
+          t,
+          at: _moment,
+          number: number,
+          words: words,
+          note: _note.text,
+          tags: _tagList,
+        );
+        return undo;
+      }
+      return repo.editEntry(
+        old,
+        t,
+        at: _moment,
+        number: number,
+        words: words,
+        note: _note.text,
+        tags: _tagList,
+      );
+    });
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (undo == null) return;
+    context.pop();
+    showMessage(
+      messenger,
+      '${t.name}, ${formatValue(t, number, words)} '
+      '${old == null ? 'added' : 'saved'}',
+      undo: undo,
+    );
+  }
+
+  Future<void> _delete() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final undo = await trySaving(
+      messenger,
+      () => ref.read(repositoryProvider).deleteEntry(_old!),
+    );
+    if (undo == null || !mounted) return;
+    context.pop();
+    showMessage(messenger, 'Entry deleted', undo: undo);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = _tracker;
+    if (t == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: _missing
+            ? const Center(child: Text('This entry is no longer here.'))
+            : null,
+      );
+    }
+    final text = Theme.of(context).textTheme;
+    const gap = SizedBox(height: 20);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t.name),
+        actions: [
+          if (_old != null)
+            IconButton(
+              tooltip: 'Delete entry',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: _busy ? null : _delete,
+            ),
+        ],
+      ),
+      bottomNavigationBar: BottomButton(
+        label: 'Save',
+        onPressed: _busy ? null : _save,
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+        children: [
+          _valueField(t),
+          gap,
+          WhenField(
+            moment: _moment,
+            now: _now,
+            isNow: _chosen == null,
+            onChanged: (wall) => setState(
+              () => _chosen = _old == null
+                  ? Moment.fromPhoneWall(wall)
+                  : Moment.fromWall(wall, momentOf(_old!).offset),
+            ),
+          ),
+          gap,
+          TextField(
+            controller: _note,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(
+              labelText: 'Note, if you want one',
+            ),
+          ),
+          if (t.type == TrackerType.words) ...[
+            gap,
+            TextField(
+              controller: _tags,
+              decoration: const InputDecoration(
+                labelText: 'Tags',
+                hintText: 'outside food, travel',
+                helperText: 'Separate tags with commas',
+              ),
+            ),
+            if (_known.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final tag in _known)
+                    ActionChip(label: Text(tag), onPressed: () => _addTag(tag)),
+                ],
+              ),
+            ],
+          ],
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Keep as a usual'),
+            subtitle: Text(
+              'Log it with one tap from Add',
+              style: text.bodySmall,
+            ),
+            value: _saveUsual,
+            onChanged: (v) => setState(() => _saveUsual = v),
+          ),
+          if (_saveUsual)
+            TextField(
+              controller: _usualName,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Name for the usual',
+                hintText: 'Breakfast',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _addTag(String tag) {
+    final now = [
+      for (final t in _tagList)
+        if (t.trim().isNotEmpty) t.trim(),
+    ];
+    if (!now.contains(tag)) _tags.text = [...now, tag].join(', ');
+  }
+
+  Widget _valueField(Tracker t) => switch (t.type) {
+    TrackerType.amount => TextField(
+      controller: _value,
+      autofocus: _old == null,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
+      textInputAction: TextInputAction.done,
+      onSubmitted: (_) => _save(),
+      style: Theme.of(context).textTheme.headlineSmall,
+      decoration: InputDecoration(labelText: 'Amount', suffixText: t.unit),
+    ),
+    TrackerType.words => TextField(
+      controller: _value,
+      autofocus: _old == null,
+      minLines: 2,
+      maxLines: 5,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: const InputDecoration(labelText: 'What was it?'),
+    ),
+    TrackerType.yesNo => _choices({1: 'Yes', 0: 'No'}),
+    TrackerType.rating => Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _choices({for (var i = 1; i <= 5; i++) i: '$i'}),
+        const SizedBox(height: 4),
+        Text(
+          '1 is low, 5 is high',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    ),
+  };
+
+  Widget _choices(Map<int, String> options) => Wrap(
+    spacing: 8,
+    children: [
+      for (final MapEntry(:key, :value) in options.entries)
+        ChoiceChip(
+          label: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Text(value),
+          ),
+          selected: _choice == key,
+          onSelected: (_) => setState(() => _choice = key.toDouble()),
+        ),
+    ],
+  );
+}

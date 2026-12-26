@@ -1,0 +1,267 @@
+import 'package:intl/intl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../data/repository.dart';
+import '../domain/day.dart';
+import '../domain/tracker_type.dart';
+import 'theme.dart';
+
+String formatTime(BuildContext context, DateTime wall) =>
+    DateFormat(MediaQuery.alwaysUse24HourFormatOf(context) ? 'HH:mm' : 'h:mm a')
+        .format(wall);
+
+String formatDate(DateTime d) => DateFormat('EEE d MMM').format(d);
+
+/// "Today", "Yesterday" or "Thu 24 Dec".
+String dayName(LocalDay day, LocalDay today) => switch (today.daysSince(day)) {
+  0 => 'Today',
+  1 => 'Yesterday',
+  _ => formatDate(day.date),
+};
+
+/// Shows a short message, with Undo when the change can be taken back.
+void showMessage(
+  ScaffoldMessengerState messenger,
+  String text, {
+  Undoable? undo,
+}) {
+  messenger
+    ..removeCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(text),
+        duration: const Duration(seconds: 6),
+        persist: false,
+        action: undo == null
+            ? null
+            : SnackBarAction(
+                label: 'Undo',
+                onPressed: () async {
+                  try {
+                    await undo.undo();
+                  } catch (_) {
+                    showMessage(messenger, 'That could not be undone.');
+                  }
+                },
+              ),
+      ),
+    );
+}
+
+/// Runs a change and shows why if it cannot be saved. Returns null then.
+Future<T?> trySaving<T extends Object>(
+  ScaffoldMessengerState messenger,
+  Future<T> Function() change,
+) async {
+  try {
+    return await change();
+  } on InvalidValue catch (e) {
+    showMessage(messenger, e.message);
+  } catch (_) {
+    showMessage(messenger, 'That could not be saved. Please try again.');
+  }
+  return null;
+}
+
+/// The apricot tile used for usuals and trackers on Add.
+class Tile extends StatelessWidget {
+  const Tile({super.key, required this.title, this.detail, this.onTap});
+  final String title;
+  final String? detail;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Material(
+      color: Palette.of(context).sun,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 56),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: text.titleMedium?.copyWith(fontSize: 15),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (detail != null)
+                  Text(
+                    detail!,
+                    style: text.bodySmall,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Tiles in two equal columns.
+class TileGrid extends StatelessWidget {
+  const TileGrid({super.key, required this.tiles});
+  final List<Widget> tiles;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      for (var i = 0; i < tiles.length; i += 2)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: tiles[i]),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: i + 1 < tiles.length ? tiles[i + 1] : const SizedBox(),
+                ),
+              ],
+            ),
+          ),
+        ),
+    ],
+  );
+}
+
+/// Picks the day and the time of an entry.
+///
+/// You choose the day it counts towards, then the clock time. A time before
+/// 04:00 is the night after that day, and the field says so.
+class WhenField extends StatelessWidget {
+  const WhenField({
+    super.key,
+    required this.moment,
+    required this.now,
+    required this.onChanged,
+    this.isNow = false,
+  });
+
+  final Moment moment;
+  final DateTime now;
+
+  /// Gets the new wall-clock time.
+  final ValueChanged<DateTime> onChanged;
+
+  /// Shows "Now" in place of the time.
+  final bool isNow;
+
+  @override
+  Widget build(BuildContext context) {
+    final wall = moment.wall;
+    final today = LocalDay.ofWall(now);
+    final afterMidnight = wall.hour < dayStartHour;
+    final future = isInFuture(moment, now);
+    final error = Theme.of(context).colorScheme.error;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            ActionChip(
+              avatar: const Icon(Icons.calendar_today_outlined, size: 18),
+              label: Text(dayName(moment.day, today)),
+              tooltip: 'Change the day',
+              onPressed: () => _pickDay(context, today),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.schedule, size: 18),
+              label: Text(isNow ? 'Now' : formatTime(context, wall)),
+              tooltip: 'Change the time',
+              onPressed: () => _pickTime(context),
+            ),
+          ],
+        ),
+        if (future)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              notYet,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: error),
+            ),
+          )
+        else if (afterMidnight)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+              '${formatTime(context, wall)} on ${formatDate(wall)} counts '
+              'towards ${formatDate(moment.day.date)}, as a day starts at '
+              '${formatTime(context, DateTime.utc(2000, 1, 1, dayStartHour))}.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+      ],
+    );
+  }
+
+  static const notYet = 'That time hasn’t happened yet.';
+
+  /// Allows a minute of slack, as the pickers have no seconds.
+  static bool isInFuture(Moment m, DateTime now) =>
+      m.utc.isAfter(now.toUtc().add(const Duration(minutes: 1)));
+
+  Future<void> _pickDay(BuildContext context, LocalDay today) async {
+    DateTime plain(LocalDay d) =>
+        DateTime(d.date.year, d.date.month, d.date.day);
+    final last = moment.day.compareTo(today) > 0 ? moment.day : today;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: plain(moment.day),
+      firstDate: DateTime(2000),
+      lastDate: plain(last),
+      helpText: 'Which day does it count towards?',
+    );
+    if (picked == null) return;
+    final day = LocalDay(picked.year, picked.month, picked.day);
+    onChanged(day.wallAt(moment.wall.hour, moment.wall.minute));
+  }
+
+  Future<void> _pickTime(BuildContext context) async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(
+        hour: moment.wall.hour,
+        minute: moment.wall.minute,
+      ),
+    );
+    if (picked == null) return;
+    onChanged(moment.day.wallAt(picked.hour, picked.minute));
+  }
+}
+
+/// The main button of a form, for a scaffold's `bottomNavigationBar`. That
+/// place keeps messages with Undo above the button, never over it, and the
+/// padding lifts it above the keyboard.
+class BottomButton extends StatelessWidget {
+  const BottomButton({super.key, required this.label, required this.onPressed});
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: SafeArea(
+      top: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+        child: FilledButton(onPressed: onPressed, child: Text(label)),
+      ),
+    ),
+  );
+}

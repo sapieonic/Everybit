@@ -12,8 +12,10 @@ import 'database.dart';
 class CannotOpenData implements Exception {
   CannotOpenData(this.reason);
   final Object reason;
+
+  /// Leaves the details out: a database error can quote the key.
   @override
-  String toString() => 'CannotOpenData: $reason';
+  String toString() => 'CannotOpenData (${reason.runtimeType})';
 }
 
 /// Opens the locked database in [folder], creating it and its key on first run.
