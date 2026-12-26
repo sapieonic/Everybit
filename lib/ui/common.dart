@@ -355,3 +355,34 @@ class BottomButton extends StatelessWidget {
     ),
   );
 }
+
+/// A name and its value side by side. Both wrap when the text is large.
+class LabelRow extends StatelessWidget {
+  const LabelRow(this.label, this.value, {super.key});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: MergeSemantics(
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(child: Text(label, style: text.bodyLarge)),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: text.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

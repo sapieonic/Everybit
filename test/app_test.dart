@@ -646,6 +646,27 @@ void main() {
     await tap(tester, find.text('Cancel'));
     await tap(tester, find.text('Data'));
   });
+
+  testWidgets('the last backup is readable with the largest text', (
+    tester,
+  ) async {
+    await start(tester);
+    tester.view.physicalSize = const Size(720, 1280);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    // Another year makes the date long.
+    await repo.setLastBackup(DateTime(2025, 12, 27, 13, 39));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Data'));
+    // No word is broken over two lines.
+    final label = tester.renderObject<RenderParagraph>(
+      find.text('Your last backup'),
+    );
+    expect(
+      label.size.width,
+      greaterThanOrEqualTo(label.getMinIntrinsicWidth(1e9)),
+    );
+  });
 }
 
 (int, int) wallHour(Entry e) {

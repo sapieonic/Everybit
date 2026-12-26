@@ -147,19 +147,11 @@ class _DataScreenState extends ConsumerState<DataScreen> {
         ),
         const SizedBox(height: 16),
         const Divider(),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Row(
-            children: [
-              Expanded(child: Text('Your last backup', style: text.bodyLarge)),
-              Text(
-                last == null
-                    ? 'None yet'
-                    : '${formatDate(last)}, ${formatTime(context, last)}',
-                style: text.bodySmall,
-              ),
-            ],
-          ),
+        LabelRow(
+          'Your last backup',
+          last == null
+              ? 'None yet'
+              : '${formatDate(last)}, ${formatTime(context, last)}',
         ),
         const Divider(),
         const SizedBox(height: 20),

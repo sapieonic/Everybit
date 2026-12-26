@@ -101,7 +101,7 @@ class _Connected extends ConsumerWidget {
         Text('Syncs each time you open the app.', style: text.bodySmall),
         const SizedBox(height: 12),
         const Divider(),
-        _Row(
+        LabelRow(
           'Last synced',
           last == null ? 'Not yet' : _when(context, last, now),
         ),
@@ -133,13 +133,13 @@ class _Connected extends ConsumerWidget {
           for (final kinds in kindGroups.values)
             for (final k in kinds)
               if (connection.supported.contains(k)) ...[
-                _Row(k.label, _latest(context, k, readings[k], now)),
+                LabelRow(k.label, _latest(context, k, readings[k], now)),
                 const Divider(),
               ],
         ],
         // So that nobody goes looking for a switch.
         if (fitbit) ...[
-          const _Row('Blood oxygen', 'Not shared by Google'),
+          const LabelRow('Blood oxygen', 'Not shared by Google'),
           const Divider(),
         ],
         _Access(connection),
@@ -182,36 +182,6 @@ class _Connected extends ConsumerWidget {
 String _when(BuildContext context, DateTime at, DateTime now) {
   LocalDay day(DateTime d) => Zone.dayAtOffset(d, d.toLocal().timeZoneOffset);
   return '${dayName(day(at), day(now))}, ${formatTime(context, at.toLocal())}';
-}
-
-class _Row extends StatelessWidget {
-  const _Row(this.label, this.value);
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: MergeSemantics(
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(child: Text(label, style: text.bodyLarge)),
-            const SizedBox(width: 12),
-            Flexible(
-              child: Text(
-                value,
-                textAlign: TextAlign.end,
-                style: text.bodySmall,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 Future<void> _openHealthConnect(BuildContext context, WidgetRef ref) async {
