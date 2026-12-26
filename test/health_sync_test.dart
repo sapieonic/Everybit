@@ -259,7 +259,7 @@ void main() {
       }
     };
     expect(await sync.run(), HealthProblem.failed);
-    expect(await store.lastSync(), isNull);
+    expect(sync.failed, {steps});
     expect((await store.kindSyncs()).keys, isNot(contains(steps)));
     // The other kinds are there already.
     expect(await number(0, DayMetric.asleepMinutes), 420);
@@ -308,9 +308,9 @@ void main() {
       expect(await stepsOn(-38), 7);
       expect(await stepsOn(1), 105);
       expect(await stepsOn(2), isNull);
+      // The last week first, and the evening before that.
       final read = source.reads.firstWhere((r) => r.kind == steps);
-      // A week before the last sync, and the evening before that.
-      expect(read.from, zone.startOf(today.addDays(-8)));
+      expect(read.from, zone.startOf(today.addDays(40 - 7)));
     });
 
     test('never deletes what may only be too old to be shown', () async {
@@ -322,6 +322,170 @@ void main() {
       expect(await sync.run(), isNull);
       expect(await stepsOn(1), 100);
     });
+  });
+
+  test('months of data that arrive at once are all read', () async {
+    // Connected before Google Health was allowed to share.
+    await connect();
+    await sync.run();
+    later(const Duration(hours: 1));
+    for (var back = 0; back < 30; back++) {
+      source.put(walk('r$back', back, 100));
+    }
+    // Too much for one page, which looks the same as an expired bookmark.
+    source.expiredUpTo = 0;
+    expect(await sync.run(), isNull);
+    for (var back = 0; back < 30; back++) {
+      expect(await stepsOn(back), 100, reason: '$back days ago');
+    }
+  });
+
+  test('rereading older days carries on after an interruption', () async {
+    source.put(walk('a', 20, 100));
+    await connect();
+    await sync.run();
+    later(const Duration(hours: 1));
+    source.put(walk('b', 20, 11, hour: 12));
+    source.expiredUpTo = 1;
+    var reads = 0;
+    source.before = (call) async {
+      if (call == 'read steps' && ++reads == 2) {
+        throw const HealthSourceException(HealthTrouble.denied);
+      }
+    };
+    expect(await sync.run(), isNull);
+    expect(await stepsOn(20), 100);
+    source.before = null;
+    later(const Duration(minutes: 1));
+    expect(await sync.run(), isNull);
+    expect(await stepsOn(20), 111);
+  });
+
+  test('a bookmark that is refused is replaced', () async {
+    await connect();
+    await sync.run();
+    later(const Duration(hours: 1));
+    source.put(walk('a', 0, 100));
+    source.before = (call) async {
+      if (call == 'changes steps') {
+        throw const HealthSourceException(HealthTrouble.failed);
+      }
+    };
+    expect(await sync.run(), isNull);
+    expect(await stepsOn(0), 100);
+  });
+
+  test('a kind that always fails holds up nothing else', () async {
+    const skin = HealthKind.skinTemperature;
+    source.put(walk('a', 0, 100));
+    source.put(walk('b', 20, 100));
+    source.put(walk('other', 0, 5, app: phoneItself));
+    await connect();
+    source.before = (call) async {
+      if (call.endsWith(skin.code)) {
+        throw const HealthSourceException(HealthTrouble.failed);
+      }
+    };
+    for (var i = 0; i < 2; i++) {
+      expect(await sync.run(), HealthProblem.failed);
+      expect(sync.failed, {skin});
+      expect(await store.lastSync(), now);
+      expect(await stepsOn(0), 100);
+      expect(await stepsOn(20), 100);
+      later(const Duration(hours: 1));
+    }
+    // Nor does it stand in the way of another source.
+    expect(await sync.switchTo(phoneItself), isNull);
+    expect(await stepsOn(0), 5);
+    source.before = null;
+    later(const Duration(minutes: 1));
+    expect(await sync.run(), isNull);
+    expect(sync.failed, isEmpty);
+    expect((await store.kindSyncs())[skin]!.first, today.addDays(-29));
+  });
+
+  test('when everything fails, nothing counts as synced', () async {
+    await connect();
+    source.before = (_) async =>
+        throw const HealthSourceException(HealthTrouble.failed);
+    expect(await sync.run(), HealthProblem.failed);
+    expect(sync.failed, isEmpty);
+    expect(await store.lastSync(), isNull);
+  });
+
+  test('coming back in the middle of a sync finishes it', () async {
+    source.put(walk('a', 0, 100));
+    await connect();
+    final gate = Completer<void>();
+    var calls = 0;
+    source.before = (call) async {
+      if (calls++ > 0) return;
+      await gate.future;
+      throw const HealthSourceException(HealthTrouble.denied);
+    };
+    final first = sync.run();
+    await pumpEventQueue();
+    // Back on screen, while the old call has yet to fail.
+    final second = sync.run();
+    gate.complete();
+    expect(await Future.wait([first, second]), [null, null]);
+    expect(await stepsOn(0), 100);
+  });
+
+  test('an interrupted sync is repeated the next time, however soon', () async {
+    await connect();
+    await sync.run();
+    source.put(walk('a', 0, 100));
+    source.before = (_) async =>
+        throw const HealthSourceException(HealthTrouble.denied);
+    expect(await sync.run(force: true), HealthProblem.interrupted);
+    source.before = null;
+    expect(await sync.run(), isNull);
+    expect(await stepsOn(0), 100);
+  });
+
+  test('Sync now goes in between the older days', () async {
+    source.put(walk('old', 25, 7));
+    await connect();
+    final gate = Completer<void>();
+    final older = Completer<void>();
+    var reads = 0;
+    source.before = (call) async {
+      if (call == 'read steps' && ++reads == 2) await gate.future;
+    };
+    final first = sync.run(onOlder: older.complete);
+    await older.future;
+    await pumpEventQueue();
+    source.put(walk('new', 0, 100));
+    var tapped = false;
+    final tap = sync.run(force: true).then((p) {
+      tapped = true;
+      return p;
+    });
+    // The rest of the older days has to wait for the tap.
+    source.before = (call) async {
+      if (call == 'read distance') expect(tapped, isTrue);
+    };
+    gate.complete();
+    expect(await tap, isNull);
+    expect(await stepsOn(0), 100);
+    expect(await stepsOn(25), isNull);
+    expect(await first, isNull);
+    expect(await stepsOn(25), 7);
+  });
+
+  test('a new source doesn’t wait for the older days of the last', () async {
+    source.put(walk('mine', 25, 7));
+    source.put(walk('theirs', 25, 9, app: phoneItself));
+    await connect();
+    late Future<HealthProblem?> switched;
+    await sync.run(onOlder: () => switched = sync.switchTo(phoneItself));
+    // Left off after a piece, well before the 30th day.
+    final first = (await store.kindSyncs())[HealthKind.weight]!.first;
+    expect(first, today.addDays(-6));
+    expect(await switched, isNull);
+    expect(await stepsOn(25), 9);
+    expect(await ids(), ['theirs']);
   });
 
   group('permissions', () {
@@ -358,6 +522,63 @@ void main() {
       expect(await stepsOn(0), 100);
       expect((await store.connection())!.off, isEmpty);
     });
+
+    test(
+      'off for more than a month, no half day is shown as a whole one',
+      () async {
+        // One walk in the morning, and one after the last sync that day.
+        source.put(walk('m0', 0, 1000, hour: 9));
+        source.put(
+          SourceRecord(
+            app: googleHealthApp,
+            id: 'kg',
+            kind: HealthKind.weight,
+            start: t(0, 8),
+            end: t(0, 8),
+            number: 70,
+          ),
+        );
+        await connect();
+        await sync.run();
+        expect(await stepsOn(0), 1000);
+        source.granted = {sleep};
+        later(const Duration(minutes: 10));
+        await sync.run();
+        // Nothing changes while it is off.
+        expect(await stepsOn(0), 1000);
+        later(const Duration(days: 40));
+        source.put(walk('e0', 0, 1000, hour: 18));
+        for (var back = -40; back < 0; back++) {
+          source.put(walk('m$back', back, 1000, hour: 9));
+          source.put(walk('e$back', back, 1000, hour: 18));
+        }
+        source.granted = {...HealthKind.values};
+        expect(await sync.run(), isNull);
+        // Now the 40th day: 30 days back is in the middle of day 10.
+        expect(await stepsOn(-9), isNull);
+        expect(await stepsOn(-10), isNull);
+        expect(await stepsOn(-11), 2000);
+        expect(await stepsOn(-39), 2000);
+        // The day it was switched off was never read to its end. A weight is
+        // right all the same.
+        expect(await stepsOn(0), isNull);
+        expect(await number(0, DayMetric.weight), 70);
+
+        // A late change doesn't bring half a day back.
+        source.put(walk('m0', 0, 1100, hour: 9));
+        later(const Duration(hours: 1));
+        expect(await sync.run(), isNull);
+        expect(await stepsOn(0), isNull);
+
+        // The missing days are read once they can be.
+        source.history = HistoryAccess.on;
+        later(const Duration(hours: 1));
+        expect(await sync.run(), isNull);
+        expect(await stepsOn(0), 2100);
+        expect(await stepsOn(-10), 2000);
+        expect((await store.kindSyncs())[steps]!.gaps, isEmpty);
+      },
+    );
 
     test('with none left, it says so and keeps everything', () async {
       source.put(walk('a', 0, 100));
@@ -589,5 +810,30 @@ void main() {
     )..where((s) => s.key.equals('health_last_sync_at'))).getSingle();
     expect(row.value, now.toUtc().toIso8601String());
     expect(row.value, endsWith('Z'));
+  });
+
+  test('gaps are cut, filled and remembered', () {
+    LocalDay d(int n) => today.addDays(n);
+    final whole = KindSync(bookmark: 'b', first: d(-60), at: now);
+    expect(whole.missing(d(-3), d(-3)).gaps, isEmpty);
+    final gap = whole.missing(d(-40), d(-20));
+    expect(gap.gaps, [(from: d(-40), to: d(-21))]);
+    final cut = gap.filled(d(-30), d(-25));
+    expect(cut.gaps, [(from: d(-40), to: d(-31)), (from: d(-25), to: d(-21))]);
+    expect(
+      [-41, -40, -31, -30, -26, -25, -21, -20].where((n) => cut.isWhole(d(n))),
+      [-41, -30, -26, -20],
+    );
+    expect(cut.missing(d(-35), d(-10)).gaps, [
+      (from: d(-40), to: d(-36)),
+      (from: d(-35), to: d(-11)),
+    ]);
+    expect(KindSync.decode(cut.encode()).gaps, cut.gaps);
+    // As the first version saved it.
+    final old = KindSync.decode(
+      '{"bookmark":"b","first":"${d(-29)}","at":0,"lapsed":false}',
+    );
+    expect(old.checked, d(-29));
+    expect(old.gaps, isEmpty);
   });
 }

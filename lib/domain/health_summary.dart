@@ -67,6 +67,17 @@ class HealthSummary {
   /// Whether [kind] can only be added up with the sleep records at hand.
   static bool needsSleep(HealthKind kind) => _atNight.contains(kind);
 
+  /// Whether half a day of [kind] gives a number that is simply too low, or
+  /// too one-sided, and not just a smaller choice of readings.
+  static bool needsWholeDay(HealthKind kind) => const {
+    HealthKind.steps,
+    HealthKind.distance,
+    HealthKind.floors,
+    HealthKind.calories,
+    HealthKind.exercise,
+    HealthKind.heartRate,
+  }.contains(kind);
+
   /// The day stored with a record. A night, and what is measured during it,
   /// counts towards the day it ends.
   static bool countsWhereItEnds(HealthKind kind) =>

@@ -286,6 +286,9 @@ class HealthStore {
         (b) => b.insertAllOnConflictUpdate(db.healthRecords, portion),
       );
     }
+    // The total of a day that turns out to be incomplete goes. Days inside a
+    // gap never had one.
+    days.addAll([for (final g in sync.gaps) g.from]);
     await _set(_kindKey(kind), sync.encode());
     if (seen.isNotEmpty) {
       final before = await connection() ?? const HealthConnection();
@@ -294,11 +297,11 @@ class HealthStore {
 
     final syncs = await kindSyncs();
     for (final k in HealthSummary.affectedBy(kind)) {
-      final first = syncs[k]?.first;
-      if (first == null) continue;
-      await _addUp(k, [
+      final s = syncs[k];
+      if (s == null) continue;
+      await _addUp(k, s, [
         for (final d in days)
-          if (d.compareTo(first) >= 0) d,
+          if (d.compareTo(s.first) >= 0) d,
       ]);
     }
   }
@@ -337,7 +340,11 @@ class HealthStore {
   }
 
   /// Works out the numbers of [kind] for [days] again.
-  Future<void> _addUp(HealthKind kind, List<LocalDay> days) async {
+  Future<void> _addUp(
+    HealthKind kind,
+    KindSync sync,
+    List<LocalDay> days,
+  ) async {
     days.sort();
     // A few days at a time, as a month of heart rate at once would make the
     // screen stutter.
@@ -348,7 +355,8 @@ class HealthStore {
           : const <HealthRecord>[];
       final numbers = {
         for (final day in run)
-          day: _summary.numbers(day, kind, records, sleep: sleep),
+          if (!HealthSummary.needsWholeDay(kind) || sync.isWhole(day))
+            day: _summary.numbers(day, kind, records, sleep: sleep),
       };
       await (db.delete(db.healthDays)..where(
             (d) =>
