@@ -115,14 +115,14 @@ class _Connected extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Text(
                   sync.stage == SyncStage.readingOlder
-                      ? 'Up to date. Adding older days…'
+                      ? 'Adding older days…'
                       : 'Looking for new data…',
                   style: text.bodySmall,
                 ),
               ],
             ),
           ),
-        if (sync.problem case final problem?) _Problem(problem),
+        if (sync.problem case final problem?) _Problem(problem, sync.failed),
         const Divider(),
         if (empty && sync.stage == SyncStage.idle && sync.problem == null) ...[
           const SizedBox(height: 16),
@@ -142,7 +142,7 @@ class _Connected extends ConsumerWidget {
           const _Row('Blood oxygen', 'Not shared by Google'),
           const Divider(),
         ],
-        if (connection.off.isNotEmpty) _Off(connection),
+        _Access(connection),
         if (!empty && others.isNotEmpty) _Source(connection, others),
         const SizedBox(height: 16),
         FilledButton(
@@ -222,8 +222,9 @@ Future<void> _openHealthConnect(BuildContext context, WidgetRef ref) async {
 }
 
 class _Problem extends StatelessWidget {
-  const _Problem(this.problem);
+  const _Problem(this.problem, this.failed);
   final HealthProblem problem;
+  final Set<HealthKind> failed;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -233,7 +234,11 @@ class _Problem extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(problemWords(problem)),
+          Text(
+            problem == HealthProblem.failed && failed.isNotEmpty
+                ? failedWords(failed)
+                : problemWords(problem),
+          ),
           if (problem == HealthProblem.needsInstall)
             TextButton(
               onPressed: () => context.push('/connect'),
@@ -245,30 +250,74 @@ class _Problem extends StatelessWidget {
   );
 }
 
-/// Which kinds are switched off, once and without asking to change it.
-class _Off extends ConsumerWidget {
-  const _Off(this.connection);
+/// What Everybit may read, said once and without asking to change it.
+class _Access extends ConsumerStatefulWidget {
+  const _Access(this.connection);
   final HealthConnection connection;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => Padding(
-    padding: const EdgeInsets.only(top: 14),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Kinds marked Off aren’t read. What was saved before stays. You can '
-          'change this in Health Connect.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        TextButton(
-          style: TextButton.styleFrom(padding: EdgeInsets.zero),
-          onPressed: () => _openHealthConnect(context, ref),
-          child: const Text('Open Health Connect'),
-        ),
-      ],
-    ),
-  );
+  ConsumerState<_Access> createState() => _AccessState();
+}
+
+class _AccessState extends ConsumerState<_Access> {
+  bool _asking = false;
+
+  Future<void> _addOlder() async {
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _asking = true);
+    try {
+      if (!await ref.read(healthSyncProvider.notifier).addOlder()) {
+        showMessage(
+          messenger,
+          'Older data wasn’t allowed. If Android didn’t ask, you can allow it '
+          'in Health Connect.',
+        );
+      }
+    } catch (_) {
+      showMessage(messenger, 'Health Connect didn’t answer. Please try again.');
+    } finally {
+      if (mounted) setState(() => _asking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.connection;
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            c.off.isEmpty
+                ? 'You choose in Health Connect what Everybit may read.'
+                : 'Kinds marked Off aren’t read. What was saved before stays. '
+                      'You can change this in Health Connect.',
+            style: text.bodySmall,
+          ),
+          TextButton(
+            style: TextButton.styleFrom(padding: EdgeInsets.zero),
+            onPressed: () => _openHealthConnect(context, ref),
+            child: const Text('Open Health Connect'),
+          ),
+          if (c.history == HistoryAccess.off && c.granted.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Everybit started with the last 30 days. It can add up to a '
+              'year, if you allow it.',
+              style: text.bodySmall,
+            ),
+            TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: _asking ? null : _addOlder,
+              child: const Text('Add older data'),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// Shown when a sync went well and still found nothing to keep.

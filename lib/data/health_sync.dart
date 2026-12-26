@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../domain/day.dart';
 import '../domain/health.dart';
 import '../domain/health_connection.dart';
@@ -34,6 +36,9 @@ enum HealthProblem {
 /// * A bookmark is saved in the same transaction as the data it follows. After
 ///   a crash or an error, the old one is still there and the same step is
 ///   repeated. Records are saved by their ID, so repeating changes nothing.
+///
+/// Each sync has two parts. First comes what is new, for every kind. Then come
+/// older days, in pieces, for as long as there are any left to read.
 class HealthSync {
   HealthSync(this._source, this._store, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
@@ -58,30 +63,77 @@ class HealthSync {
   static const _daysBack = 30;
   static const _historyDaysBack = 365;
 
-  /// How much is read again when a bookmark has expired, before the last sync.
-  /// A tracker that was away from the phone may deliver older days late.
-  static const _overlapDays = 7;
+  /// What went wrong the last time, or null.
+  HealthProblem? get problem =>
+      _failed.isEmpty ? _problem : _problem ?? HealthProblem.failed;
+  HealthProblem? _problem;
+
+  /// The kinds that could not be read the last time, although others could.
+  /// They are tried again at every sync.
+  Set<HealthKind> get failed => {..._failed};
+  final _failed = <HealthKind>{};
 
   Future<HealthProblem?>? _running;
   bool _runningAll = false;
+
+  /// Someone asked for a sync while one was running that already did the job.
+  bool _joined = false;
+
+  /// Only older days are still being read. A new sync goes in between.
+  bool _older = false;
+  ({bool force, Completer<HealthProblem?> done})? _asked;
+
+  /// Another source was chosen, so the older days of this one don't matter.
+  bool _stop = false;
+
   DateTime? _pausedUntil;
 
   /// Brings the saved copy up to date. Returns what went wrong, or null.
   ///
   /// Does nothing before you connect, and nothing much within a few minutes of
   /// the last time unless [force]. Only one sync runs at a time: a second call
-  /// waits for the first. [onOlder] is called when the recent days are done and
-  /// older ones follow.
-  Future<HealthProblem?> run({bool force = false, void Function()? onOlder}) =>
-      // One that may have skipped the work is no answer to "Sync now".
-      _running != null && (!force || _runningAll)
-      ? _running!
-      : _alone(() => _run(force, onOlder), all: force);
+  /// waits for the first, or goes in between when that one is only reading
+  /// older days. [onOlder] is called when what is new is saved and older days
+  /// follow.
+  Future<HealthProblem?> run({bool force = false, void Function()? onOlder}) {
+    if (_older) {
+      final asked = _asked;
+      final next = (
+        force: force || (asked?.force ?? false),
+        done: asked?.done ?? Completer<HealthProblem?>(),
+      );
+      _asked = next;
+      return next.done.future;
+    }
+    // One that may have skipped the work is no answer to "Sync now".
+    if (_running != null && (!force || _runningAll)) {
+      _joined = true;
+      return _running!;
+    }
+    return _alone(() async {
+      do {
+        _joined = false;
+        await _recent(force);
+        // You left the app for a moment and are back.
+      } while (_problem == HealthProblem.interrupted && _joined);
+      if (_problem == null) await _readOlder(onOlder);
+      return problem;
+    }, all: force);
+  }
 
   /// Switches to the data of another [app]. The new data is read first and
   /// replaces the saved copy in one step, so a failure changes nothing.
-  Future<HealthProblem?> switchTo(String app, {void Function()? onOlder}) =>
-      _alone(() => _switch(app, onOlder), all: true);
+  Future<HealthProblem?> switchTo(String app, {void Function()? onOlder}) {
+    _stop = true;
+    return _alone(() async {
+      _stop = false;
+      final wrong = await _caught(() => _switch(app));
+      if (wrong != null) return wrong;
+      _problem = null;
+      await _readOlder(onOlder);
+      return null;
+    }, all: true);
+  }
 
   Future<HealthProblem?> _alone(
     Future<HealthProblem?> Function() work, {
@@ -93,8 +145,6 @@ class HealthSync {
       await before;
       try {
         return await work();
-      } on HealthSourceException catch (e) {
-        return _problem(e);
       } catch (_) {
         return HealthProblem.failed;
       } finally {
@@ -105,7 +155,17 @@ class HealthSync {
     return _running = mine;
   }
 
-  HealthProblem _problem(HealthSourceException e) {
+  Future<HealthProblem?> _caught(Future<HealthProblem?> Function() work) async {
+    try {
+      return await work();
+    } on HealthSourceException catch (e) {
+      return _problemOf(e);
+    } catch (_) {
+      return HealthProblem.failed;
+    }
+  }
+
+  HealthProblem _problemOf(HealthSourceException e) {
     if (e.trouble == HealthTrouble.tooMany) _pausedUntil = _now().add(_pause);
     return switch (e.trouble) {
       HealthTrouble.tooMany => HealthProblem.tooMany,
@@ -124,7 +184,23 @@ class HealthSync {
         until.difference(now) <= _pause;
   }
 
-  Future<HealthProblem?> _run(bool force, void Function()? onOlder) async {
+  // What is new --------------------------------------------------------------
+
+  /// Reads what is new, and leaves what went wrong in [problem] and [failed].
+  Future<void> _recent(bool force) async {
+    final unfinished =
+        _problem == HealthProblem.interrupted ||
+        _problem == HealthProblem.failed;
+    final retry = {..._failed};
+    _failed.clear();
+    _problem = await _caught(() => _readNew(force || unfinished, retry, force));
+  }
+
+  Future<HealthProblem?> _readNew(
+    bool everything,
+    Set<HealthKind> retry,
+    bool force,
+  ) async {
     if (await _store.connection() == null) return null;
     final access = await _source.access();
     if (_blocked(access) case final problem?) return problem;
@@ -132,30 +208,41 @@ class HealthSync {
     if (access.granted.isEmpty) return HealthProblem.noAccess;
 
     final now = _now();
-    if (!force && _isPaused(now)) return HealthProblem.tooMany;
+    if (!force && _isPaused(now)) {
+      _failed.addAll(retry);
+      return HealthProblem.tooMany;
+    }
     final last = await _store.lastSync();
     final since = last == null ? null : now.difference(last);
     final syncs = await _store.kindSyncs();
-    final all = force || since == null || since.isNegative || since >= recent;
-    HealthProblem? problem;
+    final all =
+        everything || since == null || since.isNegative || since >= recent;
+    var worked = false;
     for (final kind in _inOrder(access.granted)) {
       final sync = syncs[kind];
-      if (!all && sync != null && !sync.lapsed) continue;
+      if (!all && sync != null && !sync.lapsed && !retry.contains(kind)) {
+        worked = true;
+        continue;
+      }
       try {
-        await _syncKind(kind, sync, access.history == HistoryAccess.on);
+        await _syncKind(kind, sync);
+        worked = true;
       } on HealthSourceException catch (e) {
         if (e.trouble == HealthTrouble.denied && await _switchedOff(kind)) {
           continue;
         }
-        problem = _problem(e);
         // One odd record must not keep the other kinds from being read, but
         // asking a Health Connect that can't answer again is no use.
-        if (e.trouble != HealthTrouble.failed) return problem;
+        if (e.trouble != HealthTrouble.failed) rethrow;
+        _failed.add(kind);
       }
     }
-    if (problem != null) return problem;
+    if (_failed.isNotEmpty && !worked) {
+      // Then it isn't about any one kind.
+      _failed.clear();
+      return HealthProblem.failed;
+    }
     if (all) await _store.setLastSync(_now());
-    await _readOlder(access, onOlder);
     return null;
   }
 
@@ -190,29 +277,38 @@ class HealthSync {
     if (kinds.contains(HealthKind.heartRate)) HealthKind.heartRate,
   ];
 
-  Future<void> _syncKind(HealthKind kind, KindSync? sync, bool history) async {
-    final today = _store.zone.dayOf(_now());
-    if (sync == null) {
-      final first = today.addDays(1 - _firstDays);
-      final read = await _read(kind, first);
-      return _store.saveRead(
-        kind,
-        records: read.records,
-        seen: read.seen,
-        from: read.from,
-        to: read.to,
-        sync: KindSync(bookmark: read.bookmark, first: first, at: read.to),
-      );
-    }
-    if (!sync.lapsed && await _readChanges(kind, sync)) return;
+  Future<void> _syncKind(HealthKind kind, KindSync? sync) async {
+    if (sync != null && !sync.lapsed && await _readChanges(kind, sync)) return;
 
-    // The bookmark is of no use any more. Read the missing days again.
-    final overlap = _store.zone.dayOf(sync.at).addDays(-_overlapDays);
-    final oldest = today.addDays(1 - _daysBack);
-    var from = overlap.compareTo(sync.first) > 0 ? overlap : sync.first;
-    // After a permission was away, only the last 30 days are there to read.
-    if (sync.lapsed && !history && from.compareTo(oldest) < 0) from = oldest;
+    // Without a bookmark that works, start again with the last week. What is
+    // older follows in pieces.
+    final week = _today().addDays(1 - _firstDays);
+    final from = sync == null ? week : _later(week, sync.first);
     final read = await _read(kind, from);
+    final KindSync after;
+    if (sync == null) {
+      after = KindSync(bookmark: read.bookmark, first: from, at: read.to);
+    } else {
+      after = sync
+          .copyWith(
+            bookmark: read.bookmark,
+            at: read.to,
+            // Anything older may have changed too. A bookmark lasts a month, so
+            // one that fails sooner didn't expire: often there was simply too
+            // much new data, such as months that Google Health added at once.
+            checked: from,
+            lapsed: false,
+          )
+          // The day it stopped was read only in part, and those after it not
+          // at all.
+          .missing(_later(_store.zone.dayOf(sync.at), sync.first), from)
+          .filled(from, _today().addDays(1));
+    }
+    await _save(kind, read, after);
+  }
+
+  Future<void> _save(HealthKind kind, _Read read, KindSync after) async {
+    final history = (await _store.connection())?.history == HistoryAccess.on;
     await _store.saveRead(
       kind,
       records: read.records,
@@ -221,18 +317,32 @@ class HealthSync {
       to: read.to,
       // Without the history permission, "not found" may mean "too old to be
       // shown". That is no reason to delete a saved number.
-      goneFrom: history ? null : _store.zone.startOf(oldest),
-      sync: sync.copyWith(bookmark: read.bookmark, at: read.to, lapsed: false),
+      goneFrom: history
+          ? null
+          : _store.zone.startOf(_today().addDays(1 - _daysBack)),
+      sync: after,
     );
   }
 
-  /// Follows the bookmark, page by page. Returns false if it has expired.
+  LocalDay _today() => _store.zone.dayOf(_now());
+  static LocalDay _later(LocalDay a, LocalDay b) => a.compareTo(b) > 0 ? a : b;
+
+  /// Follows the bookmark, page by page. Returns false if it is of no use any
+  /// more.
   Future<bool> _readChanges(HealthKind kind, KindSync sync) async {
     final app = (await _store.connection())!.app;
     var current = sync;
     while (true) {
       final started = _now();
-      final page = await _source.changes(kind, current.bookmark);
+      final HealthChanges page;
+      try {
+        page = await _source.changes(kind, current.bookmark);
+      } on HealthSourceException catch (e) {
+        // Health Connect doesn't say that a bookmark is bad, only that the call
+        // failed. Following it again would fail for ever.
+        if (e.trouble == HealthTrouble.failed) return false;
+        rethrow;
+      }
       if (page.expired) return false;
       final stuck = page.bookmark == current.bookmark;
       final more = page.hasMore && !stuck;
@@ -254,71 +364,140 @@ class HealthSync {
     }
   }
 
+  // Older days ---------------------------------------------------------------
+
   /// Goes back in time, one piece after another, until the saved copy reaches
   /// as far as it may. Whatever stops it, the next sync carries on from there.
-  Future<void> _readOlder(HealthAccess access, void Function()? onOlder) async {
-    final target = _store.zone
-        .dayOf(_now())
-        .addDays(
-          1 -
-              (access.history == HistoryAccess.on
-                  ? _historyDaysBack
-                  : _daysBack),
-        );
-    var told = false;
-    while (true) {
-      final syncs = await _store.kindSyncs();
-      final todo = [
-        for (final kind in _inOrder(access.granted))
-          if (syncs[kind] case final sync?
-              when sync.first.compareTo(target) > 0)
-            (kind: kind, sync: sync),
-      ];
-      if (todo.isEmpty) return;
-      if (!told) onOlder?.call();
-      told = true;
-      for (final (:kind, :sync) in todo) {
-        final back = sync.first.addDays(-_pieceDays);
-        final first = back.compareTo(target) > 0 ? back : target;
+  Future<void> _readOlder(void Function()? onOlder) async {
+    _older = true;
+    var told = false, stopped = false;
+    try {
+      while (true) {
+        if (_asked case final asked?) {
+          _asked = null;
+          await _recent(asked.force);
+          stopped = _problem != null;
+          asked.done.complete(problem);
+          continue;
+        }
+        if (stopped || _stop) return;
+        final piece = await _nextPiece();
+        // Asked in the meantime.
+        if (_asked != null) continue;
+        if (piece == null) return;
+        if (!told) onOlder?.call();
+        told = true;
         try {
-          final read = await _read(kind, first, until: sync.first);
-          await _store.saveRead(
-            kind,
-            records: read.records,
-            seen: read.seen,
-            from: read.from,
-            to: read.to,
-            goneFrom: read.to,
-            sync: sync.copyWith(first: first),
-          );
+          final read = await _read(piece.kind, piece.from, until: piece.until);
+          await _save(piece.kind, read, piece.after);
         } on HealthSourceException catch (e) {
-          // The recent days are fine, so this is nothing to bother you with.
-          _problem(e);
-          return;
+          if (e.trouble == HealthTrouble.failed) {
+            _failed.add(piece.kind);
+          } else {
+            // The recent days are fine, so this is nothing to bother you with.
+            _problemOf(e);
+            stopped = true;
+          }
+        } catch (_) {
+          _failed.add(piece.kind);
         }
       }
+    } finally {
+      _older = false;
+      // Only after an error in the loop itself. Nobody may wait for ever.
+      _asked?.done.complete(HealthProblem.failed);
+      _asked = null;
     }
   }
 
-  Future<HealthProblem?> _switch(String app, void Function()? onOlder) async {
+  /// The most recent days that still have to be read, over all kinds.
+  Future<_Piece?> _nextPiece() async {
+    final connection = await _store.connection();
+    if (connection == null) return null;
+    final syncs = await _store.kindSyncs();
+    _Piece? next;
+    for (final kind in _inOrder(connection.granted)) {
+      final sync = syncs[kind];
+      if (sync == null || sync.lapsed || _failed.contains(kind)) continue;
+      final piece = _pieceOf(kind, sync, connection.history);
+      if (piece != null &&
+          (next == null || piece.until.compareTo(next.until) > 0)) {
+        next = piece;
+      }
+    }
+    return next;
+  }
+
+  _Piece? _pieceOf(HealthKind kind, KindSync sync, HistoryAccess access) {
+    final history = access == HistoryAccess.on;
+    final oldest = _today().addDays(
+      1 - (history ? _historyDaysBack : _daysBack),
+    );
+    _Piece piece(
+      LocalDay until,
+      LocalDay limit,
+      KindSync Function(LocalDay from) after,
+    ) {
+      final from = _later(until.addDays(-_pieceDays), limit);
+      return (
+        kind: kind,
+        from: from,
+        until: until,
+        after: after(from).filled(from, until),
+      );
+    }
+
+    // Days saved before the bookmark was lost, and any gap among them. With the
+    // history permission, this goes on to where it was out of reach before.
+    final limit = history ? sync.first : _later(sync.first, oldest);
+    if (sync.checked.compareTo(limit) > 0) {
+      return piece(sync.checked, limit, (from) => sync.copyWith(checked: from));
+    }
+    if (sync.first.compareTo(oldest) > 0) {
+      return piece(
+        sync.first,
+        oldest,
+        (from) => sync.copyWith(first: from, checked: from),
+      );
+    }
+    return null;
+  }
+
+  // Another source -----------------------------------------------------------
+
+  Future<HealthProblem?> _switch(String app) async {
     final access = await _source.access();
     if (_blocked(access) case final problem?) return problem;
     await _saveAccess(access);
     if (access.granted.isEmpty) return HealthProblem.noAccess;
-    final first = _store.zone.dayOf(_now()).addDays(1 - _firstDays);
+    final first = _today().addDays(1 - _firstDays);
+    final syncs = await _store.kindSyncs();
+    final broken = <HealthKind>{};
     final seen = <String, DateTime>{};
     final reads = <HealthKind, ({List<SourceRecord> records, KindSync sync})>{};
     for (final kind in _inOrder(access.granted)) {
-      final read = await _read(kind, first, app: app);
+      final _Read read;
+      try {
+        read = await _read(kind, first, app: app);
+      } on HealthSourceException catch (e) {
+        // A kind that never worked has nothing to lose, and must not stand in
+        // the way of the others.
+        if (e.trouble != HealthTrouble.failed || syncs[kind] != null) rethrow;
+        broken.add(kind);
+        continue;
+      }
       read.seen.forEach((a, at) => _latest(seen, a, at));
       reads[kind] = (
         records: read.records,
         sync: KindSync(bookmark: read.bookmark, first: first, at: read.to),
       );
     }
+    if (reads.isEmpty) return HealthProblem.failed;
     await _store.replaceAll(app, reads, seen: seen);
     await _store.setLastSync(_now());
-    await _readOlder(access, onOlder);
+    _failed
+      ..clear()
+      ..addAll(broken);
     return null;
   }
 
@@ -356,6 +535,15 @@ class HealthSync {
     if (!(seen[app]?.isAfter(at) ?? false)) seen[app] = at;
   }
 }
+
+/// Older days of one kind to read next, up to [until] without that day itself,
+/// and what is known afterwards.
+typedef _Piece = ({
+  HealthKind kind,
+  LocalDay from,
+  LocalDay until,
+  KindSync after,
+});
 
 class _Read {
   const _Read(this.bookmark, this.from, this.to, this.records, this.seen);

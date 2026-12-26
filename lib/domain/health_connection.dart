@@ -124,21 +124,33 @@ class HealthConnection {
   });
 }
 
+/// Some days in a row, both ends included.
+typedef DaySpan = ({LocalDay from, LocalDay to});
+
 /// How far the saved copy of one kind has got.
 class KindSync {
   const KindSync({
     required this.bookmark,
     required this.first,
     required this.at,
+    LocalDay? checked,
+    this.gaps = const [],
     this.lapsed = false,
-  });
+  }) : checked = checked ?? first;
 
   factory KindSync.decode(String json) {
     final m = jsonDecode(json) as Map;
+    LocalDay day(Object? s) => LocalDay.parse(s as String);
     return KindSync(
       bookmark: m['bookmark'] as String,
-      first: LocalDay.parse(m['first'] as String),
+      first: day(m['first']),
       at: DateTime.fromMillisecondsSinceEpoch(m['at'] as int, isUtc: true),
+      // Earlier versions had no such notes.
+      checked: m['checked'] == null ? null : day(m['checked']),
+      gaps: [
+        for (final g in m['gaps'] as List? ?? const [])
+          (from: day((g as List).first), to: day(g.last)),
+      ],
       lapsed: m['lapsed'] as bool,
     );
   }
@@ -153,26 +165,74 @@ class KindSync {
   /// When the saved copy was last up to date.
   final DateTime at;
 
+  /// The bookmark was lost, and only the days from here on have been compared
+  /// with Health Connect since. Those from [first] up to here still have to be.
+  /// The same as [first] when there is nothing to do.
+  final LocalDay checked;
+
+  /// Days after [first] that were never read as a whole, oldest first. Either
+  /// that is still to come, or they are out of reach without the history
+  /// permission.
+  final List<DaySpan> gaps;
+
   /// The permission was taken away since. The saved numbers stay, and the
   /// missing days are read again once it is back.
   final bool lapsed;
+
+  bool isWhole(LocalDay day) =>
+      !gaps.any((g) => day.compareTo(g.from) >= 0 && day.compareTo(g.to) <= 0);
 
   KindSync copyWith({
     String? bookmark,
     LocalDay? first,
     DateTime? at,
+    LocalDay? checked,
+    List<DaySpan>? gaps,
     bool? lapsed,
   }) => KindSync(
     bookmark: bookmark ?? this.bookmark,
     first: first ?? this.first,
     at: at ?? this.at,
+    checked: checked ?? this.checked,
+    gaps: gaps ?? this.gaps,
     lapsed: lapsed ?? this.lapsed,
   );
+
+  /// The days from [from] up to [until], without that day itself, have now
+  /// been read as a whole.
+  KindSync filled(LocalDay from, LocalDay until) => copyWith(
+    gaps: [
+      for (final g in gaps) ...[
+        if (g.from.compareTo(from) < 0)
+          (from: g.from, to: _earlier(g.to, from.addDays(-1))),
+        if (g.to.compareTo(until) >= 0) (from: _later(g.from, until), to: g.to),
+      ],
+    ],
+  );
+
+  /// Notes that the days from [from] up to [until], without that day itself,
+  /// are incomplete.
+  KindSync missing(LocalDay from, LocalDay until) {
+    if (from.compareTo(until) >= 0) return this;
+    final rest = filled(from, until).gaps;
+    return copyWith(
+      gaps: [...rest, (from: from, to: until.addDays(-1))]
+        ..sort((a, b) => a.from.compareTo(b.from)),
+    );
+  }
+
+  static LocalDay _earlier(LocalDay a, LocalDay b) =>
+      a.compareTo(b) < 0 ? a : b;
+  static LocalDay _later(LocalDay a, LocalDay b) => a.compareTo(b) > 0 ? a : b;
 
   String encode() => jsonEncode({
     'bookmark': bookmark,
     'first': '$first',
     'at': at.millisecondsSinceEpoch,
+    'checked': '$checked',
+    'gaps': [
+      for (final g in gaps) ['${g.from}', '${g.to}'],
+    ],
     'lapsed': lapsed,
   });
 }
