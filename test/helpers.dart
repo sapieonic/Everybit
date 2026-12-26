@@ -35,11 +35,17 @@ const water = TrackerDraft(
 );
 
 class MemoryKeys implements KeyStore {
-  String? key;
+  final keys = <String, String>{};
+
+  /// Slots that fail every time, like damaged storage on a real phone.
+  final broken = <String>{};
+
   @override
-  Future<String?> read() async => key;
+  Future<String?> read(String slot) async =>
+      broken.contains(slot) ? throw StateError('broken') : keys[slot];
   @override
-  Future<void> write(String k) async => key = k;
+  Future<void> write(String slot, String key) async =>
+      broken.contains(slot) ? throw StateError('broken') : keys[slot] = key;
 }
 
 class MemoryFiles implements BackupFiles {

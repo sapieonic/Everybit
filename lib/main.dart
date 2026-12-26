@@ -26,26 +26,17 @@ class Launcher extends StatefulWidget {
 class _LauncherState extends State<Launcher> {
   late Future<Repository> _opening = _open();
 
-  static Future<Repository> _open() async {
-    final repo = Repository(
-      await openEverybit(
-        await getApplicationSupportDirectory(),
-        PhoneKeyStore(),
-      ),
-    );
+  static Future<Repository> _open({bool fresh = false}) async {
+    final folder = await getApplicationSupportDirectory();
+    final open = fresh ? startFresh : openEverybit;
+    final repo = Repository(await open(folder, PhoneKeyStore()));
     await repo.addStarters();
     return repo;
   }
 
   void _retry() => setState(() => _opening = _open());
 
-  Future<void> _startFresh() async {
-    await setAsideDatabase(
-      await getApplicationSupportDirectory(),
-      DateTime.now(),
-    );
-    if (mounted) _retry();
-  }
+  void _startFresh() => setState(() => _opening = _open(fresh: true));
 
   @override
   Widget build(BuildContext context) => FutureBuilder(

@@ -108,8 +108,8 @@ class Repository {
             'they are. Hide it and start a new one instead.',
           );
         }
-        if (d.type != old.type) {
-          // Saved usuals hold values of the old type.
+        if (d.type != old.type || d.unit != old.unit) {
+          // Saved usuals hold values in the old type and unit.
           await (db.delete(
             db.usuals,
           )..where((u) => u.trackerId.equals(old.id))).go();
@@ -141,6 +141,9 @@ class Repository {
     final name = d.name.trim();
     if (name.isEmpty) throw InvalidValue('Give the tracker a name.');
     if (name.length > 40) throw InvalidValue('Use a shorter name.');
+    if ((d.unit?.trim().length ?? 0) > 15) {
+      throw InvalidValue('Use a shorter unit.');
+    }
     await _checkNameFree(name, id);
     final isAmount = d.type == TrackerType.amount;
     final unit = d.unit?.trim() ?? '';
@@ -265,7 +268,9 @@ class Repository {
       createdAt: old.createdAt,
       updatedAt: _stamp(),
     );
-    await db.update(db.entries).replace(changed);
+    if (!await db.update(db.entries).replace(changed)) {
+      throw InvalidValue('This entry is no longer here, so nothing was saved.');
+    }
     return Undoable(() => _putBack(old));
   }
 
@@ -318,6 +323,22 @@ class Repository {
     await (db.delete(db.usuals)..where((x) => x.id.equals(u.id))).go();
     return Undoable(() => db.into(db.usuals).insertOnConflictUpdate(u));
   }
+
+  /// Saves an entry change and a new usual together: both or neither, and one
+  /// Undo for both.
+  Future<Undoable> withUsual(
+    Future<Undoable> Function() change,
+    Future<Usual> Function() addUsual,
+  ) => db.transaction(() async {
+    final usual = await addUsual();
+    final entry = await change();
+    return Undoable(
+      () => db.transaction(() async {
+        await entry.undo();
+        await deleteUsual(usual);
+      }),
+    );
+  });
 
   // Backup date and first run ------------------------------------------------
 

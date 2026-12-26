@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,6 +35,21 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
     theme: everybitTheme(Brightness.light),
     darkTheme: everybitTheme(Brightness.dark),
     routerConfig: _router,
+    builder: (context, child) {
+      final dark = Theme.of(context).brightness == Brightness.dark;
+      final icons = dark ? Brightness.light : Brightness.dark;
+      return AnnotatedRegion(
+        // Screens without an app bar would get a grey strip at the top.
+        value: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: icons,
+          statusBarBrightness: Theme.of(context).brightness,
+          systemNavigationBarColor: Theme.of(context).colorScheme.surface,
+          systemNavigationBarIconBrightness: icons,
+        ),
+        child: child!,
+      );
+    },
   );
 }
 

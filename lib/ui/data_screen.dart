@@ -85,7 +85,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Replace what’s in the app?'),
         content: Text(
-          'The backup from ${formatDate(made)} ${made.year}, '
+          'The backup from ${formatDate(made)}, '
           '${formatTime(context, made)} has '
           '${_count(backup.trackers.length, 'tracker', 'trackers')} and '
           '${_count(backup.entries.length, 'entry', 'entries')}.\n\n'
@@ -192,6 +192,7 @@ class _PasswordDialog<T> extends StatefulWidget {
 class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
   final _password = TextEditingController();
   final _again = TextEditingController();
+  final _againFocus = FocusNode();
   bool _hide = true;
   bool _busy = false;
   String? _error;
@@ -200,6 +201,7 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
   void dispose() {
     _password.dispose();
     _again.dispose();
+    _againFocus.dispose();
     super.dispose();
   }
 
@@ -304,7 +306,10 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
     autocorrect: false,
     enableSuggestions: false,
     textInputAction: last ? TextInputAction.done : TextInputAction.next,
-    onSubmitted: last ? (_) => _go() : null,
+    focusNode: c == _again ? _againFocus : null,
+    // By name, or "next" on the keyboard would stop at the eye button.
+    onSubmitted: (_) => last ? _go() : _againFocus.requestFocus(),
+    onEditingComplete: () {},
     decoration: InputDecoration(labelText: label, suffixIcon: suffix),
   );
 }

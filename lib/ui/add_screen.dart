@@ -106,7 +106,12 @@ class _AddScreenState extends ConsumerState<AddScreen> {
           ),
     );
     if (saved != null) {
-      showMessage(messenger, '${q.tracker.name}, $value added', undo: saved.$2);
+      showMessage(
+        messenger,
+        '${q.tracker.name}, $value added'
+        '${toDay(at.day, LocalDay.ofWall(_now))}',
+        undo: saved.$2,
+      );
     }
   }
 

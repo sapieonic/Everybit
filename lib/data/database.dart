@@ -136,7 +136,12 @@ class EverybitDatabase extends _$EverybitDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onCreate: (m) => m.createAll(),
+    // In a transaction with the version number, so that a phone that dies
+    // halfway leaves either the old database or the new one, never a mix.
+    onCreate: (m) => transaction(() async {
+      await m.createAll();
+      await customStatement('PRAGMA user_version = $schemaVersion');
+    }),
     onUpgrade: (m, from, to) async {
       if (from > to) {
         // An older app must never "upgrade" a newer database.
@@ -145,7 +150,8 @@ class EverybitDatabase extends _$EverybitDatabase {
           'Install the newer version to open it.',
         );
       }
-      // Later versions add their tables here, one step per version.
+      // Later versions add their tables here, one step per version. Wrap the
+      // steps in a transaction and set user_version in it, as in onCreate.
     },
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );

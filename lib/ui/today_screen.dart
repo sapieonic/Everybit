@@ -34,10 +34,10 @@ class TodayScreen extends ConsumerWidget {
         Expanded(
           child: Text(
             isToday
-                ? 'Today, ${formatDate(day.date)}'
+                ? 'Today, ${formatDate(day.date, now: today.date)}'
                 : dayName(day, today) == 'Yesterday'
-                ? 'Yesterday, ${formatDate(day.date)}'
-                : formatDate(day.date),
+                ? 'Yesterday, ${formatDate(day.date, now: today.date)}'
+                : formatDate(day.date, now: today.date),
             textAlign: TextAlign.center,
             style: text.bodyMedium,
           ),
@@ -143,14 +143,17 @@ class _SummaryRow extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              Text.rich(
-                TextSpan(
-                  text: big,
-                  style: text.titleLarge,
-                  children: [
-                    if (small != null)
-                      TextSpan(text: ' $small', style: text.bodySmall),
-                  ],
+              Flexible(
+                child: Text.rich(
+                  textAlign: TextAlign.end,
+                  TextSpan(
+                    text: big,
+                    style: text.titleLarge,
+                    children: [
+                      if (small != null)
+                        TextSpan(text: ' $small', style: text.bodySmall),
+                    ],
+                  ),
                 ),
               ),
             ],

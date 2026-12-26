@@ -18,23 +18,26 @@ class CannotOpenData implements Exception {
   String toString() => 'CannotOpenData (${reason.runtimeType})';
 }
 
-/// Opens the locked database in [folder], creating it and its key on first run.
+/// Opens the newest locked database in [folder], creating it and its key on
+/// first run.
 ///
 /// If a database exists but its key is missing or wrong, this throws instead of
 /// quietly starting an empty one.
 Future<EverybitDatabase> openEverybit(Directory folder, KeyStore keys) async {
-  final file = File(p.join(folder.path, 'everybit.db'));
-  final exists = file.existsSync();
+  final number = _newest(folder);
+  final file = _file(folder, number);
   final String key;
   try {
-    var stored = exists ? await keys.read() : await _readOrNull(keys);
-    if (exists && !_valid(stored)) {
-      throw StateError('The key to the saved data is missing or not valid.');
-    }
+    var stored = file.existsSync()
+        ? await keys.read(_slot(number))
+        : await _readOrNull(keys, _slot(number));
     if (!_valid(stored)) {
+      if (file.existsSync()) {
+        throw StateError('The key to the saved data is missing or not valid.');
+      }
       stored = _newKey();
-      await keys.write(stored);
-      if (await keys.read() != stored) {
+      await keys.write(_slot(number), stored);
+      if (await keys.read(_slot(number)) != stored) {
         throw StateError('The phone did not keep the new key.');
       }
     }
@@ -54,24 +57,44 @@ Future<EverybitDatabase> openEverybit(Directory folder, KeyStore keys) async {
   }
 }
 
-/// Moves an unreadable database out of the way without deleting it.
-Future<void> setAsideDatabase(Directory folder, DateTime now) async {
-  final stamp = now.toUtc().millisecondsSinceEpoch;
-  for (final suffix in ['', '-wal', '-shm', '-journal']) {
-    final f = File(p.join(folder.path, 'everybit.db$suffix'));
-    if (f.existsSync()) {
-      await f.rename(p.join(folder.path, 'unreadable-$stamp.db$suffix'));
+/// Starts an empty database beside an unreadable one. The old file and its key
+/// stay as they are, and come back into use if the new one can't be made.
+Future<EverybitDatabase> startFresh(Directory folder, KeyStore keys) async {
+  final next = _newest(folder) + 1;
+  final slot = _slot(next), key = _newKey();
+  try {
+    await keys.write(slot, key);
+    if (await keys.read(slot) != key) {
+      throw StateError('The phone did not keep the new key.');
     }
+  } catch (e) {
+    throw CannotOpenData(e);
   }
+  // Only now does the new file exist, and with that become the newest.
+  _file(folder, next).createSync();
+  return openEverybit(folder, keys);
+}
+
+// The first database is everybit-1.db. A fresh start makes everybit-2.db.
+File _file(Directory folder, int number) =>
+    File(p.join(folder.path, 'everybit-$number.db'));
+String _slot(int number) => 'everybit_db_$number';
+
+int _newest(Directory folder) {
+  var n = 1;
+  while (_file(folder, n + 1).existsSync()) {
+    n++;
+  }
+  return n;
 }
 
 bool _valid(String? key) =>
     key != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(key);
 
 /// With no database yet, an unreadable old key protects nothing.
-Future<String?> _readOrNull(KeyStore keys) async {
+Future<String?> _readOrNull(KeyStore keys, String slot) async {
   try {
-    return await keys.read();
+    return await keys.read(slot);
   } catch (_) {
     return null;
   }

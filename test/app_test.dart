@@ -234,6 +234,77 @@ void main() {
     expect(find.text('That time hasn’t happened yet.'), findsWidgets);
   });
 
+  testWidgets('in the morning, 01:00 means last night', (tester) async {
+    await start(tester);
+    now = DateTime(2026, 12, 26, 8);
+    await tap(tester, button('Add'));
+    await tap(tester, find.byTooltip('Change the time'));
+    await tap(tester, find.byIcon(Icons.keyboard_outlined));
+    final inputs = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(inputs.first, '1');
+    await tester.enterText(inputs.last, '00');
+    await tap(tester, find.text('OK'));
+    expect(find.textContaining('counts towards Fri 25 Dec'), findsOneWidget);
+    await tap(tester, find.text('250 ml'));
+    expect(find.text('Water, 250 ml added to yesterday'), findsOneWidget);
+    final e = (await repo.entriesOn(today.addDays(-1))).single;
+    expect(wallHour(e), (1, 0));
+    expect(e.at.toLocal().day, 26);
+  });
+
+  testWidgets('after a while away, Today shows today again', (tester) async {
+    await start(tester);
+    void app(List<AppLifecycleState> states) =>
+        states.forEach(tester.binding.handleAppLifecycleStateChanged);
+    const leave = [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ];
+    const back = [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ];
+    await tap(tester, find.byTooltip('Previous day'));
+    app(leave);
+    now = now.add(const Duration(minutes: 1));
+    app(back);
+    await tester.pumpAndSettle();
+    expect(find.text('Yesterday, Fri 25 Dec'), findsOneWidget);
+    app(leave);
+    now = now.add(const Duration(hours: 2));
+    app(back);
+    await tester.pumpAndSettle();
+    expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
+  });
+
+  testWidgets('the day moves on at 04:00 while the app is open', (
+    tester,
+  ) async {
+    await start(tester);
+    now = DateTime(2026, 12, 27, 4, 0, 1);
+    await tester.pump(const Duration(hours: 12, minutes: 21));
+    await tester.pumpAndSettle();
+    expect(find.text('Today, Sun 27 Dec'), findsOneWidget);
+  });
+
+  testWidgets('undoing while its edit screen is open never fakes a save', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('250 ml'));
+    await tap(tester, find.text('Close'));
+    await tap(tester, find.text('Water, 250 ml'));
+    await tap(tester, find.text('Undo'));
+    await tap(tester, button('Save'));
+    expect(find.textContaining('nothing was saved'), findsOneWidget);
+  });
+
   testWidgets('hide a tracker and bring it back', (tester) async {
     await start(tester);
     await tap(tester, find.text('Trackers'));
@@ -272,6 +343,12 @@ void main() {
     await tester.enterText(field('Password'), 'short');
     await tap(tester, button('Continue'));
     expect(find.text('Use at least 8 characters.'), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(field('Password again')).focusNode!.hasFocus,
+      isTrue,
+    );
     await tester.enterText(field('Password'), 'long enough');
     await tester.enterText(field('Password again'), 'long enoug');
     await tap(tester, button('Continue'));
@@ -333,7 +410,19 @@ void main() {
     await start(tester);
     tester.view.physicalSize = const Size(720, 1280);
     tester.view.devicePixelRatio = 2;
-    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    final w = (await repo.trackers()).first;
+    await repo.updateTracker(
+      w,
+      const TrackerDraft(
+        name: 'Water from the kitchen',
+        type: TrackerType.amount,
+        unit: 'ml',
+        usualAmount: 250,
+        goalKind: GoalKind.atMost,
+        goalValue: 12550,
+      ),
+    );
     await tester.pumpAndSettle();
     await tap(tester, button('Add'));
     await tap(tester, find.text('250 ml'));

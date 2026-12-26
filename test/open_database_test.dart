@@ -65,32 +65,47 @@ void main() {
 
   test('a lost or wrong key is reported, never silently replaced', () async {
     await logWater();
-    final right = keys.key;
+    final right = Map.of(keys.keys);
     for (final bad in [null, 'nonsense', 'ab' * 32]) {
-      keys.key = bad;
+      keys.keys.clear();
+      if (bad != null) keys.keys[right.keys.single] = bad;
       await expectLater(
         openEverybit(dir, keys),
         throwsA(isA<CannotOpenData>()),
       );
-      expect(keys.key, bad);
+      expect(keys.keys.values, bad == null ? isEmpty : [bad]);
     }
-    keys.key = right;
+    keys.keys.addAll(right);
     final db = await openEverybit(dir, keys);
     expect(await db.select(db.entries).get(), hasLength(1));
     await db.close();
   });
 
-  test('starting fresh keeps the unreadable file', () async {
+  test('starting fresh works even if the old key storage is broken', () async {
     await logWater();
-    keys.key = null;
-    await setAsideDatabase(dir, DateTime.utc(2026, 12, 26));
+    final oldFile = File('${dir.path}/everybit-1.db');
+    final before = oldFile.readAsBytesSync();
+    keys.broken.add(keys.keys.keys.single);
+    await expectLater(openEverybit(dir, keys), throwsA(isA<CannotOpenData>()));
+
+    final fresh = await startFresh(dir, keys);
+    expect(await fresh.select(fresh.entries).get(), isEmpty);
+    await Repository(fresh).createTracker(water);
+    await fresh.close();
+    // The next launch opens the new one, and the old file is untouched.
+    final again = await openEverybit(dir, keys);
+    expect(await again.select(again.trackers).get(), hasLength(1));
+    await again.close();
+    expect(oldFile.readAsBytesSync(), before);
+  });
+
+  test('if a fresh start fails, the old data still opens later', () async {
+    await logWater();
+    keys.broken.add('everybit_db_2');
+    await expectLater(startFresh(dir, keys), throwsA(isA<CannotOpenData>()));
     final db = await openEverybit(dir, keys);
-    expect(await db.select(db.entries).get(), isEmpty);
+    expect(await db.select(db.entries).get(), hasLength(1));
     await db.close();
-    expect(
-      dir.listSync().where((f) => f.path.contains('unreadable-')),
-      isNotEmpty,
-    );
   });
 
   test('a later version can add tables without losing entries', () async {

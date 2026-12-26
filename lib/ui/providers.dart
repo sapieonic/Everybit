@@ -68,8 +68,25 @@ final shownDayProvider = NotifierProvider<ShownDayNotifier, LocalDay>(
 );
 
 class ShownDayNotifier extends Notifier<LocalDay> {
+  /// After this long away, you expect Today to mean today.
+  static const _away = Duration(minutes: 5);
+  DateTime? _left;
+
   @override
-  LocalDay build() => ref.watch(todayProvider);
+  LocalDay build() {
+    final now = ref.read(nowProvider);
+    final life = AppLifecycleListener(
+      onHide: () => _left = now(),
+      onShow: () {
+        final left = _left;
+        if (left != null && now().difference(left) >= _away) {
+          state = ref.read(todayProvider);
+        }
+      },
+    );
+    ref.onDispose(life.dispose);
+    return ref.watch(todayProvider);
+  }
 
   void show(LocalDay day) {
     final today = ref.read(todayProvider);

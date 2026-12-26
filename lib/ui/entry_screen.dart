@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
+import '../data/repository.dart';
 import '../domain/day.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
@@ -112,7 +113,8 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
   Future<void> _save() async {
     final t = _tracker!, old = _old;
     final messenger = ScaffoldMessenger.of(context);
-    if (WhenField.isInFuture(_moment, _now)) {
+    final at = _moment;
+    if (WhenField.isInFuture(at, _now)) {
       return showMessage(messenger, WhenField.notYet);
     }
     final typed = _value.text;
@@ -133,22 +135,21 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     final repo = ref.read(repositoryProvider);
     final undo = await trySaving(messenger, () async {
       checkValue(t.type, number, words);
-      if (_saveUsual) {
-        final name = _usualName.text.trim();
-        await repo.addUsual(
-          t,
-          label: name.isEmpty
-              ? (words?.trim() ?? formatValue(t, number, words))
-              : name,
-          number: number,
-          words: words,
-          tags: _tagList,
-        );
-      }
-      if (old == null) {
+      Future<Undoable> change() async {
+        if (old != null) {
+          return repo.editEntry(
+            old,
+            t,
+            at: at,
+            number: number,
+            words: words,
+            note: _note.text,
+            tags: _tagList,
+          );
+        }
         final (_, undo) = await repo.addEntry(
           t,
-          at: _moment,
+          at: at,
           number: number,
           words: words,
           note: _note.text,
@@ -156,14 +157,20 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         );
         return undo;
       }
-      return repo.editEntry(
-        old,
-        t,
-        at: _moment,
-        number: number,
-        words: words,
-        note: _note.text,
-        tags: _tagList,
+
+      if (!_saveUsual) return change();
+      final name = _usualName.text.trim();
+      return repo.withUsual(
+        change,
+        () => repo.addUsual(
+          t,
+          label: name.isEmpty
+              ? (words?.trim() ?? formatValue(t, number, words))
+              : name,
+          number: number,
+          words: words,
+          tags: _tagList,
+        ),
       );
     });
     if (!mounted) return;
@@ -173,7 +180,8 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     showMessage(
       messenger,
       '${t.name}, ${formatValue(t, number, words)} '
-      '${old == null ? 'added' : 'saved'}',
+      '${old == null ? 'added' : 'saved'}'
+      '${toDay(at.day, LocalDay.ofWall(_now))}',
       undo: undo,
     );
   }

@@ -146,6 +146,36 @@ void main() {
       expect(fields(await repo.entriesOn(day)), fields([e]));
     });
 
+    test('saving an edit after the entry has gone is refused', () async {
+      final w = await repo.createTracker(water);
+      final (e, added) = await repo.addEntry(
+        w,
+        at: at(2026, 12, 26, 9),
+        number: 250,
+      );
+      await added.undo();
+      await expectLater(
+        repo.editEntry(e, w, at: at(2026, 12, 26, 9), number: 400),
+        throwsA(isA<InvalidValue>()),
+      );
+    });
+
+    test('an entry and its new usual are saved and undone together', () async {
+      final w = await repo.createTracker(water);
+      Future<Undoable> log(double n) => repo.withUsual(
+        () async =>
+            (await repo.addEntry(w, at: at(2026, 12, 26, 9), number: n)).$2,
+        () => repo.addUsual(w, label: 'Bottle', number: 750),
+      );
+      await expectLater(log(-1), throwsA(isA<InvalidValue>()));
+      expect(await repo.watchUsuals().first, isEmpty);
+      final undo = await log(750);
+      expect(await repo.watchUsuals().first, hasLength(1));
+      await undo.undo();
+      expect(await repo.watchUsuals().first, isEmpty);
+      expect(await repo.entriesOn(day), isEmpty);
+    });
+
     test('a value that does not fit the tracker is refused', () async {
       final w = await repo.createTracker(water);
       final mood = await repo.createTracker(
@@ -170,6 +200,7 @@ void main() {
       'type and unit lock once there are entries, the rest does not',
       () async {
         final w = await repo.createTracker(water);
+        await repo.addUsual(w, label: 'Bottle', number: 750);
         const litres = TrackerDraft(
           name: 'Water',
           type: TrackerType.amount,
@@ -178,6 +209,8 @@ void main() {
         await repo.updateTracker(w, litres);
         final w2 = (await repo.trackers()).single;
         expect(w2.unit, 'L');
+        // 750 ml must not turn into 750 L.
+        expect(await repo.watchUsuals().first, isEmpty);
         await repo.addEntry(w2, at: at(2026, 12, 26, 9), number: 1);
         await expectLater(
           repo.updateTracker(w2, water),

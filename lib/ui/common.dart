@@ -10,13 +10,23 @@ String formatTime(BuildContext context, DateTime wall) =>
     DateFormat(MediaQuery.alwaysUse24HourFormatOf(context) ? 'HH:mm' : 'h:mm a')
         .format(wall);
 
-String formatDate(DateTime d) => DateFormat('EEE d MMM').format(d);
+/// "Thu 24 Dec", with the year when it isn't the current one.
+String formatDate(DateTime d, {DateTime? now}) => DateFormat(
+  d.year == (now ?? DateTime.now()).year ? 'EEE d MMM' : 'EEE d MMM y',
+).format(d);
 
 /// "Today", "Yesterday" or "Thu 24 Dec".
 String dayName(LocalDay day, LocalDay today) => switch (today.daysSince(day)) {
   0 => 'Today',
   1 => 'Yesterday',
-  _ => formatDate(day.date),
+  _ => formatDate(day.date, now: today.date),
+};
+
+/// Added to a message when the entry is not for the current day.
+String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
+  'Today' => '',
+  'Yesterday' => ' to yesterday',
+  final name => ' to $name',
 };
 
 /// Shows a short message, with Undo when the change can be taken back.
@@ -31,7 +41,10 @@ void showMessage(
       SnackBar(
         content: Text(text),
         duration: const Duration(seconds: 6),
-        persist: false,
+        // With a screen reader on, a message with Undo waits for you.
+        persist:
+            undo != null &&
+            MediaQuery.accessibleNavigationOf(messenger.context),
         action: undo == null
             ? null
             : SnackBarAction(
@@ -200,8 +213,8 @@ class WhenField extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              '${formatTime(context, wall)} on ${formatDate(wall)} counts '
-              'towards ${formatDate(moment.day.date)}, as a day starts at '
+              '${formatTime(context, wall)} on ${formatDate(wall, now: now)} counts '
+              'towards ${formatDate(moment.day.date, now: now)}, as a day starts at '
               '${formatTime(context, DateTime.utc(2000, 1, 1, dayStartHour))}.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
@@ -241,7 +254,14 @@ class WhenField extends StatelessWidget {
       ),
     );
     if (picked == null) return;
-    onChanged(moment.day.wallAt(picked.hour, picked.minute));
+    var wall = moment.day.wallAt(picked.hour, picked.minute);
+    // At 08:00, "01:00" means last night, not the night still to come.
+    final phoneNow = Moment.fromLocal(now).wall;
+    if (picked.hour < dayStartHour && wall.isAfter(phoneNow)) {
+      final before = moment.day.addDays(-1).wallAt(picked.hour, picked.minute);
+      if (!before.isAfter(phoneNow)) wall = before;
+    }
+    onChanged(wall);
   }
 }
 
