@@ -43,6 +43,18 @@ String whatIsRead(HealthKind kind) => switch (kind) {
   HealthKind.bodyFat => 'From a scale, or typed in',
 };
 
+/// Names the [kinds] that could not be read while the others could.
+String failedWords(Set<HealthKind> kinds) {
+  final names = [
+    for (final group in kindGroups.values)
+      for (final k in group)
+        if (kinds.contains(k)) k.label,
+  ];
+  return 'Could not read everything for: ${names.join(', ')}. The rest is up '
+      'to date, and nothing saved is lost. Everybit tries again at the next '
+      'sync.';
+}
+
 /// What happened, and what to do next.
 String problemWords(HealthProblem problem) => switch (problem) {
   HealthProblem.missing =>

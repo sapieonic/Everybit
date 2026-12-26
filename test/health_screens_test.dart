@@ -318,6 +318,79 @@ void main() {
     expect(find.textContaining('about 15 minutes'), findsNothing);
   });
 
+  testWidgets('a kind that can’t be read is named', (tester) async {
+    source.put(walk('a'));
+    source.before = (call) async {
+      if (call.endsWith(HealthKind.skinTemperature.code)) {
+        throw const HealthSourceException(HealthTrouble.failed);
+      }
+    };
+    await start(tester, connected: true);
+    await expectRow(tester, 'Last synced', 'Today, 15:40');
+    expect(
+      find.textContaining('Could not read everything for: Skin temperature.'),
+      findsOneWidget,
+    );
+    await expectRow(tester, 'Steps', 'Today, 10:05');
+  });
+
+  testWidgets('older data can still be added after connecting', (tester) async {
+    source.put(walk('a'));
+    source.put(
+      SourceRecord(
+        app: googleHealthApp,
+        id: 'old',
+        kind: HealthKind.weight,
+        start: DateTime(2026, 10, 1, 8),
+        end: DateTime(2026, 10, 1, 8),
+        number: 70,
+      ),
+    );
+    await start(tester, connected: true);
+    // Health Connect is within reach although nothing is off.
+    await tap(tester, find.text('Open Health Connect'));
+    expect(source.settingsOpened, 1);
+    source.allowHistory = false;
+    await tap(tester, find.text('Add older data'));
+    expect(find.textContaining('wasn’t allowed'), findsOneWidget);
+    await expectRow(tester, 'Weight', 'Nothing yet');
+    source.allowHistory = true;
+    await tap(tester, find.text('Add older data'));
+    expect(source.askedHistory, 2);
+    await expectRow(tester, 'Weight', 'Thu 1 Oct, 08:00');
+    await show(tester, filled('Sync now'));
+    expect(find.text('Add older data'), findsNothing);
+  });
+
+  testWidgets('Sync now works while older days are read', (tester) async {
+    await start(tester, connected: true);
+    final gate = Completer<void>();
+    source.before = (call) async {
+      if (call.startsWith('read')) await gate.future;
+    };
+    source.history = HistoryAccess.on;
+    await show(tester, filled('Sync now'));
+    await tester.tap(filled('Sync now'));
+    for (var i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    // What is new is in. Only older days are left.
+    source.put(walk('a'));
+    expect(
+      tester.widget<FilledButton>(filled('Sync now')).onPressed,
+      isNotNull,
+    );
+    // The progress bar pushed it down.
+    await tester.ensureVisible(filled('Sync now'));
+    await tester.pump();
+    await tester.tap(filled('Sync now'));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.widget<FilledButton>(filled('Sync now')).onPressed, isNull);
+    gate.complete();
+    await tester.pumpAndSettle();
+    await expectRow(tester, 'Steps', 'Today, 10:05');
+  });
+
   testWidgets('with data only from another app, you can choose that one', (
     tester,
   ) async {
