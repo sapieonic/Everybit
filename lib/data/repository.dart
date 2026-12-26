@@ -299,9 +299,12 @@ class Repository {
 
   // Usuals -----------------------------------------------------------------
 
-  Stream<List<Usual>> watchUsuals() => (db.select(
-    db.usuals,
-  )..orderBy([(u) => OrderingTerm(expression: u.createdAt)])).watch();
+  Stream<List<Usual>> watchUsuals() => _usualsInOrder().watch();
+  Future<List<Usual>> usuals() => _usualsInOrder().get();
+
+  SimpleSelectStatement<$UsualsTable, Usual> _usualsInOrder() =>
+      db.select(db.usuals)
+        ..orderBy([(u) => OrderingTerm(expression: u.createdAt)]);
 
   /// Returns null when this tracker already has exactly this usual.
   Future<Usual?> addUsual(

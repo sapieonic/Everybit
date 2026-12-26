@@ -4,65 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../data/database.dart';
 import '../domain/day.dart';
+import '../domain/quick_items.dart';
 import '../domain/summary.dart';
-import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'providers.dart';
-
-/// Something that logs with one tap.
-typedef QuickItem = ({
-  Tracker tracker,
-  String title,
-  String detail,
-  double? number,
-  String? words,
-  List<String> tags,
-});
-
-/// Trackers with an obvious value come first, then the usuals you saved.
-/// The order never shuffles, so your thumb learns where things are.
-List<QuickItem> quickItems(List<Tracker> trackers, List<Usual> usuals) {
-  final active = [
-    for (final t in trackers)
-      if (!t.hidden) t,
-  ];
-  return [
-    for (final t in active)
-      if (t.type == TrackerType.amount && t.usualAmount != null)
-        (
-          tracker: t,
-          title: t.name,
-          detail: formatAmount(t.usualAmount!, t.unit),
-          number: t.usualAmount,
-          words: null,
-          tags: const [],
-        )
-      else if (t.type == TrackerType.yesNo)
-        (
-          tracker: t,
-          title: t.name,
-          detail: 'Yes',
-          number: 1,
-          words: null,
-          tags: const [],
-        ),
-    for (final t in active)
-      for (final u in usuals)
-        if (u.trackerId == t.id)
-          (
-            tracker: t,
-            title: u.label,
-            detail: t.type == TrackerType.words
-                ? (u.label == shorten(u.words!) ? t.name : u.words!)
-                : '${t.name}, ${formatValue(t, u.number, u.words)}',
-            number: u.number,
-            words: u.words,
-            tags: u.tags,
-          ),
-  ];
-}
 
 class AddScreen extends ConsumerStatefulWidget {
   const AddScreen({super.key});
