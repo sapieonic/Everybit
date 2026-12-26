@@ -41,6 +41,13 @@ class TrackersScreen extends ConsumerWidget {
       children: [
         Text('Trackers', style: text.headlineSmall),
         const SizedBox(height: 12),
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Medicines'),
+          subtitle: Text('Doses, times and reminders', style: text.bodySmall),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => context.push('/medicines'),
+        ),
         if (active.isEmpty)
           const Padding(
             padding: EdgeInsets.symmetric(vertical: 12),

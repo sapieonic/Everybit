@@ -1,0 +1,177 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart' show TableUpdateQuery;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../data/database.dart';
+import '../data/medicine_store.dart';
+import '../data/reminder_sync.dart';
+import '../domain/day.dart';
+import '../domain/doses.dart';
+import '../platform/reminders.dart';
+import 'providers.dart';
+
+final medicineStoreProvider = Provider(
+  (ref) => MedicineStore(
+    ref.watch(repositoryProvider).db,
+    now: ref.watch(nowProvider),
+  ),
+);
+final remindersProvider = Provider<Reminders>((ref) => PhoneReminders());
+
+final medicinesProvider = StreamProvider<List<Medicine>>(
+  (ref) => ref.watch(medicineStoreProvider).watchMedicines(),
+);
+final schedulesProvider = StreamProvider<List<Schedule>>(
+  (ref) => ref.watch(medicineStoreProvider).watchSchedules(),
+);
+
+typedef _Days = ({LocalDay from, LocalDay to});
+final _answersProvider = StreamProvider.autoDispose.family<List<Dose>, _Days>(
+  (ref, days) =>
+      ref.watch(medicineStoreProvider).watchDoses(days.from, days.to),
+);
+
+/// Counts the times you came back to the app, from another app or from the
+/// phone's settings. Time and permissions may have changed by then.
+final _resumesProvider = NotifierProvider<_Resumes, int>(_Resumes.new);
+
+class _Resumes extends Notifier<int> {
+  @override
+  int build() {
+    final life = AppLifecycleListener(onResume: () => state++);
+    ref.onDispose(life.dispose);
+    return 0;
+  }
+}
+
+/// What the clock on the wall shows, renewed every minute, so that a dose
+/// becomes due while you look at it.
+final minuteProvider = Provider.autoDispose<DateTime>((ref) {
+  ref.watch(todayProvider);
+  ref.watch(_resumesProvider);
+  final now = ref.read(nowProvider)();
+  final next = Timer(Duration(seconds: 60 - now.second), ref.invalidateSelf);
+  ref.onDispose(next.cancel);
+  return Moment.fromLocal(now).wall;
+});
+
+/// The doses of each day in a stretch, or null while they are being read.
+List<DueDose>? _dosesOf(Ref ref, LocalDay from, LocalDay to) {
+  final medicines = ref.watch(medicinesProvider).value;
+  final schedules = ref.watch(schedulesProvider).value;
+  final answers = ref.watch(_answersProvider((from: from, to: to))).value;
+  final now = ref.watch(minuteProvider);
+  if (medicines == null || schedules == null || answers == null) return null;
+  return [
+    for (var d = from; d.compareTo(to) <= 0; d = d.addDays(1))
+      ...dosesOn(
+        d,
+        medicines: medicines,
+        schedules: schedules,
+        doses: answers,
+        now: now,
+      ),
+  ];
+}
+
+final dayDosesProvider = Provider.autoDispose.family<List<DueDose>?, LocalDay>(
+  (ref, day) => _dosesOf(ref, day, day),
+);
+
+/// How the current day and the six before it went.
+final weekDosesProvider = Provider.autoDispose<DoseCount?>((ref) {
+  final today = ref.watch(todayProvider);
+  final doses = _dosesOf(ref, today.addDays(-6), today);
+  return doses == null ? null : DoseCount(doses);
+});
+
+/// The day shown on Medicines. Goes back to the current day like the one on
+/// Today does.
+final medicineDayProvider = NotifierProvider<ShownDayNotifier, LocalDay>(
+  ShownDayNotifier.new,
+);
+
+/// What the phone allows.
+final reminderAccessProvider = FutureProvider.autoDispose<ReminderAccess>((
+  ref,
+) {
+  ref.watch(_resumesProvider);
+  return ref.watch(remindersProvider).access();
+});
+
+/// Keeps the phone's reminders in step with the medicines for as long as the
+/// app runs: at the start, after every change, also one from a restore or a
+/// reminder's button, when a new day begins, and when you come back. The value
+/// says whether the last time failed.
+final reminderKeeperProvider = NotifierProvider<ReminderKeeper, bool>(
+  ReminderKeeper.new,
+);
+
+class ReminderKeeper extends Notifier<bool> {
+  bool _running = false;
+  bool _again = false;
+  bool _all = true;
+
+  @override
+  bool build() {
+    final db = ref.watch(medicineStoreProvider).db;
+    final changes = db
+        .tableUpdates(
+          TableUpdateQuery.onAllTables([db.medicines, db.schedules, db.doses]),
+        )
+        .listen((_) => sync());
+    ref.onDispose(changes.cancel);
+    ref.listen(todayProvider, (_, _) => sync());
+    ref.listen(_resumesProvider, (_, _) => sync());
+    Future.microtask(sync);
+    return false;
+  }
+
+  Future<void> sync() async {
+    _again = true;
+    if (_running) return;
+    _running = true;
+    try {
+      while (_again && ref.mounted) {
+        _again = false;
+        try {
+          await syncReminders(
+            ref.read(medicineStoreProvider),
+            ref.read(remindersProvider),
+            now: ref.read(nowProvider),
+            all: _all,
+          );
+          _all = false;
+          if (ref.mounted) state = false;
+        } catch (_) {
+          _all = true;
+          if (ref.mounted) state = true;
+        }
+      }
+    } finally {
+      _running = false;
+    }
+  }
+}
+
+/// Counts the taps on a reminder, the one that started the app included.
+final _reminderTapsProvider = StreamProvider<int>((ref) async* {
+  final phone = ref.watch(remindersProvider);
+  var n = 0;
+  if (await phone.openedApp()) yield ++n;
+  await for (final _ in phone.taps) {
+    yield ++n;
+  }
+});
+
+/// Called once, when the app starts. [open] shows the Medicines screen.
+void followReminders(WidgetRef ref, VoidCallback open) {
+  ref.listenManual(reminderKeeperProvider, (_, _) {});
+  ref.listenManual(_reminderTapsProvider, (_, tap) {
+    if (!tap.hasValue) return;
+    ref.read(medicineDayProvider.notifier).show(ref.read(todayProvider));
+    open();
+  });
+}

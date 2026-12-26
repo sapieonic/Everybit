@@ -10,11 +10,14 @@ import 'ui/connect_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
 import 'ui/explain_screen.dart';
-import 'ui/home_screen_link.dart';
-import 'ui/score_screen.dart';
-import 'ui/sleep_screen.dart';
 import 'ui/health_privacy.dart';
 import 'ui/health_providers.dart';
+import 'ui/home_screen_link.dart';
+import 'ui/medicine_form.dart';
+import 'ui/medicine_providers.dart';
+import 'ui/medicines_screen.dart';
+import 'ui/score_screen.dart';
+import 'ui/sleep_screen.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
@@ -36,6 +39,9 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
     super.initState();
     // Fitbit data follows in the background. No screen waits for it.
     ref.read(healthSyncProvider);
+    followReminders(ref, () {
+      if (_router.state.uri.path != '/medicines') _router.push('/medicines');
+    });
   }
 
   @override
@@ -117,6 +123,12 @@ GoRouter _buildRouter() => GoRouter(
     GoRoute(
       path: '/health-privacy',
       builder: (_, _) => const HealthPrivacyScreen(),
+    ),
+    GoRoute(path: '/medicines', builder: (_, _) => const MedicinesScreen()),
+    GoRoute(path: '/medicine', builder: (_, _) => const MedicineForm()),
+    GoRoute(
+      path: '/medicine/:id',
+      builder: (_, s) => MedicineForm(medicineId: s.pathParameters['id']),
     ),
   ],
 );

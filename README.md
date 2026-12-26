@@ -2,7 +2,13 @@
 
 One private place to track whatever you choose about your health. Android first, built with Flutter. Everything stays on the phone: no server, no login, and no internet permission in the release app.
 
-The full plan is in [plan/index.html](plan/index.html). This is step 1: trackers, quick log and backup.
+The full plan is in [plan/index.html](plan/index.html). All of its steps are built:
+
+- **Trackers and quick log**, with usuals, undo and a home screen widget.
+- **Fitbit data** through Health Connect: Today on one line, Sleep, Trends, and your own score.
+- **Medicines** with reminders. The app keeps a record. It never suggests a dose.
+- **Explain**, which puts your numbers into words on phones that have Gemini Nano. Other phones show the plain numbers.
+- **A backup file** locked with your password. It holds everything you enter yourself, but not the copy of your Fitbit data.
 
 ## Read this before you install a new version
 
@@ -17,7 +23,7 @@ Plain `flutter run` is safe. It installs a separate app called "Everybit dev".
 
 ## Build and install
 
-You need Flutter 3.50.4, JDK 17 or newer, and the Android SDK with platform 36. The first build also downloads the encrypted SQLite library and a few more Android SDK parts, so it needs the internet and accepted licences:
+You need Flutter 3.50.4, JDK 17 or newer, and the Android SDK with platform 37.0. The first build also downloads the encrypted SQLite library and a few more Android SDK parts, so it needs the internet and accepted licences:
 
 ```bash
 flutter doctor --android-licenses
@@ -52,16 +58,24 @@ flutter test
 | `lib/domain` | Plain rules: which day an entry belongs to, totals, goals. |
 | `lib/data` | The encrypted database, and every change the app can make to it. |
 | `lib/backup` | The locked backup file, and restoring it. |
-| `lib/platform` | The only code that touches the phone's key storage, file screen, home screen, AI and Health Connect. An iPhone version starts here. |
+| `lib/platform` | The only code that touches the phone's key storage, file screen, home screen, notifications, AI and Health Connect. An iPhone version starts here. |
 | `android/app/src/main/kotlin` | Draws the home screen widget, and passes its taps on to `lib/platform/home_screen.dart`. |
 | `lib/ui` | Screens. |
 
 - A day runs from 04:00 to 04:00 (`dayStartHour` in `lib/domain/day.dart`). Each entry stores its day, so changing this later needs a migration of old entries.
 - Trends reads one summary for each day (`lib/domain/daily.dart`), never single readings. A habit on one day is compared with the night you wake up from on the next (`lib/domain/links.dart`). It speaks of a change or a link only when the gap is more than three times the expected error of the averages (`lib/domain/noise.dart`), and of a link only with 10 days on each side.
 - Your own score and what you pick on Trends are kept in the Preferences table as JSON, so they are in the backup. Text that can't be read falls back to the first settings.
-- After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, so that a test can upgrade from every older version. Fitbit readings and medicines should get tables of their own.
+- After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, so that a test can upgrade from every older version.
 - The home screen widget is drawn while the app is closed, so what it shows can't stay in the encrypted database. It sits in the app's private storage in plain text: the names of up to four usuals, one day's totals and the last sync time, and for a short while the last tap. Never notes, tags or the words of an entry, though a usual saved without a name of its own is named after its words. It is deleted when you remove the last widget.
 - A new kind of data you enter by hand must also be added to `lib/backup/backup_service.dart`, or backups will leave it out.
 - Explain puts numbers into words with Gemini Nano, the AI inside Android on some phones. It runs only after a tap. `lib/domain/week_facts.dart` does the sums, `explain_question.dart` sends medical questions to a doctor, and `explain_check.dart` refuses an answer whose numbers aren't in the facts. Google's library reports its own use, so `AndroidManifest.xml` takes out the parts that would send it. After updating that library, check the merged release manifest again.
 - Fitbit data comes through Health Connect and is only ever read. `lib/data/health_sync.dart` keeps a copy up to date, and `lib/domain/health_summary.dart` turns it into daily numbers, which run from midnight to midnight like Google's own. The copy isn't in backups: a new phone reads it again, as far back as Health Connect allows.
 - To try the sync on an emulator, the development build can write made-up records. See the comment in `android/app/src/debug/kotlin/com/sapieonic/everybit/TestHealthData.kt`.
+
+## Medicine reminders
+
+- `lib/domain/reminder_plan.dart` works out which reminders there should be. `lib/data/reminder_sync.dart` compares them with what the phone has, and changes only the difference. It runs after every change to medicines, when the app opens, at 04:00 while it is open, and after a restart, an update, or a change of clock or time zone.
+- Each dose time is one alarm that repeats by itself, so reminders keep coming if you never open the app. When you answer a dose early, that weekday switches to single alarms for eight weeks. It repeats again once you open the app or answer any reminder. Without either for eight weeks, that one weekday goes quiet.
+- Android allows an app 500 alarms. Everybit stops at 50 reminded doses a day, which stays below that in every case.
+- `ReminderReceiver.kt`, the icon `ic_reminder` and the Dart function `rebuildReminders` are found by name. Rename them together.
+- After a restart, reminders start once you have unlocked the phone, because medicine names are not readable before that.
