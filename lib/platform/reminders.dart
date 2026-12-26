@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:timezone/timezone.dart';
@@ -52,6 +53,17 @@ abstract interface class Reminders {
     required bool exact,
   });
 
+  /// Shows a reminder now, for as long as [stays]. When it is on the screen
+  /// already, it only changes, without a sound. What is set for later under
+  /// the same [id] stays set.
+  Future<void> show(
+    int id,
+    Reminder reminder, {
+    required Duration stays,
+    required String zone,
+    required bool exact,
+  });
+
   /// Drops a reminder that is set for later. One on the screen stays there.
   Future<void> cancel(int id);
 
@@ -71,14 +83,14 @@ const takenButton = 'taken', skipButton = 'skip';
 /// What Android keeps with a reminder, and hands back when it is asked for or
 /// a button is pressed.
 String writeReminder(Reminder r, {required String zone, required bool exact}) =>
-    jsonEncode({'slot': r.slot, 'zone': zone, 'exact': exact});
+    jsonEncode({'slot': r.slot, 'dose': r.dose, 'zone': zone, 'exact': exact});
 
 /// Reads back [writeReminder].
 ScheduledReminder readReminder(
   String? payload, {
   required int id,
   String? name,
-  String? dose,
+  DateTime? setFor,
 }) {
   Map<Object?, Object?> m;
   try {
@@ -92,10 +104,11 @@ ScheduledReminder readReminder(
     reminder: Reminder.parse(
       slot is String ? slot : null,
       name: name ?? '',
-      dose: dose ?? '',
+      dose: '${m['dose']}',
     ),
     zone: '${m['zone']}',
     exact: m['exact'] == true,
+    setFor: setFor,
   );
 }
 
@@ -113,6 +126,9 @@ Location _carrier(String zone) => Location(zone, const [], const [], const [
 
 class PhoneReminders implements Reminders {
   static const _channelId = 'medicines', _channelName = 'Medicine reminders';
+
+  /// The app's own Android code, in ReminderAlarms.kt.
+  static const _alarms = MethodChannel('com.sapieonic.everybit/reminders');
 
   // Shared, because the plugin keeps only the last listener.
   static final _taps = StreamController<void>.broadcast();
@@ -170,10 +186,29 @@ class PhoneReminders implements Reminders {
       (await FlutterTimezone.getLocalTimezone()).identifier;
 
   @override
-  Future<List<ScheduledReminder>> scheduled() async => [
-    for (final p in await (await _plugin).pendingNotificationRequests())
-      readReminder(p.payload, id: p.id, name: p.title, dose: p.body),
-  ];
+  Future<List<ScheduledReminder>> scheduled() async {
+    final pending = await (await _plugin).pendingNotificationRequests();
+    final setFor = await _setFor();
+    return [
+      for (final p in pending)
+        readReminder(p.payload, id: p.id, name: p.title, setFor: setFor[p.id]),
+    ];
+  }
+
+  /// When each reminder comes next. The plugin knows but doesn't tell.
+  Future<Map<int, DateTime>> _setFor() async {
+    try {
+      final all = await _alarms.invokeMapMethod<int, String>('setFor');
+      return {
+        for (final MapEntry(key: id, value: wall) in (all ?? {}).entries)
+          // Marked as UTC only because all clock times in the app are.
+          id: ?DateTime.tryParse('${wall}Z'),
+      };
+    } on MissingPluginException {
+      // Behind a reminder's button there is only the plugin.
+      return const {};
+    }
+  }
 
   @override
   Future<List<ShownReminder>> shown() async => [
@@ -192,7 +227,7 @@ class PhoneReminders implements Reminders {
   }) async => (await _plugin).zonedSchedule(
     id: id,
     title: reminder.name,
-    body: reminder.dose,
+    body: reminder.text,
     scheduledDate: TZDateTime(
       _carrier(zone),
       first.year,
@@ -203,43 +238,59 @@ class PhoneReminders implements Reminders {
     ),
     matchDateTimeComponents: !reminder.repeats
         ? null
-        : reminder.weekday == null
-        ? DateTimeComponents.time
         : DateTimeComponents.dayOfWeekAndTime,
     payload: writeReminder(reminder, zone: zone, exact: exact),
     scheduleMode: exact
         ? AndroidScheduleMode.exactAllowWhileIdle
         : AndroidScheduleMode.inexactAllowWhileIdle,
-    notificationDetails: AndroidNotificationDetails(
-      _channelId,
-      _channelName,
-      channelDescription: 'When it is time for a medicine',
-      importance: Importance.high,
-      priority: Priority.high,
-      category: AndroidNotificationCategory.reminder,
-      // What you take is nobody else's business. This tells Android to keep
-      // the name and dose off a locked screen and show only that Everybit has
-      // something. Hiding the whole reminder there would also hide that a dose
-      // is due. Android leaves the last word to the phone's own lock screen
-      // setting, and the app says so.
-      visibility: NotificationVisibility.private,
-      tag: reminder.slot,
-      timeoutAfter: reminder.staysFor.inMilliseconds,
-      actions: const [
-        // Kept on the screen until the answer is saved. If saving fails, the
-        // reminder is still there.
-        AndroidNotificationAction(
-          takenButton,
-          'Taken',
-          cancelNotification: false,
-        ),
-        AndroidNotificationAction(
-          skipButton,
-          'Skip',
-          cancelNotification: false,
-        ),
-      ],
-    ),
+    notificationDetails: _look(reminder, reminder.staysFor),
+  );
+
+  @override
+  Future<void> show(
+    int id,
+    Reminder reminder, {
+    required Duration stays,
+    required String zone,
+    required bool exact,
+  }) async => (await _plugin).show(
+    id: id,
+    title: reminder.name,
+    body: reminder.text,
+    payload: writeReminder(reminder, zone: zone, exact: exact),
+    notificationDetails: _look(reminder, stays),
+  );
+
+  static AndroidNotificationDetails _look(
+    Reminder reminder,
+    Duration stays,
+  ) => AndroidNotificationDetails(
+    _channelId,
+    _channelName,
+    channelDescription: 'When it is time for a medicine',
+    importance: Importance.high,
+    priority: Priority.high,
+    category: AndroidNotificationCategory.reminder,
+    // What you take is nobody else's business. This tells Android to keep
+    // the name and dose off a locked screen and show only that Everybit
+    // has something. Hiding the whole reminder there would also hide that
+    // a dose is due. Android leaves the last word to the phone's own lock
+    // screen setting, and the app says so.
+    visibility: NotificationVisibility.private,
+    tag: reminder.slot,
+    // Android may still deliver one that a sync has just shown.
+    onlyAlertOnce: true,
+    timeoutAfter: stays.inMilliseconds,
+    actions: const [
+      // Kept on the screen until the answer is saved. If saving fails, the
+      // reminder is still there.
+      AndroidNotificationAction(
+        takenButton,
+        'Taken',
+        cancelNotification: false,
+      ),
+      AndroidNotificationAction(skipButton, 'Skip', cancelNotification: false),
+    ],
   );
 
   @override

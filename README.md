@@ -75,7 +75,8 @@ flutter test
 ## Medicine reminders
 
 - `lib/domain/reminder_plan.dart` works out which reminders there should be. `lib/data/reminder_sync.dart` compares them with what the phone has, and changes only the difference. It runs after every change to medicines, when the app opens, at 04:00 while it is open, and after a restart, an update, or a change of clock or time zone.
-- Each dose time is one alarm that repeats by itself, so reminders keep coming if you never open the app. When you answer a dose early, that weekday switches to single alarms for eight weeks. It repeats again once you open the app or answer any reminder. Without either for eight weeks, that one weekday goes quiet.
+- Each dose time has one alarm for each of its weekdays. They repeat by themselves, so reminders keep coming if you never open the app. A reminder says which day and time it is for, because Android may deliver it late. When you answer a dose early, that weekday switches to single alarms for eight weeks. It repeats again once you open the app or answer any reminder. Without either for eight weeks, that one weekday goes quiet.
 - Android allows an app 500 alarms. Everybit stops at 50 reminded doses a day, which stays below that in every case.
+- A reminder can miss its time: the phone was off, or you flew east over it. The next sync shows it if the dose is still open and belongs to the current day. `ReminderAlarms.kt` finds these by reading what the notification plugin saved. Check it after updating that plugin.
 - `ReminderReceiver.kt`, the icon `ic_reminder` and the Dart function `rebuildReminders` are found by name. Rename them together.
 - After a restart, reminders start once you have unlocked the phone, because medicine names are not readable before that.

@@ -185,7 +185,10 @@ void main() {
     expect(find.text('1 tablet, 21:00'), findsOneWidget);
     expect(find.text('Reminder is on'), findsNWidgets(2));
     expect(find.text('No doses were due yet'), findsOneWidget);
-    expect(phone.alarms, hasLength(2));
+    expect(phone.alarms.values.map((a) => a.reminder.due).toSet(), {
+      const ClockTime(21, 0),
+      const ClockTime(1, 30),
+    });
 
     await tap(tester, find.text('Undo'));
     expect(find.text('Keep track of your medicines'), findsOneWidget);
@@ -243,7 +246,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Reminders may come late'), findsOneWidget);
     expect(
-      readReminder(phone.alarms.values.single.payload, id: 1).exact,
+      readReminder(phone.alarms.values.first.payload, id: 1).exact,
       isFalse,
     );
     await tap(tester, find.text('Open settings'));
@@ -455,7 +458,7 @@ void main() {
     // Taken early, so tonight's reminder is left out.
     await store.answer(m.id, today, const ClockTime(21, 0), DoseStatus.taken);
     await tester.pumpAndSettle();
-    expect(phone.alarms.length, greaterThan(2));
+    expect(phone.alarms.length, greaterThan(14));
 
     final night = DateTime(2026, 12, 27, 4, 0, 2);
     final wait = night.difference(now);
@@ -465,7 +468,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Today, Sun 27 Dec'), findsOneWidget);
     expect(find.text('0 of 2 taken today'), findsOneWidget);
-    expect(phone.alarms, hasLength(2));
+    expect(phone.alarms, hasLength(14));
     expect(phone.screen, isEmpty);
   });
 
@@ -492,7 +495,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Iron'), findsNothing);
     expect(find.text('2 drops, 20:00'), findsOneWidget);
-    expect(phone.alarms.values.map((a) => a.name), ['Zinc']);
+    expect(phone.alarms.values.map((a) => a.name).toSet(), {'Zinc'});
   });
 
   for (final brightness in Brightness.values) {
