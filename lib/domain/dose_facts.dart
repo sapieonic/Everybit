@@ -1,0 +1,70 @@
+import '../data/database.dart';
+import 'day.dart';
+import 'doses.dart';
+import 'explain.dart';
+import 'explain_words.dart';
+
+/// The days that a question about doses looks at. Without a hint it is the
+/// current day and the six before, as on the Medicines screen.
+({LocalDay from, LocalDay to, String name}) dosePeriod(
+  String question,
+  LocalDay today,
+) {
+  final q = plainWords(question);
+  bool asks(String words) => RegExp('\\b($words)\\b').hasMatch(q);
+  if (asks('today')) return (from: today, to: today, name: 'Today');
+  if (asks('yesterday')) {
+    final day = today.addDays(-1);
+    return (from: day, to: day, name: 'Yesterday');
+  }
+  return asks('months?|(four|4) weeks|(28|30) days')
+      ? (from: today.addDays(-27), to: today, name: 'Last 28 days')
+      : (from: today.addDays(-6), to: today, name: 'Last 7 days');
+}
+
+/// Plain counts of the doses you marked, for all medicines or for those that
+/// [question] names. Empty when there is no medicine.
+///
+/// "Not marked" is its own number. Nobody knows whether those were taken, so
+/// they are never called missed.
+List<ExplainFact> doseFacts(
+  String question, {
+  required LocalDay today,
+  required List<Medicine> medicines,
+  required List<Schedule> schedules,
+  required List<Dose> doses,
+  required DateTime now,
+}) {
+  final p = dosePeriod(question, today);
+  final named = medicines.where((m) => howMuchNamed(question, m.name) > 0);
+  final asked = named.isEmpty ? medicines : named.toList();
+  if (asked.isEmpty) return const [];
+  final due = [
+    for (var d = p.from; d.compareTo(p.to) <= 0; d = d.addDays(1))
+      ...dosesOn(
+        d,
+        medicines: asked.toList(),
+        schedules: schedules,
+        doses: doses,
+        now: now,
+      ),
+  ];
+  String counts(Iterable<DueDose> of) {
+    final c = DoseCount(of);
+    return c.total == 0
+        ? 'No doses were due'
+        : '${c.taken} taken, ${c.skipped} skipped, ${c.unanswered} not marked';
+  }
+
+  return [
+    (label: '${p.name}, up to now', value: counts(due)),
+    if (asked.length > 1)
+      for (final m in asked)
+        // One you stopped long ago has nothing to say.
+        if (due.where((d) => d.medicine.id == m.id) case final own
+            when own.isNotEmpty)
+          (label: m.name, value: counts(own))
+        else if (!m.stopped)
+          (label: m.name, value: 'No doses were due'),
+  ];
+}

@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import '../data/database.dart';
 import 'day.dart';
 import 'explain.dart';
+import 'explain_words.dart';
 import 'health.dart';
 import 'summary.dart';
 import 'tracker_type.dart';
@@ -16,6 +17,10 @@ import 'tracker_type.dart';
   weekFrom: today.addDays(-7),
   to: today.addDays(-1),
 );
+
+/// Says which days the other facts are about. Not a fact to talk about by
+/// itself.
+const daysCompared = 'Days compared';
 
 /// Turns the daily numbers into a few short facts for the AI: the last 7 full
 /// days against the 21 before.
@@ -79,7 +84,7 @@ List<ExplainFact> weekFacts({
       }
     }
     if (byDay.isEmpty) continue;
-    final mentioned = _mentions(q, t.name);
+    final mentioned = howMuchNamed(q, t.name) > 0;
     for (final f in _tracker(t, byDay, inWeek)) {
       add(f, mentioned: mentioned);
     }
@@ -88,7 +93,7 @@ List<ExplainFact> weekFacts({
     add((
       label: 'Days tagged “$tag”',
       value: '${d.week.length} this week, ${d.before.length} before',
-    ), mentioned: _mentions(q, tag));
+    ), mentioned: howMuchNamed(q, tag) > 0);
   }
 
   // Your own words explain an odd number, but only for the days in question.
@@ -105,22 +110,22 @@ List<ExplainFact> weekFacts({
     ...said.where((e) => e.note != null),
     ...said.where((e) => e.note == null),
   ].take(_mostNotes)) {
-    rest.add((
-      label:
-          '${names[e.trackerId]!.name}, '
-          '${DateFormat('EEE d MMM').format(e.day.date)}',
-      value: [
-        if (e.words != null) '“${e.words}”',
-        if (e.note != null) 'note “${e.note}”',
-      ].join(', '),
-    ));
+    rest.add(
+      noteFact(
+        label:
+            '${names[e.trackerId]!.name}, '
+            '${DateFormat('EEE d MMM').format(e.day.date)}',
+        words: e.words,
+        note: e.note,
+      ),
+    );
   }
 
   if (asked.isEmpty && rest.isEmpty) return const [];
   String day(LocalDay d) => DateFormat('d MMMM').format(d.date);
   return [
     (
-      label: 'Days compared',
+      label: daysCompared,
       value:
           'this week is the 7 days from ${day(p.weekFrom)} to ${day(p.to)}, '
           'before is the 21 days from ${day(p.from)} to '
@@ -276,13 +281,3 @@ Iterable<ExplainFact> _tracker(
 /// Millilitres need no decimals. Cups do.
 int _amountDigits(List<DaySummary> days) =>
     days.any((d) => d.total >= 100) ? 0 : 1;
-
-/// Whether [question] uses any longer word of [name].
-bool _mentions(String question, String name) => name
-    .toLowerCase()
-    .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
-    .where((w) => w.length >= 3)
-    .map(
-      (w) => w.length > 4 && w.endsWith('s') ? w.substring(0, w.length - 1) : w,
-    )
-    .any(question.contains);

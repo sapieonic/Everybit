@@ -7,6 +7,10 @@ import '../data/explain_store.dart';
 import '../domain/explain.dart';
 import '../domain/explain_check.dart';
 import '../domain/explain_question.dart';
+import '../domain/explain_words.dart';
+import '../domain/links.dart';
+import '../domain/meanings.dart';
+import '../domain/week_facts.dart';
 import '../platform/phone_ai.dart';
 import 'providers.dart';
 
@@ -31,11 +35,18 @@ class ExplainIdle extends ExplainState {
   const ExplainIdle();
 }
 
-/// The question is not for an AI.
+/// The question is not for an AI, and has no numbers either.
 class ExplainPointed extends ExplainState {
   const ExplainPointed(this.question, this.kind);
   final String question;
   final QuestionKind kind;
+}
+
+/// The question asked what a word means.
+class ExplainMeaning extends ExplainState {
+  const ExplainMeaning(this.question, this.meaning);
+  final String question;
+  final Meaning meaning;
 }
 
 /// Nothing was recorded that could answer the question.
@@ -50,13 +61,28 @@ sealed class ExplainAsked extends ExplainState {
   final ExplainTopic topic;
 }
 
+/// Numbers that the AI is not asked about.
+class ExplainPlain extends ExplainAsked {
+  const ExplainPlain(super.topic, this.why, {this.detail});
+  final PlainReason why;
+  final String? detail;
+}
+
 class ExplainWorking extends ExplainAsked {
   const ExplainWorking(super.topic);
 }
 
 class ExplainAnswered extends ExplainAsked {
-  const ExplainAnswered(super.topic, this.saved, {this.leftOut = 0});
+  const ExplainAnswered(
+    super.topic,
+    this.saved, {
+    this.leftOut = 0,
+    this.kept = const [],
+  });
   final Explanation saved;
+
+  /// Facts that the AI must not see, such as your notes.
+  final List<ExplainFact> kept;
 
   /// Facts that did not fit.
   final int leftOut;
@@ -116,40 +142,47 @@ class Explain extends Notifier<ExplainState> {
     return const ExplainIdle();
   }
 
-  /// Asks a question you typed, and finds the facts for it.
-  Future<void> askTyped(String question) async {
+  /// Answers a question you typed. Most of the ways to do that need no AI.
+  Future<void> askTyped(String question, {ClockFormat clock = clock24}) async {
     final turn = _start();
-    final kind = sortQuestion(question);
-    if (kind != QuestionKind.ok) {
-      state = ExplainPointed(question, kind);
+    // Help can't wait for the database.
+    if (sortQuestion(question) == QuestionKind.emergency) {
+      state = ExplainPointed(question, QuestionKind.emergency);
       return;
     }
-    if (isGeneralQuestion(question)) {
-      return _answer(ExplainTopic(question: question, facts: const []), turn);
-    }
-    final facts = await ref
-        .read(explainStoreProvider)
-        .factsFor(question, ref.read(todayProvider));
+    final store = ref.read(explainStoreProvider);
+    final today = ref.read(todayProvider);
+    final kind = await store.sort(question);
     if (turn != _turn) return;
-    if (facts.isEmpty) {
-      state = ExplainNoFacts(question);
-      return;
+    final Found found;
+    switch (kind) {
+      case QuestionKind.emergency ||
+          QuestionKind.doctor ||
+          QuestionKind.offTopic:
+        state = ExplainPointed(question, kind);
+        return;
+      case QuestionKind.meaning:
+        state = ExplainMeaning(question, meaningOf(question)!);
+        return;
+      case QuestionKind.doses:
+        found = await store.dosesFor(question, today);
+      case QuestionKind.numbers:
+        found = await store.factsFor(question, today, clock: clock);
     }
-    await _answer(ExplainTopic(question: question, facts: facts), turn);
-  }
-
-  /// Asks about facts that another screen worked out, or tries again.
-  Future<void> ask(ExplainTopic topic) async {
-    final turn = _start();
-    final kind = sortQuestion(topic.question);
-    if (kind != QuestionKind.ok) {
-      state = ExplainPointed(topic.question, kind);
-    } else if (topic.facts.isEmpty && !isGeneralQuestion(topic.question)) {
-      state = ExplainNoFacts(topic.question);
+    if (turn != _turn) return;
+    final topic = ExplainTopic(question: question, facts: found.facts);
+    if (found.plain case final why?) {
+      state = ExplainPlain(topic, why, detail: found.detail);
     } else {
       await _answer(topic, turn);
     }
   }
+
+  /// Asks about facts that the app worked out itself, or tries again.
+  ///
+  /// The question was written or sorted by the app. It isn't sorted here, or a
+  /// tracker called "Healthy lunch" would send you to a doctor.
+  Future<void> ask(ExplainTopic topic) => _answer(topic, _start());
 
   /// Shows an earlier answer again.
   void open(Explanation x) {
@@ -181,6 +214,15 @@ class Explain extends Notifier<ExplainState> {
   }
 
   Future<void> _answer(ExplainTopic topic, int turn) async {
+    if (topic.facts.isEmpty) {
+      state = ExplainNoFacts(topic.question);
+      return;
+    }
+    if (isAboutHealth(topic.question) ||
+        factsForAi(topic.facts).every((f) => f.label == daysCompared)) {
+      state = ExplainPlain(topic, PlainReason.health);
+      return;
+    }
     state = ExplainWorking(topic);
     final result = await _try(topic, turn);
     if (turn == _turn) state = result;
@@ -189,6 +231,10 @@ class Explain extends Notifier<ExplainState> {
   Future<ExplainState> _try(ExplainTopic topic, int turn) async {
     final ai = ref.read(phoneAiProvider);
     final store = ref.read(explainStoreProvider);
+    final given = ExplainTopic(
+      question: topic.question,
+      facts: factsForAi(topic.facts),
+    );
     try {
       switch (await ai.status()) {
         case PhoneAiStatus.available:
@@ -206,7 +252,7 @@ class Explain extends Notifier<ExplainState> {
       // Turned away once, the AI gets one more try.
       while (attempt < 2) {
         if (turn != _turn) return ExplainFailed(topic, .cancelled);
-        final prompt = buildPrompt(topic, budget: budget, last: last);
+        final prompt = buildPrompt(given, budget: budget, last: last);
         final String answer;
         try {
           answer = tidyAnswer(await ai.generate(prompt.text, attempt: attempt));
@@ -238,7 +284,11 @@ class Explain extends Notifier<ExplainState> {
           return ExplainAnswered(
             ExplainTopic(question: topic.question, facts: prompt.facts),
             saved,
-            leftOut: topic.facts.length - prompt.facts.length,
+            leftOut: given.facts.length - prompt.facts.length,
+            kept: [
+              for (final f in topic.facts)
+                if (!given.facts.contains(f)) f,
+            ],
           );
         }
         attempt++;

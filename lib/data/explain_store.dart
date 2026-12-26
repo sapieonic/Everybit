@@ -1,10 +1,18 @@
 import 'package:drift/drift.dart';
 
+import '../domain/daily.dart';
 import '../domain/day.dart';
+import '../domain/dose_facts.dart';
 import '../domain/explain.dart';
+import '../domain/explain_link.dart';
+import '../domain/explain_question.dart';
+import '../domain/explain_topics.dart';
+import '../domain/links.dart';
+import '../domain/trends.dart';
 import '../domain/week_facts.dart';
 import 'database.dart';
 import 'health_store.dart';
+import 'medicine_store.dart';
 import 'repository.dart';
 
 /// The answers from Explain, and the daily numbers it looks at.
@@ -48,17 +56,98 @@ class ExplainStore {
     return Undoable(() => db.into(db.explanations).insertOnConflictUpdate(x));
   }
 
-  /// The facts for a question you typed. The one place that chooses them.
-  Future<List<ExplainFact>> factsFor(String question, LocalDay today) async {
-    final p = explainPeriod(today);
-    return weekFacts(
-      today: today,
-      question: question,
-      days: await HealthStore(db).days(p.from, p.to),
-      trackers: await Repository(db).trackers(),
-      entries: await (db.select(
-        db.entries,
-      )..where((e) => e.day.isBetweenValues('${p.from}', '${p.to}'))).get(),
+  /// Sorts a question you typed, knowing what your trackers, tags and
+  /// medicines are called.
+  Future<QuestionKind> sort(String question) async {
+    final tags =
+        await (db.selectOnly(db.entries, distinct: true)
+              ..addColumns([db.entries.tags])
+              ..where(db.entries.tags.equals('[]').not()))
+            .map((r) => r.readWithConverter(db.entries.tags)!)
+            .get();
+    return sortQuestion(
+      question,
+      names: {
+        for (final t in await Repository(db).trackers())
+          if (!t.hidden) t.name,
+        for (final t in tags) ...t,
+      },
+      medicines: [
+        for (final m in await MedicineStore(db, now: _now).medicines()) m.name,
+      ],
+    );
+  }
+
+  /// The facts for a question about your numbers. The one place that chooses
+  /// them.
+  Future<Found> factsFor(
+    String question,
+    LocalDay today, {
+    ClockFormat clock = clock24,
+  }) async {
+    final trackers = await Repository(db).trackers();
+    // As far back as Trends looks, so that both always say the same.
+    final from = today.addDays(-(LinkResult.nights + NormalRange.lookBack));
+    final entries = await _entries(from, today);
+    final health = await HealthStore(db).days(from, today);
+    final link = askedLink(
+      question,
+      summarizeDays(
+        from: from,
+        to: today,
+        trackers: trackers,
+        entries: entries,
+        health: health,
+      ),
+      trackers,
+      clock: clock,
+    );
+    if (link != null) {
+      final early = link.state == LinkState.tooEarly;
+      return (
+        facts: [
+          for (final f in topicFromLink(link).facts)
+            // The rest only says that it is too early, as the detail does.
+            if (!early || f.label.contains('“')) f,
+        ],
+        plain: early ? PlainReason.tooEarly : null,
+        detail: early ? link.detail : null,
+      );
+    }
+    return (
+      facts: weekFacts(
+        today: today,
+        question: question,
+        days: health,
+        trackers: trackers,
+        entries: entries,
+      ),
+      plain: null,
+      detail: null,
+    );
+  }
+
+  Future<List<Entry>> _entries(LocalDay from, LocalDay to) =>
+      (db.select(db.entries)
+            ..where((e) => e.day.isBetweenValues('$from', '$to'))
+            ..orderBy([(e) => OrderingTerm(expression: e.at)]))
+          .get();
+
+  /// The facts for a question about doses. The AI never sees these.
+  Future<Found> dosesFor(String question, LocalDay today) async {
+    final store = MedicineStore(db, now: _now);
+    final p = dosePeriod(question, today);
+    return (
+      facts: doseFacts(
+        question,
+        today: today,
+        medicines: await store.medicines(),
+        schedules: await store.schedules(),
+        doses: await store.doses(p.from, p.to),
+        now: Moment.fromLocal(_now()).wall,
+      ),
+      plain: PlainReason.doses,
+      detail: null,
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -69,7 +70,8 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
       );
     }
     _question.clear();
-    _show((e) => e.askTyped(q));
+    String clock(int m) => formatTime(context, DateTime.utc(2000, 1, 1, 0, m));
+    _show((e) => e.askTyped(q, clock: clock));
   }
 
   Future<void> _delete(Explanation x) async {
@@ -106,8 +108,9 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
           children: [
             if (idle)
               const Text(
-                'Ask about your daily numbers. The AI on this phone puts them '
-                'into a few plain sentences, and only when you ask.',
+                'Ask about your daily numbers, or what a word means. The AI on '
+                'this phone puts your numbers into a few plain sentences, and '
+                'only when you ask.',
               )
             else
               ..._result(context, state),
@@ -180,6 +183,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
     final question = switch (state) {
       ExplainIdle() => '',
       ExplainPointed(:final question) => question,
+      ExplainMeaning(:final question) => question,
       ExplainNoFacts(:final question) => question,
       ExplainAsked(:final topic) => topic.question,
     };
@@ -218,6 +222,16 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
             ),
           ),
       ],
+      if (state is ExplainAnswered && state.kept.isNotEmpty) ...[
+        const SizedBox(height: 24),
+        const _Heading('Kept from the AI'),
+        const SizedBox(height: 4),
+        Text(
+          'Your notes, and anything about symptoms or medicine.',
+          style: text.bodySmall,
+        ),
+        for (final f in state.kept) _FactRow(f),
+      ],
     ];
   }
 
@@ -243,6 +257,17 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
                 'with an emergency.',
           ),
         ];
+      case ExplainPointed(kind: QuestionKind.offTopic):
+        return const [
+          _Notice(
+            icon: Icons.help_outline,
+            title: 'Explain can only talk about what you track',
+            text:
+                'Ask about your sleep, steps, heart rate or one of your own '
+                'trackers. You can also ask what a word such as REM sleep '
+                'means. It describes your numbers and gives no advice.',
+          ),
+        ];
       case ExplainPointed():
         return const [
           _Notice(
@@ -254,6 +279,44 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
                 'pharmacist. Your numbers here may help them.',
           ),
         ];
+      case ExplainMeaning(:final meaning):
+        return [
+          Text(meaning.term, style: text.titleMedium),
+          const SizedBox(height: 6),
+          Text(meaning.text, style: text.bodyLarge?.copyWith(height: 1.5)),
+          const SizedBox(height: 14),
+          _generalMeaning,
+        ];
+      case ExplainPlain(:final why, :final detail, :final topic):
+        return switch (why) {
+          PlainReason.tooEarly => [
+            Text('Too early to say', style: text.titleMedium),
+            const SizedBox(height: 6),
+            Text(detail ?? ''),
+          ],
+          PlainReason.health => const [
+            Text(
+              'The AI isn’t asked about symptoms, medicine or your own notes. '
+              'Here are the plain numbers.',
+            ),
+          ],
+          PlainReason.doses => [
+            Text(
+              topic.facts.isEmpty
+                  ? 'There are no medicines in Everybit yet.'
+                  : 'Here is what you marked. A dose that is not marked may '
+                        'still have been taken. The AI isn’t asked about '
+                        'medicine.',
+            ),
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: OutlinedButton(
+                onPressed: () => context.push('/medicines'),
+                child: const Text('Open Medicines'),
+              ),
+            ),
+          ],
+        };
       case ExplainNoFacts():
         return const [
           Text(
@@ -281,10 +344,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
           Text(saved.answer, style: text.bodyLarge?.copyWith(height: 1.5)),
           const SizedBox(height: 14),
           if (topic.facts.isEmpty)
-            const _Line(
-              Icons.menu_book_outlined,
-              'What it means in general, not about your numbers',
-            )
+            _generalMeaning
           else
             const _Line(
               Icons.calendar_view_day_outlined,
@@ -297,19 +357,10 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
           ),
         ];
       case ExplainRefused(:final why, :final topic):
-        return [
-          Text(_refused(why, topic.facts.isEmpty)),
-          action('Try again', (e) => e.ask(topic)),
-        ];
+        return [Text(_refused(why)), action('Try again', (e) => e.ask(topic))];
       case ExplainFailed(:final why, :final topic):
-        final here = switch (why) {
-          _ when topic.facts.isNotEmpty => ' Here are the plain numbers.',
-          PhoneAiProblem.unsupported =>
-            ' It can still show your numbers. Try “${_suggestions.first}”',
-          _ => '',
-        };
         return [
-          Text('${_failed(why)}$here'),
+          Text('${_failed(why)} Here are the plain numbers.'),
           if (why != PhoneAiProblem.unsupported &&
               why != PhoneAiProblem.unsafe &&
               why != PhoneAiProblem.tooLong)
@@ -359,15 +410,18 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
     }
   }
 
-  static String _refused(AnswerProblem why, bool general) => switch (why) {
-    AnswerProblem.numbers when general =>
-      'The AI’s answer had numbers that can’t be checked, so it isn’t shown.',
+  static const _generalMeaning = _Line(
+    Icons.menu_book_outlined,
+    'What it means in general, not about your numbers',
+  );
+
+  static String _refused(AnswerProblem why) => switch (why) {
     AnswerProblem.numbers =>
       'The AI’s words didn’t match the numbers, so they aren’t shown. Here '
           'are the plain numbers.',
     AnswerProblem.claims || AnswerProblem.shape =>
-      'The AI’s answer wasn’t good enough to show.'
-          '${general ? '' : ' Here are the plain numbers.'}',
+      'The AI’s answer wasn’t good enough to show. Here are the plain '
+          'numbers.',
   };
 
   static String _failed(PhoneAiProblem why) => switch (why) {

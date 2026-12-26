@@ -49,12 +49,19 @@ class FakeAi implements PhoneAi {
   Future<void> cancel() async => cancels++;
 }
 
+/// As Trends writes it.
 const topic = ExplainTopic(
-  question: 'Does coffee affect my sleep?',
+  question: 'Is there a link between “Coffee after 15:00” and time asleep?',
   facts: [
-    (label: 'Last coffee after 15:00', value: '11 nights, 6 h 42 min asleep'),
-    (label: 'Last coffee before 15:00', value: '17 nights, 7 h 20 min asleep'),
-    (label: 'Difference', value: '38 min less after a late coffee'),
+    (label: 'Result', value: 'You slept 38 min less the night after'),
+    (label: 'Days with “Coffee after 15:00”', value: '11'),
+    (label: 'Time asleep after “Coffee after 15:00”', value: '6 h 42 min'),
+    (label: 'Days with “No coffee after 15:00”', value: '17'),
+    (label: 'Time asleep after “No coffee after 15:00”', value: '7 h 20 min'),
+    (
+      label: 'How sure',
+      value: 'The gap is bigger than your usual ups and downs.',
+    ),
   ],
 );
 const goodAnswer =
@@ -598,7 +605,10 @@ void main() {
     }
     // 00:30 on the 26th still counts towards the 25th.
     await repo.addEntry(water, at: at(2026, 12, 26, 0, 30), number: 250);
-    final facts = await store.factsFor('Water?', LocalDay(2026, 12, 26));
+    final (:facts, plain: _, detail: _) = await store.factsFor(
+      'Water?',
+      LocalDay(2026, 12, 26),
+    );
     expect(facts.map((f) => f.value), contains(startsWith('500 ml this week')));
     await repo.db.close();
   });

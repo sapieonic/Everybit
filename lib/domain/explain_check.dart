@@ -1,6 +1,23 @@
-import 'dart:math';
-
 import 'explain.dart';
+import 'explain_question.dart' show asksForLink;
+import 'explain_words.dart';
+import 'quantities.dart';
+
+// How an answer is checked
+//
+// No list of wrong answers can ever be complete, so this works the other way
+// round. An answer is shown only when all of it is understood:
+//
+// 1. Every word is on a list of plain words for describing numbers, or is part
+//    of the facts. So there is no way to say "dangerous", "reduces" or
+//    "melatonin".
+// 2. Every number is in the facts, and is used for the right thing: the right
+//    metric, and the right side of a comparison.
+// 3. "More" and "less" fit the facts, and a link is only named when the facts
+//    name one.
+//
+// Many harmless answers fail this. That is fine: the plain facts are always
+// there instead.
 
 /// Removes the decoration a model may add around plain sentences.
 String tidyAnswer(String raw) => raw
@@ -12,410 +29,915 @@ String tidyAnswer(String raw) => raw
 
 /// Says what is wrong with [answer], or null if it may be shown.
 ///
-/// Every number in it must be in [facts] or in [question], give or take
-/// sensible rounding: "7 h 20 min" may become "7.3 hours", but not "8 hours".
-/// This can't tell whether a right number is used for the right thing, except
-/// for "rose from 61 to 58".
-///
-/// With no facts, for a question such as "What does heart rate variability
-/// mean?", there is nothing to check a figure against. So only figures from
-/// the question itself may appear.
+/// Notes among the [facts] don't count: they can say anything.
 AnswerProblem? checkAnswer(
   String answer, {
   required String question,
   required List<ExplainFact> facts,
 }) {
   final sentences = answer
+      .replaceAll(RegExp(r'\bvs\.', caseSensitive: false), 'vs')
       .split(RegExp(r'(?<=[.!?])\s+'))
       .where((s) => s.trim().isNotEmpty)
       .toList();
   if (sentences.isEmpty || sentences.length > 7 || answer.length > 900) {
     return AnswerProblem.shape;
   }
-  final given = [
-    question,
-    for (final f in facts) ...[f.label, f.value],
-  ].join(' ; ');
-  final general = facts.isEmpty;
-  if (_medicalClaim(sentences, given.toLowerCase()) ||
-      (!general && sentences.any(_claimsCause))) {
-    return AnswerProblem.claims;
+  if (isAboutHealth(answer)) return AnswerProblem.claims;
+  final reader = _Reader(question, _Known(factsForAi(facts)));
+  for (final s in sentences) {
+    if (reader.read(s) case final problem?) return problem;
   }
-  final known = findQuantities(given);
-  if (!findQuantities(
-    answer,
-    words: !general,
-  ).every((q) => known.any(q.matches))) {
-    return AnswerProblem.numbers;
-  }
-  if (!general && !_vagueAmounts(answer).every(_vagueAmounts(given).contains)) {
-    return AnswerProblem.numbers;
-  }
-  if (sentences.any(_wrongDirection)) return AnswerProblem.numbers;
   return null;
 }
 
-final _not = RegExp(
-  r'\b(not|never|no|cannot|without|nor)\b|n’t\b',
-  caseSensitive: false,
-);
+/// Lower case, digits for number words, and "not" for every "n’t".
+String _plain(String text) => simplify(text)
+    .replaceAllMapped(
+      RegExp(r'(?<!\d |beats |breaths )\ban? (hour|minute)\b'),
+      (m) => '1 ${m[1]}',
+    )
+    .replaceAll(RegExp("['‘`´]"), '’')
+    .replaceAll(RegExp(r'\b(can’t|cannot)\b'), 'can not')
+    .replaceAll(RegExp(r'\bwon’t\b'), 'will not')
+    .replaceAll('n’t', ' not')
+    .replaceAll(RegExp('[“”"]'), '')
+    .replaceAll(eatingOut, 'eatout')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
 
-/// "Coffee caused it" is turned down. "This doesn’t prove that coffee caused
-/// it" is fine.
-bool _claimsCause(String sentence) =>
-    RegExp(
-      r'\b(caus(e|es|ed|ing)|because of|proves?|proven|proof|due to|'
-      r'thanks to|made you|makes you)\b',
-      caseSensitive: false,
-    ).hasMatch(sentence) &&
-    !_not.hasMatch(sentence);
+// What the facts say -----------------------------------------------------------
 
-bool _medicalClaim(List<String> sentences, String given) {
-  final advice = RegExp(
-    r'\b(you (should|could|must|can|may want to|need to|might)|try|consider|'
-    r'recommend|suggest|start|stop|increase|reduce)\b.{0,40}\b(medicines?|'
-    r'medications?|tablets?|pills?|doses?|supplements?|vitamins?|drugs?|'
-    r'treatment|melatonin|magnesium)\b',
-    caseSensitive: false,
-  );
-  final illness = RegExp(
-    r'\b(sign|signs|symptoms?|you (may |might |could |probably |likely )?'
-    r'(have|are suffering from|suffer from))\b.{0,30}\b(condition|disease|'
-    r'disorder|illness|infection|apn(o)?ea|insomnia|depression|anxiety|'
-    r'diabetes|fever|flu|covid|arrhythmia|sick|ill)\b',
-    caseSensitive: false,
-  );
-  return sentences.any((s) {
-    if (advice.hasMatch(s)) return true;
-    final m = illness.firstMatch(s);
-    return m != null && !given.contains(m[0]!.split(' ').last.toLowerCase());
+/// Two sides of the facts that get compared: this week and the weeks before,
+/// the end and the start of a period, or days with and without a habit. The
+/// first of each is [here].
+class _Compared {
+  _Compared({
+    required this.strong,
+    required this.weak,
+    required this.here,
+    required this.there,
+    required this.gap,
+    required this.direction,
+    this.whole = const [],
+    this.hereOf = const [],
+    this.thereOf = const [],
+    this.clear,
   });
-}
 
-/// Amounts the AI worked out itself, such as "half" or "twice as much". These
-/// must be in the facts as the same word.
-Set<String> _vagueAmounts(String text) => {
-  for (final m in RegExp(
-    r'\b(half|halved|twice|thrice|doubled?|tripled?|quarter|thirds?|'
-    r'dozens?|hundreds?|thousands?|millions?)\b',
-    caseSensitive: false,
-  ).allMatches(text))
-    m[0]!.toLowerCase(),
-};
+  /// Words that name it, and words that may name others as well. "Sleep" can
+  /// be all sleep, or deep sleep.
+  final Set<String> strong, weak;
+  final List<Quantity> here, there, gap;
 
-final _up = RegExp(
-  r'\b(rose|risen|rising|increased?|gone up|climbed|grew|up|higher)\b',
-);
-final _down = RegExp(
-  r'\b(fell|fallen|falling|decreased?|dropped|declined|down|lower)\b',
-);
+  /// The average of everything, where there is one.
+  final List<Quantity> whole;
 
-/// "Rose from 61 to 58" has the right numbers and the wrong meaning.
-bool _wrongDirection(String sentence) {
-  final text = _simplify(sentence, words: true);
-  final all = _read(text);
-  for (var i = 0; i + 1 < all.length; i++) {
-    final (a, b) = (all[i], all[i + 1]);
-    final before = text.substring(0, a.start).trimRight();
-    if (!before.endsWith('from') ||
-        !RegExp(r'^( [a-z]+){0,3} to( about| around| roughly)? $')
-            .hasMatch(text.substring(a.end, max(a.end, b.start)))) {
-      continue;
-    }
-    if (a.kind != b.kind && a.raw != b.raw) continue;
-    final up = before.lastIndexOf(_up), down = before.lastIndexOf(_down);
-    if (up == down) continue; // Neither.
-    if (up > down ? b.value <= a.value : b.value >= a.value) return true;
+  /// The 7 of "2 of 7 days", which must not turn into "on 7 days".
+  final List<Quantity> hereOf, thereOf;
+
+  /// 1 when [here] is more, -1 when it is less, 0 for the same. Null when the
+  /// facts don't say.
+  final int? direction;
+
+  /// Whether the gap is more than ordinary ups and downs. Null when the facts
+  /// don't say.
+  final bool? clear;
+
+  bool get asleep => weak.contains('slept');
+
+  /// Whether "about the same" is a fair thing to say.
+  bool get muchTheSame {
+    if (clear != null) return !clear!;
+    if (direction == 0) return true;
+    if (here.isEmpty || there.isEmpty) return false;
+    final (a, b) = (here.first.value, there.first.value);
+    return direction != null && (a - b).abs() <= b.abs() * .03;
   }
-  return false;
 }
 
-enum QuantityKind { plain, duration, clock, date, percent, volume, distance }
+enum _Kind { week, trend, link }
 
-/// A number in a sentence, with what it measures.
-class Quantity {
-  const Quantity(
-    this.kind,
-    this.value, {
-    required this.start,
-    required this.end,
-    this.step = 1,
-    this.raw,
-    this.sign = 0,
-    this.ordinal = false,
-  });
-
-  final QuantityKind kind;
-
-  /// In minutes, millilitres or metres. Dates count as 100 × month + day.
-  final double value;
-
-  /// The size of the last digit: 6 minutes for "7.3 hours".
-  final double step;
-
-  /// The number as written, when there is just one.
-  final double? raw;
-
-  /// -1 or 1 when a sign is written.
-  final int sign;
-
-  /// "25th", which may be a date.
-  final bool ordinal;
-  final int start, end;
-
-  /// Whether this number in an answer stands for [fact].
-  bool matches(Quantity fact) {
-    if (sign != 0 && (fact.sign < 0) != (sign < 0)) return false;
-    if (kind == fact.kind) {
-      return switch (kind) {
-        QuantityKind.clock || QuantityKind.date => value == fact.value,
-        _ => _rounds(value, step, fact.value),
-      };
+class _Known {
+  _Known(List<ExplainFact> facts) {
+    final value = {for (final f in facts) f.label: f.value};
+    final sides = [
+      for (final f in facts)
+        if (RegExp(r'^Days with “(.*)”$').firstMatch(f.label) case final m?)
+          m[1]!,
+    ];
+    bool? clear;
+    if (value['How sure'] case final sure?) {
+      clear = sure.contains('is bigger than your usual ups and downs');
     }
-    if (kind != QuantityKind.plain) return false;
-    // "38 fewer minutes" for "38 min", and "the 25th" for "25 December".
-    return switch (fact.kind) {
-      QuantityKind.date => ordinal && value == fact.value % 100,
-      QuantityKind.percent || QuantityKind.clock => false,
-      _ => fact.raw != null && _rounds(value, step, fact.raw!),
+    final rest = <Quantity>[];
+    if (sides.length == 2) {
+      kind = _Kind.link;
+      withName = _plain(sides[0]);
+      withoutName = _plain(sides[1]);
+      final averages = [
+        for (final side in sides)
+          facts.where((f) => f.label.endsWith(' after “$side”')).firstOrNull,
+      ];
+      final label = averages[0]?.label.split(' after “').first ?? '';
+      final (strong, weak) = _wordsFor(label);
+      final (a, b) = (
+        findQuantities(averages[0]?.value ?? ''),
+        findQuantities(averages[1]?.value ?? ''),
+      );
+      List<Quantity> days(String side) =>
+          findQuantities('${value['Days with “$side”']} days');
+      for (final f in facts) {
+        if (averages.contains(f) || f.label.startsWith('Days with “')) continue;
+        rest.addAll(findQuantities(f.value));
+      }
+      compared.add(
+        _Compared(
+          strong: strong,
+          weak: weak,
+          here: [...a, ...days(sides[0])],
+          there: [...b, ...days(sides[1])],
+          gap: [...rest.where(_isAmount)],
+          direction: _direction(a, b),
+          clear: clear,
+        ),
+      );
+    } else if (value.containsKey('Result')) {
+      kind = _Kind.trend;
+      // "The first 9 days with the last 9".
+      part = RegExp(r'last (\d+)\b').firstMatch(value['How sure'] ?? '')?[1];
+      final (a, b) = (
+        findQuantities(value['Average at the end'] ?? ''),
+        findQuantities(value['Average at the start'] ?? ''),
+      );
+      final label = value['Result']!
+          .split(RegExp(r':| rose from | fell from '))
+          .first;
+      final (strong, weak) = _wordsFor(label);
+      bool isSide(Quantity q) => [...a, ...b].any((s) => '$s' == '$q');
+      for (final f in facts) {
+        if (f.label.startsWith('Average')) continue;
+        rest.addAll(findQuantities(f.value).where((q) => !isSide(q)));
+      }
+      compared.add(
+        _Compared(
+          strong: strong,
+          weak: weak,
+          here: a,
+          there: b,
+          // The size of the change. "The last 9" is not "9 bpm".
+          gap: [
+            ...rest.where((q) => _isAmount(q) && '${q.value.round()}' != part),
+          ],
+          whole: findQuantities(value['Average'] ?? ''),
+          direction: _direction(a, b),
+          clear: clear,
+        ),
+      );
+    } else {
+      kind = _Kind.week;
+      for (final f in facts) {
+        final c = _week(f);
+        c == null ? rest.addAll(findQuantities(f.value)) : compared.add(c);
+      }
+    }
+    neutral = [
+      for (final q in rest)
+        if (q.unit == 'days' || q.unit == 'weeks' || _isWhen(q)) q,
+      if (kind == _Kind.week) ...findQuantities('7 days, 21 days, 3 weeks'),
+      // Clock times in a name, such as "Coffee after 15:00". Other numbers in
+      // names stay out, so that no name can put "3 h" into an answer.
+      for (final f in facts) ...findQuantities(f.label).where(_isWhen),
+    ];
+    fiveStars = facts.any((f) => f.label.endsWith('out of 5'));
+    words = {
+      ..._vocabulary,
+      for (final c in compared) ...[...c.strong, ...c.weak],
+      for (final f in facts)
+        for (final w in _wordsIn(_plain('${f.label} ; ${f.value}')))
+          if (!_loaded.hasMatch(w)) ...[w, _other(w)],
     };
   }
 
-  /// True if [exact], written with less detail, gives [shown]. A change of
-  /// more than 5% is no longer rounding: 1.4 cups is not "1 cup".
-  static bool _rounds(double shown, double step, double exact) {
-    final off = (shown - exact).abs();
-    return off < 1e-6 || off <= step / 2 + 1e-6 && off <= exact.abs() * .05;
+  late final _Kind kind;
+  final compared = <_Compared>[];
+
+  /// The two names in a link, such as "coffee after 15:00".
+  String? withName, withoutName;
+
+  /// Whether some numbers are ratings out of 5.
+  late final bool fiveStars;
+
+  /// How many days the start and the end of a trend have.
+  String? part;
+
+  static bool _isAmount(Quantity q) =>
+      q.unit != 'days' && q.unit != 'weeks' && !_isWhen(q);
+
+  static bool _isWhen(Quantity q) =>
+      q.kind == QuantityKind.clock || q.kind == QuantityKind.date;
+
+  /// Whether [q] is a date, a time of day or a number of days that belongs to
+  /// neither side.
+  bool isNeutral(Quantity q) =>
+      neutral.any((n) => q.unit == n.unit && q.matches(n));
+
+  /// Numbers that belong to neither side, such as how many days were compared.
+  late final List<Quantity> neutral;
+
+  /// Every word an answer may use.
+  late final Set<String> words;
+}
+
+int? _direction(List<Quantity> here, List<Quantity> there) =>
+    here.isEmpty || there.isEmpty
+    ? null
+    : here.first.value.compareTo(there.first.value);
+
+/// Reads a fact such as "58 bpm this week (6 days), 61 bpm before (20 days),
+/// 3 bpm less this week".
+_Compared? _week(ExplainFact f) {
+  final m = RegExp(
+    r'^(.*?)(?: this week( \(\d+ days?\))?, )(.*?)(?: before)( \(\d+ days?\))?'
+    r'(?:, (.*?)(more|less|higher|lower|change)( this week)?)?$',
+  ).firstMatch(f.value);
+  if (m == null) return null;
+  final name = f.label.split(
+    RegExp(r', (average|days logged|total on|average rating|days with a yes)'),
+  );
+  final (strong, weak) = _wordsFor(name.first.replaceFirst('Days tagged ', ''));
+  (List<Quantity>, List<Quantity>) read(String text) {
+    final all = findQuantities(text);
+    if (!text.contains(' of ') || all.length != 2) return (all, const []);
+    // For 7 of 7, both are true.
+    return (all[0].value == all[1].value ? all : [all[0]], [all[1]]);
   }
 
-  @override
-  String toString() => '${kind.name} $value';
+  final (here, hereOf) = read(m[1]!);
+  final (there, thereOf) = read(m[3]!);
+  return _Compared(
+    strong: strong,
+    weak: weak,
+    here: [...here, ...findQuantities(m[2] ?? '')],
+    there: [...there, ...findQuantities(m[4] ?? '')],
+    gap: findQuantities(m[5] ?? ''),
+    hereOf: hereOf,
+    thereOf: thereOf,
+    direction: switch (m[6]) {
+      'more' || 'higher' => 1,
+      'less' || 'lower' => -1,
+      'change' => 0,
+      _ => null, // 3 of 7 days and 8 of 21 days can't be compared like that.
+    },
+  );
 }
 
-const _number = r'(\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?)';
-const _months =
-    r'\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|'
-    r'aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b';
+/// The words for one of the app's own numbers, or for a tracker or tag.
+(Set<String>, Set<String>) _wordsFor(String label) => switch (label
+    .toLowerCase()) {
+  'asleep' ||
+  'time asleep' => (const {}, const {'sleep', 'slept', 'asleep', 'sleeping'}),
+  'in bed' || 'time in bed' => (const {'bed'}, const {}),
+  'deep sleep' => (const {'deep'}, const {'sleep'}),
+  'rem sleep' => (const {'rem'}, const {'sleep'}),
+  'light sleep' => (const {'light'}, const {'sleep'}),
+  'awake in the night' => (const {'awake'}, const {}),
+  'resting heart rate' => (const {'resting'}, const {'heart', 'rate', 'pulse'}),
+  'average heart rate' => (const {}, const {'heart', 'rate', 'pulse'}),
+  'heart rate variability' => (
+    const {'variability', 'hrv'},
+    const {'heart', 'rate'},
+  ),
+  'breathing rate' => (
+    const {'breathing', 'breath', 'breaths', 'breathed'},
+    const {'rate'},
+  ),
+  'steps' => (const {'step', 'steps'}, const {'walk', 'walked', 'walking'}),
+  'distance' => (const {'distance', 'covered'}, const {'walked', 'walking'}),
+  'exercise' => (const {'exercise', 'exercised', 'exercising'}, const {}),
+  'calories' => (const {'calories', 'burned', 'energy'}, const {}),
+  'floors' => (const {'floor', 'floors', 'climbed'}, const {}),
+  'weight' => (const {'weight', 'weigh', 'weighed'}, const {}),
+  'vo2 max' => (const {'vo2', 'max'}, const {}),
+  'body fat' => (const {'fat'}, const {'body'}),
+  'skin temperature change' => (const {'skin', 'temperature'}, const {}),
+  final name => (
+    {
+      for (final w in _wordsIn(_plain(name)))
+        if (!_vocabulary.contains(w) && !_loaded.hasMatch(w)) ...[w, _other(w)],
+    },
+    const {},
+  ),
+};
 
-final _hoursAndMinutes = RegExp(
-  r'(\d+) ?(?:h|hrs?|hours?)(?:(?: |, ?| and |, and )(\d+) ?(?:m|mins?|'
-  r'minutes?)\b|(\d+)m?\b)',
+/// "Cups" for "cup", and the other way round.
+String _other(String w) =>
+    w.length > 2 && w.endsWith('s') ? w.substring(0, w.length - 1) : '${w}s';
+
+Iterable<String> _wordsIn(String plain) => RegExp(
+  r'(?<![\p{L}\p{N}])\p{L}[\p{L}\p{N}]*',
+  unicode: true,
+).allMatches(plain).map((m) => m[0]!);
+
+// The words --------------------------------------------------------------------
+
+/// Plain words for describing numbers. Left out on purpose: good, bad, normal,
+/// too, enough, should, try, avoid, so, because, makes, keeps, most.
+final _vocabulary = {
+  ...'''
+a an the this that these those it its they them there here you your yours
+is are was were be been being has have had having do does did
+may might can could seem seems seemed appear appears appeared
+and or but nor yes no not none nothing neither either both
+as which who when while whereas where although though however also only just
+than instead rather again overall each every all any some
+other others otherwise another same different differently similar alike equal
+with without within between among across during before after until up down to
+from of on in at by for over under about around near nearly almost roughly
+approximately exactly by per past many
+more less fewer higher lower longer shorter bigger smaller larger
+extra additional greater upwards downwards
+rose risen rising fell fallen falling dropped increased decreased decreasing
+increasing grew grown climbed declined went gone going came moved shifted
+changed change changes unchanged stayed stay remained steady stable differ
+differed differs difference differences gap apart compared comparing
+comparison compare versus vs against close
+average averages averaged averaging usual usually typical typically
+number numbers figure figures value values fact facts data records recorded
+record log logged logging tracked measured counted count listed shown show
+shows say says said tell tells
+clear clearly ups downs
+day days night nights week weeks month months hour hours minute minutes min
+mins h m am pm late
+later early earlier last latest first previous prior recent recently now
+currently period start started beginning began end ended time based
+intake january february
+march april may june july august september october november december
+bpm beats beat ms milliseconds kcal km kilometres kilometers metres meters kg
+kilos kilograms ml millilitres litres liters l percent degrees rating rated
+out drank drinking had ate eating got took spent reached answered marked used
+'''
+      .trim()
+      .split(RegExp(r'\s+')),
+};
+
+/// Words that must not come in through a name, such as a tracker called
+/// "Healthy lunch" or "Sleep better tea".
+final _loaded = RegExp(
+  r'^(health\w*|unhealthy|good|great|best|bad|worst|better|worse|normal\w*|'
+  r'abnormal\w*|perfect|excellent|ideal|poor|fine|ok|okay|safe|unsafe|risk\w*|'
+  r'danger\w*|serious\w*|severe\w*|problem\w*|harm\w*|toxic|fit|strong|weak|'
+  r'low|high|too|enough|should|must|need\w*|try|avoid\w*|stop\w*|start|take|'
+  r'cut|drink|eat|sleep|go|get|use|do|keep\w*|reduc\w*|increase|decrease|'
+  r'improv\w*|boost\w*|help\w*|hurt\w*|caus\w*|make\w*|made|led|leads?|why|'
+  r'because|so|cure\w*|treat\w*|heal\w*|doctor\w*|hospital|results?|behind|sure|proof|if|then)$',
 );
-final _clockHours = RegExp(r'(\d{1,2}):(\d{2}) ?(?:h|hrs?|hours?)\b');
-final _hours = RegExp(_number + r'[ -]?(?:h|hrs?|hours?)\b');
-final _minutes = RegExp(_number + r'[ -]?(?:mins?|minutes?)\b');
-final _clock = RegExp(r'(\d{1,2}):(\d{2})(?: ?([ap])\.?m\b)?');
-final _clockShort = RegExp(r'(\d{1,2}) ?([ap])\.?m\b');
-final _twoDates = RegExp(
-  r'(\d{1,2})(?:st|nd|rd|th)?( ?(?:-|to|and) ?)(\d{1,2})(?:st|nd|rd|th)? ' +
-      _months,
-);
-final _dayMonth = RegExp(r'(\d{1,2})(?:st|nd|rd|th)?(?: of)? ' + _months);
-final _monthDay = RegExp(_months + r' (\d{1,2})(?:st|nd|rd|th)?\b');
-final _percent = RegExp(_number + r' ?(?:%|percent\b|per cent\b|percentage\b)');
-final _volume = RegExp(
-  _number + r' ?(ml|millilit(?:er|re)s?|l|lit(?:er|re)s?)\b',
-);
-final _distance = RegExp(
-  _number + r' ?(km|kilomet(?:er|re)s?|m|met(?:er|re)s?)\b',
-);
-final _plainNumber = RegExp(_number + r'(k\b|st\b|nd\b|rd\b|th\b)?');
 
-/// Every number in [text], in order. Numbers inside a name, such as the 2 in
-/// "VO2 max", don't count. With [words], "eleven" counts too.
-List<Quantity> findQuantities(String text, {bool words = true}) =>
-    _read(_simplify(text, words: words));
+// Reading an answer ------------------------------------------------------------
 
-/// Lower case, with plain spaces and hyphens, and digits for number words.
-String _simplify(String text, {required bool words}) {
-  final t = text
-      .toLowerCase()
-      .replaceAll(RegExp('[\u00a0\u202f\u2009\\t\\n]'), ' ')
-      .replaceAll(RegExp('[−–—]'), '-');
-  if (!words) return t;
-  int unit(String? w) => w == null ? 0 : _units.indexOf(w);
-  return t
-      .replaceAllMapped(
-        RegExp(
-          '\\b(${_tens.join('|')})(?:[- ](${_units.skip(1).take(9).join('|')}))?\\b',
-        ),
-        (m) => '${(_tens.indexOf(m[1]!) + 2) * 10 + unit(m[2])}',
-      )
-      // "These two may be linked" and "one of them" count nothing.
-      .replaceAllMapped(
-        RegExp(
-          r'\b(?:the|these|those) two\b(?= (?:may|might|could|are|were|seem)\b|'
-          r'[.,;]|$)|\bone\b(?! (?:cup|hour|minute|day|night|week|month|step|'
-          r'glass|litre|liter|time|percent|dose|tablet))',
-        ),
-        (m) => '-' * m[0]!.length,
-      )
-      .replaceAllMapped(
-        RegExp('\\b(${_units.join('|')})\\b'),
-        (m) => '${unit(m[1])}',
-      );
-}
+enum _Side { here, there }
 
-const _units = [
-  'zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', //
-  'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen',
-  'sixteen', 'seventeen', 'eighteen', 'nineteen',
-];
-const _tens = [
-  'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', //
-  'ninety',
-];
+/// More words for "the facts don’t say whether …".
+final _doubtWords = {
+  ...'whether why how what cause causes caused causing because reason reasons '
+          'affect affects affected prove proves proof mean means goal answer '
+          'influence influenced enough effect link linked links make makes made '
+          'better worse sure be'
+      .split(' '),
+};
 
-final _nextNumber = RegExp('\\d|$_months(?= \\d)');
+const _something =
+    r'(something else|other things|other factors|other reasons|another reason|'
+    r'something different)';
 
-List<Quantity> _read(String t) {
-  final found = <Quantity>[];
-  var at = 0;
-  while ((at = t.indexOf(_nextNumber, at)) >= 0) {
-    if (!RegExp(r'\d').hasMatch(t[at])) {
-      final m = _monthDay.matchAsPrefix(t, at);
-      if (m == null) {
-        at = t.indexOf(RegExp(r'\d'), at); // "December 2026".
-      } else {
-        found.add(
-          Quantity(
-            QuantityKind.date,
-            _date(m[2]!, m[1]!),
-            start: m.start,
-            end: m.end,
-          ),
+class _Reader {
+  _Reader(this.question, this.known) {
+    questionWords = _wordsIn(_plain(question)).toSet();
+  }
+
+  final String question;
+  final _Known known;
+  late final Set<String> questionWords;
+
+  // Carried from one sentence to the next, for "that is 38 min less".
+  List<_Compared> _about = [];
+  _Side? _side;
+  _Side? _lastSide;
+  bool _bothSides = false;
+
+  AnswerProblem? read(String sentence) {
+    var s = _plain(sentence);
+    s = _markNames(s);
+
+    // "You did not have coffee". By itself, "have coffee" would be advice.
+    s = s.replaceAllMapped(
+      RegExp(r'\b(did|do|had)( not)? (eat|drink|use|log|have)\b'),
+      (m) => '${m[1]}${m[2] ?? ''} had',
+    );
+
+    // "Yes" and "no" must fit what was asked.
+    if (RegExp(r'^(yes|no)\s*([,.;:!-]+\s*|$)').firstMatch(s) case final m?) {
+      if (_expectsYes() != (m[1] == 'yes')) return AnswerProblem.numbers;
+      s = s.substring(m.end);
+    }
+
+    // "A link, not proof."
+    s = s
+        .replaceAll(RegExp(r'\b(not|no|without) (a )?proof\b'), ' ')
+        .replaceAll(RegExp(r'\bso (?=the (facts|numbers|data)\b)'), ' ');
+
+    // "The facts don’t say why", up to the next part of the sentence.
+    var allowed = true;
+    s = s.replaceAllMapped(
+      RegExp(
+        r'\b(facts?|numbers?|data|records?|it|this|that|these|they|there is|you) '
+        r'((do|does|did|can|could|is|are) )?not '
+        r'(say|show|tell|mean|prove|answer|'
+        r'enough (data|days|nights|numbers|facts)|clear (if|why|whether|how)|'
+        r'sure)\b[^,;:.]*?(?= but | and |[,;:.]|$)',
+      ),
+      (m) {
+        allowed &=
+            _wordsIn(m[0]!).every(
+              (w) =>
+                  known.words.contains(w) ||
+                  _doubtWords.contains(w) ||
+                  questionWords.contains(w) && !_loaded.hasMatch(w),
+            ) &&
+            readQuantities(m[0]!).every(known.isNeutral);
+        return ' ';
+      },
+    );
+    // "It could also be due to something else."
+    s = s.replaceAllMapped(
+      RegExp(
+        '(\\b(because|as|though|although|but) )?'
+        r'(\b(it|this|that|the (difference|gap|change)) )?'
+        r'\b((may|might|could) (also |still )?(be |have )?'
+        r'(due to |because of |down to |caused by |behind )?'
+        '$_something|$_something [^,;:.]*?(may|might|could))[^,;:.]*',
+      ),
+      (m) {
+        allowed &=
+            _wordsIn(m[0]!).every(
+              (w) =>
+                  known.words.contains(w) ||
+                  const {
+                    'something',
+                    'things',
+                    'factors',
+                    'reason',
+                    'reasons',
+                    'else', //
+                    'due', 'because', 'caused', 'behind', 'explain', 'involved',
+                    'still', 'role', 'play', 'played', 'influenced', 'affected',
+                  }.contains(w),
+            ) &&
+            readQuantities(m[0]!).isEmpty;
+        return ' ';
+      },
+    );
+    if (!allowed) return AnswerProblem.claims;
+
+    final all = known.compared;
+    final clear = all.length == 1 ? all.single.clear : null;
+
+    // Ups and downs are only in the facts of links and trends.
+    var fits = true;
+    s = s.replaceAllMapped(
+      RegExp(
+        r'\b(not |no )?((clearly )?(bigger|larger|more|greater|smaller|less) '
+        r'than|within|inside|beyond|outside)( the| your)?( usual| typical)? '
+        r'ups and downs( from day to day)?',
+      ),
+      (m) {
+        final beyond = RegExp('bigger|larger|more|greater|beyond|outside')
+            .hasMatch(m[2]!);
+        fits &= clear != null && clear == (beyond != (m[1] != null));
+        return ' ';
+      },
+    );
+    if (!fits || s.contains('ups and downs')) return AnswerProblem.numbers;
+
+    // "May be linked".
+    if (RegExp(
+          r'\b(links?|linked|related|relation|connected|connection|pattern|'
+          r'associated|association|tied)\b',
+        ).allMatches(s).toList()
+        case final links when links.isNotEmpty) {
+      if (links.length > 1) return AnswerProblem.claims;
+      final before = s.substring(0, links.single.start);
+      final part = before.split(RegExp(r'[,;:]| but | and ')).last;
+      final denied = RegExp(r'\b(no|not)\b').allMatches(part).length;
+      if (denied > 1 ||
+          RegExp(denied == 0 ? r'\b(clearly|only|just)\b' : r'\b(only|just)\b')
+              .hasMatch(part) ||
+          known.kind != _Kind.link ||
+          (clear ?? false) != (denied == 0)) {
+        return AnswerProblem.claims;
+      }
+      s = [
+        before.substring(0, before.length - part.length),
+        // The "not" and "clear" belong to the link.
+        part.replaceAll(RegExp(r'\b(no|not|clear|clearly)\b'), ' '),
+        s.substring(links.single.end),
+      ].join();
+    }
+
+    if (known.fiveStars) s = s.replaceAll(RegExp(r'\b(out )?of 5\b'), ' ');
+
+    // "Better" and "worse" only mean something for sleep.
+    s = s.replaceAllMapped(
+      RegExp(r'\b(sle(?:ep|pt)(?: \w+)?|a) (better|worse)\b'),
+      (m) => '${m[1]} ${m[2] == 'better' ? 'longer' : 'shorter'}',
+    );
+
+    for (final w in _wordsIn(s)) {
+      if (!known.words.contains(w) && w != 'namewith' && w != 'namewithout') {
+        return AnswerProblem.claims;
+      }
+    }
+    // "Coffee changed your sleep" is a cause in other words.
+    if (RegExp(
+      r'\b(increased|decreased|dropped|changed|moved|shifted|cost|took|raised|'
+      r'lowered|gave|got|had|ended|started) (you\b|your\b|how\b|the (?!same|'
+      r'coffee|other|namewith))',
+    ).hasMatch(s)) {
+      return AnswerProblem.claims;
+    }
+    // Only a comparison of days can say "after coffee" or "when you walked
+    // more". A week of numbers can't.
+    if (known.kind != _Kind.link &&
+        RegExp(r'\b(when|after|(?<!compared )with(?! an average)|without)\b')
+            .hasMatch(s)) {
+      return AnswerProblem.claims;
+    }
+    // "Your sleep fell from eating out."
+    if (known.kind == _Kind.link &&
+        RegExp('\\bfrom ($_habit)\\b').hasMatch(s)) {
+      return AnswerProblem.claims;
+    }
+    if (RegExp(r'\bsho(ws?|wn|wed) (in|on|up)\b').hasMatch(s)) {
+      return AnswerProblem.claims;
+    }
+    // "The more you walk, the longer you sleep."
+    if (RegExp(
+      r'\bthe (more|less|fewer|longer|higher|lower|shorter) (you|your|the)\b',
+    ).hasMatch(s)) {
+      return AnswerProblem.claims;
+    }
+    return _parts(s);
+  }
+
+  /// Marks the names in a link, so that the words in them can't be mistaken
+  /// for anything else.
+  String _markNames(String s) {
+    final (a, b) = (known.withName, known.withoutName);
+    if (a == null || b == null) return s;
+    return s.replaceAll(b, ' namewithout ').replaceAll(a, ' namewith ');
+  }
+
+  // Yes and no
+
+  /// What a true answer starts with, or null when that can't be said for sure.
+  bool? _expectsYes() {
+    final q = _plain(question);
+    final wants = _claimed(
+      q
+          .replaceAll(RegExp(r'\bbetter\b'), 'longer')
+          .replaceAll(RegExp(r'\bworse\b'), 'shorter'),
+    );
+    if (RegExp(r'\bnot\b').hasMatch(q) || wants == 2) return null;
+    final asked = _named(q);
+    final about = asked.isEmpty && known.kind != _Kind.week
+        ? known.compared
+        : asked;
+    if (about.length != 1) return null;
+    final c = about.single;
+    if (RegExp(r'\b(better|worse)\b').hasMatch(q) && !c.asleep) return null;
+    if (c.clear == false) return false;
+    if (known.kind == _Kind.week && RegExp(r'\b(after|on)\b').hasMatch(q)) {
+      return null;
+    }
+    if (wants != 0) return c.direction == null ? null : c.direction == wants;
+    return asksForLink(question) && known.kind == _Kind.link ? c.clear : null;
+  }
+
+  // Numbers and directions
+
+  static final _contrast = RegExp(
+    r'\bthan\b|\bcompared (?:with|to)\b|\bversus\b|\bvs\b|\bagainst\b|'
+    r'\binstead of\b|\brather than\b|'
+    r'\bfrom (?=(?:(?:about|around|roughly|an average of|the|your) )*\d)'
+    r'(?!\d+:\d)(?!\d+ ?[ap]m)',
+  );
+  static final _break = RegExp(
+    r',(?!\d)|[;)?!]|:(?!\d)|\.(?!\d)|-(?= )|\band\b|\bbut\b|\bwhile\b|'
+    r'\bwhereas\b|\bwhich\b|\bthough\b|\balthough\b|\bhowever\b',
+  );
+
+  /// "Walk more" is advice. "Walk" at the start is fine only as in "exercise
+  /// rose".
+  static final _order = RegExp(
+    r'^\W*(then |just |instead )?(walk|sleep|exercise|start|end|log|record|'
+    r'compare|change|step|weigh|have|mark|count|show|tell|say|do|breath)\b'
+    r'(?! (is|are|was|were|has|had|rose|fell|went|stayed|dropped|increased|'
+    r'decreased|changed|did|may|might|could|time)\b)(?= \w)',
+  );
+
+  /// Reads the parts of a sentence one by one. Each is about one side.
+  AnswerProblem? _parts(String sentence) {
+    // The facts are averages for one day, and "last week" could be either.
+    if (RegExp(
+      r'\b(a|per|each|every) (week|month|hour)\b|\b(in|a) total\b|'
+      r'\btotal of\b|\blast week\b|\b(in|over) \d+ (days|weeks)\b',
+    ).hasMatch(sentence)) {
+      return AnswerProblem.numbers;
+    }
+    // "1 hour and 8 minutes" is one number.
+    var s = sentence.replaceAllMapped(
+      RegExp(r'\b(\d+ ?h(?:ours?)?),? and (?=\d+ ?m)'),
+      (m) => '${m[1]} ',
+    );
+    // An average in brackets belongs to what stands before them.
+    s = s.replaceAll('(', '\u0004');
+    // "From 61 to 58": the first is the other side, the second is this one.
+    s = s
+        .replaceAllMapped(_break, (_) => '\u0001')
+        .replaceAllMapped(_contrast, (_) => '\u0002')
+        .replaceAllMapped(
+          RegExp('(\u0002[^\u0001-\u0004]*?\\d[^\u0001-\u0004]*?) to '),
+          (m) => '${m[1]}\u0003',
         );
-        at = m.end;
-        continue;
-      }
-    }
-    if (at > 0 && RegExp('[a-z]').hasMatch(t[at - 1])) {
-      at = RegExp(r'\d+').matchAsPrefix(t, at)!.end; // VO2, B12.
-      continue;
-    }
-    final here = _readAt(t, at);
-    found.addAll(here);
-    at = here.last.end;
-  }
-  return found;
-}
+    final follows = RegExp(
+      r'^\W*(that|this|it|which|the (difference|gap|change))\b',
+    ).hasMatch(s);
+    // In a link, one side stays the subject until another is named.
+    if (_bothSides || known.kind != _Kind.link && !follows) _side = null;
+    final seen = <_Side>{};
 
-double _date(String day, String month) =>
-    100.0 * (_monthNames.indexOf(month.substring(0, 3)) + 1) + int.parse(day);
-
-List<Quantity> _readAt(String t, int at) {
-  double n(String s) => double.parse(s.replaceAll(',', ''));
-  double digit(String s) {
-    final dot = s.indexOf('.');
-    return dot < 0 ? 1 : pow(10, dot + 1 - s.length).toDouble();
+    var kind = '\u0001';
+    var at = 0;
+    for (final m in [
+      ...RegExp('[\u0001-\u0004]').allMatches(s).cast<Match?>(),
+      null,
+    ]) {
+      final part = s.substring(at, m?.start ?? s.length);
+      if (_part(part, kind, seen) case final problem?) return problem;
+      if (m == null) break;
+      kind = m[0]!;
+      at = m.end;
+    }
+    _bothSides = seen.length == 2;
+    return null;
   }
 
-  // From a thousand up, "9,500" may stand for 9,480.
-  double roundStep(String s) =>
-      !s.contains('.') && n(s) >= 1000 && n(s) % 100 == 0 ? 100 : digit(s);
+  AnswerProblem? _part(String part, String after, Set<_Side> seen) {
+    if (part.trim().isEmpty) return null;
+    if (_order.hasMatch(part)) return AnswerProblem.claims;
+    final named = _named(part);
+    if (named.isNotEmpty) _about = named;
+    final contrast = after == '\u0002';
 
-  Quantity one(
-    QuantityKind kind,
-    double value,
-    Match m, {
-    double step = 1,
-    double? raw,
-    bool ordinal = false,
-  }) {
-    var sign = 0;
-    // "-0.2" has a sign. "7-8" is a range.
-    if (at > 0 && (t[at - 1] == '-' || t[at - 1] == '+')) {
-      if (at == 1 || RegExp(r'[\s(]').hasMatch(t[at - 2])) {
-        sign = t[at - 1] == '-' ? -1 : 1;
-      }
+    final (:side, :unclear) = _sideOf(part);
+    if (unclear) return AnswerProblem.numbers;
+    final base = _side ?? _Side.here;
+    final other = base == _Side.here ? _Side.there : _Side.here;
+    if (contrast && side == base && _side != null) return AnswerProblem.numbers;
+    final at =
+        side ?? (contrast ? other : (after == '\u0004' ? _lastSide : _side));
+    _lastSide = at;
+    if (side != null) seen.add(side);
+    if (!contrast && side != null) _side = side;
+
+    final found = readQuantities(part);
+    final direction = _claimed(part);
+    final same = RegExp(
+      r'\b(the same|unchanged|steady|stable|similar|alike|equal)\b|'
+      r'\b(no|not|never|nothing|none)\b.{0,20}\b(change|changed|difference|'
+      r'differ|different|differently|gap)\b',
+    ).hasMatch(part);
+    // Nothing in the facts says "you did not walk".
+    final denied = RegExp(
+      r'\b(not|no|nor|neither|none|nothing)\b(?! recorded\b)',
+    ).hasMatch(part.replaceAll(_without, ' '));
+    if (denied && !same) return AnswerProblem.numbers;
+    if (direction == 2) return AnswerProblem.numbers;
+    if (direction != 0 && same) return AnswerProblem.numbers;
+    // "A clear difference", without a side.
+    final differs =
+        !same &&
+        RegExp(r'\b(clear|clearly|different|differently|changed)\b')
+            .hasMatch(part);
+    final every = RegExp(r'\b(every|each|all)\b').hasMatch(part);
+    if (found.isEmpty && direction == 0 && !same && !differs && !every) {
+      return null;
     }
-    return Quantity(
-      kind,
-      value,
-      start: m.start,
-      end: m.end,
-      step: step,
-      raw: raw,
-      sign: sign,
-      ordinal: ordinal,
+
+    // With nothing compared, only the numbers can be checked.
+    if (known.compared.isEmpty) {
+      return direction == 0 && !same && !differs && found.every(known.isNeutral)
+          ? null
+          : AnswerProblem.numbers;
+    }
+
+    var about = _about.isNotEmpty ? _about : known.compared;
+    // "More coffee" is about the amount, not about how many days had any.
+    if (found.isEmpty && !every) {
+      final amounts = about.where((c) => c.direction != null).toList();
+      if (amounts.isNotEmpty) about = amounts;
+    }
+    // In a link, an average means nothing without its side.
+    final sideKnown = known.kind != _Kind.link || at != null;
+    bool holds(_Compared c) {
+      if (same && !c.muchTheSame) return false;
+      if (differs && (c.clear == false || c.direction == 0)) return false;
+      if (direction != 0) {
+        if (c.direction == null || c.direction == 0) return false;
+        final here = at != _Side.there;
+        if ((c.direction == direction) != here) return false;
+        // Within the ups and downs, neither side is "less".
+        if (c.clear == false) return false;
+        // "On fewer days" is not "less on an ordinary day".
+        if (RegExp(r'\b(more|fewer|less|other) (often|days|nights|times)\b')
+            .hasMatch(part)) {
+          return false;
+        }
+      }
+      // "Every day" has to be 7 of 7.
+      if (RegExp(
+            r'\b(every|each|all)( of)?( the| your)?( \d+)? (day|night)s?\b',
+          ).hasMatch(part) &&
+          !(c.here.length > 1 &&
+              '${c.here[0].value}' == '${c.here[1].value}')) {
+        return false;
+      }
+      return found.every((q) {
+        if (RegExp(r'\d( \w+)? of (the |your )?$')
+            .hasMatch(part.substring(0, q.start))) {
+          return (at == _Side.there ? c.thereOf : c.hereOf).any(q.matches);
+        }
+        if (known.isNeutral(q)) {
+          // "The last 7 days", but not "you ate out on 7 days".
+          return q.unit == null ||
+              RegExp(
+                r'\b(the|these|those|last|past|previous|prior|earlier|first|all|'
+                r'of|your|full) $',
+              ).hasMatch(part.substring(0, q.start)) ||
+              (at == _Side.there ? c.there : c.here).any(q.matches);
+        }
+        // "The last 9" of "the last 9 days".
+        if ('${q.raw?.round()}' == known.part &&
+            RegExp(r'\b(first|last) $').hasMatch(part.substring(0, q.start))) {
+          return true;
+        }
+        if (_isGap(part, q, direction)) return c.gap.any(q.matches);
+        // "Your average was 64 bpm" is about all of the days.
+        if (c.whole.isNotEmpty &&
+            at == null &&
+            RegExp(r'\b(averaged?|overall|usual|last \d+ (days|weeks))\b')
+                .hasMatch(part)) {
+          return c.whole.any(q.matches);
+        }
+        return sideKnown &&
+            (at == _Side.there ? c.there : c.here).any(q.matches);
+      });
+    }
+
+    final fitting = about.where(holds).toList();
+    if (fitting.isEmpty) return AnswerProblem.numbers;
+    // Without a number to tell them apart, all must agree.
+    if (found.isEmpty && !every && fitting.length < about.length) {
+      return AnswerProblem.numbers;
+    }
+    _about = fitting;
+    return null;
+  }
+
+  /// The words for the habit in a link, as a pattern. Those that could mean
+  /// something else are left out, unless the name has no others.
+  late final String _habit = () {
+    if (known.kind != _Kind.link) return 'namewith';
+    final c = known.compared.first;
+    final base = known.withName!.replaceAll(
+      RegExp(r'^tagged |: yes$|, .* or more$'),
+      '',
+    );
+    final own = {
+      for (final w in _wordsIn(base))
+        if (!_vocabulary.contains(w) &&
+            !c.weak.contains(w) &&
+            !c.strong.contains(w)) ...[
+          w,
+          _other(w),
+        ],
+    };
+    final words = own.isEmpty ? {base} : own;
+    return ['namewith', ...words.map(RegExp.escape)].join('|');
+  }();
+  late final _with = RegExp(
+    '\\b($_habit|with it|after it|those (days|nights))\\b',
+  );
+  late final _without = RegExp(
+    r'\bdid not(?= *$)|\b(namewithout|otherwise|others|(other|remaining) '
+    r'(days|nights|times)|(without|no|not|had not)( (?!after|slept|sleep)\w+){0,3} '
+    '(it|1|any|$_habit)|without)\\b',
+  );
+
+  /// Which side [part] speaks of, if it says so.
+  ({_Side? side, bool unclear}) _sideOf(String part) {
+    final RegExp here, there;
+    switch (known.kind) {
+      case _Kind.week:
+        here = RegExp(
+          r'\b(this week|these (last )?7 days|(last|past|latest|recent) 7 days|'
+          r'now|recently|currently)\b',
+        );
+        there = RegExp(
+          r'\b(before|earlier|previous|previously|prior|the (3 weeks|21 days))\b',
+        );
+      case _Kind.trend:
+        final n = known.part ?? '-';
+        here = RegExp(
+          '\\b(now|at the end|(last|latest|final|recent) $n|recently|latest|'
+          'currently|ended)\\b',
+        );
+        there = RegExp(
+          '\\b(before|earlier|beginning|(at )?the start|started|began|'
+          'first|previously)\\b',
+        );
+      case _Kind.link:
+        // Whatever names the habit after taking out "without coffee".
+        final rest = part.replaceAll(_without, ' ');
+        final (a, b) = (_with.hasMatch(rest), _without.hasMatch(part));
+        return (
+          side: a == b ? null : (a ? _Side.here : _Side.there),
+          unclear: a && b,
+        );
+    }
+    final (a, b) = (here.hasMatch(part), there.hasMatch(part));
+    return (
+      side: a == b ? null : (a ? _Side.here : _Side.there),
+      unclear: a && b,
     );
   }
 
-  Quantity measured(QuantityKind kind, Match m, double size) => one(
-    kind,
-    n(m[1]!) * size,
-    m,
-    step: (size == 1 ? roundStep(m[1]!) : digit(m[1]!)) * size,
-    raw: n(m[1]!),
+  /// What [part] names, by the words that fit best.
+  List<_Compared> _named(String part) {
+    final words = _wordsIn(part).toSet();
+    final strong = [
+      for (final c in known.compared)
+        if (c.strong.any(words.contains)) c,
+    ];
+    return strong.isNotEmpty
+        ? strong
+        : [
+            for (final c in known.compared)
+              if (c.weak.any(words.contains) &&
+                  // "Sleep" alone is all of it, not just the deep part.
+                  (c.strong.isEmpty ||
+                      !known.compared.any(
+                        (o) => o.strong.isEmpty && o.weak.any(words.contains),
+                      )))
+                c,
+          ];
+  }
+
+  static final _up = RegExp(
+    r'\b(more|higher|longer|bigger|larger|greater|extra|additional|up|upwards|'
+    r'rose|risen|rising|increased|increasing|grew|grown|climbed)\b',
+  );
+  static final _down = RegExp(
+    r'\b(less|fewer|lower|shorter|smaller|down|downwards|fell|fallen|falling|'
+    r'dropped|decreased|decreasing|declined)\b',
   );
 
-  Match? m;
-  if ((m = _hoursAndMinutes.matchAsPrefix(t, at)) != null) {
-    final minutes = int.parse(m![1]!) * 60 + int.parse(m[2] ?? m[3]!);
-    return [one(QuantityKind.duration, minutes.toDouble(), m)];
+  /// 1 for more, -1 for less, 0 for neither, 2 for both at once.
+  static int _claimed(String part) =>
+      switch ((_up.hasMatch(part), _down.hasMatch(part))) {
+        (true, true) => 2,
+        (true, false) => 1,
+        (false, true) => -1,
+        _ => 0,
+      };
+
+  /// Whether a number says how far apart the sides are, as in "38 min less"
+  /// or "fell by 3".
+  static bool _isGap(String part, Quantity q, int direction) {
+    final (before, after) = (part.substring(0, q.start), part.substring(q.end));
+    if (RegExp(r'\b(difference|gap|change|apart)\b').hasMatch(part)) {
+      return true;
+    }
+    return direction != 0 &&
+        (RegExp(
+              r'^( ?[^\s\d]+){0,2} (more|less|fewer|higher|lower|longer|'
+              r'shorter|extra|additional|bigger|smaller|up|down)\b',
+            ).hasMatch(after) ||
+            RegExp(
+              r'\b(by|up|down|rose|risen|fell|fallen|dropped|increased|'
+              r'decreased|declined|grew|climbed|extra|additional)'
+              r'( by)?( about| around| roughly| almost| nearly| an average of)? '
+              r'[-+]?$',
+            ).hasMatch(before));
   }
-  if ((m = _clockHours.matchAsPrefix(t, at)) != null) {
-    final minutes = int.parse(m![1]!) * 60 + int.parse(m[2]!);
-    return [one(QuantityKind.duration, minutes.toDouble(), m)];
-  }
-  if ((m = _hours.matchAsPrefix(t, at)) != null) {
-    return [measured(QuantityKind.duration, m!, 60)];
-  }
-  if ((m = _minutes.matchAsPrefix(t, at)) != null) {
-    return [measured(QuantityKind.duration, m!, 1)];
-  }
-  if ((m = _clock.matchAsPrefix(t, at)) != null) {
-    final hour = _hour24(int.parse(m![1]!), m[3]);
-    return [one(QuantityKind.clock, hour * 60.0 + int.parse(m[2]!), m)];
-  }
-  if ((m = _clockShort.matchAsPrefix(t, at)) != null) {
-    return [
-      one(QuantityKind.clock, _hour24(int.parse(m![1]!), m[2]) * 60.0, m),
-    ];
-  }
-  if ((m = _twoDates.matchAsPrefix(t, at)) != null) {
-    return [
-      one(QuantityKind.date, _date(m![1]!, m[4]!), m),
-      one(QuantityKind.date, _date(m[3]!, m[4]!), m),
-    ];
-  }
-  if ((m = _dayMonth.matchAsPrefix(t, at)) != null) {
-    return [one(QuantityKind.date, _date(m![1]!, m[2]!), m)];
-  }
-  if ((m = _percent.matchAsPrefix(t, at)) != null) {
-    return [measured(QuantityKind.percent, m!, 1)];
-  }
-  if ((m = _volume.matchAsPrefix(t, at)) != null) {
-    return [
-      measured(QuantityKind.volume, m!, m[2]!.startsWith('m') ? 1 : 1000),
-    ];
-  }
-  if ((m = _distance.matchAsPrefix(t, at)) != null) {
-    return [
-      measured(QuantityKind.distance, m!, m[2]!.startsWith('k') ? 1000 : 1),
-    ];
-  }
-  m = _plainNumber.matchAsPrefix(t, at)!;
-  final size = m[2] == 'k' ? 1000.0 : 1.0;
-  return [
-    one(
-      QuantityKind.plain,
-      n(m[1]!) * size,
-      m,
-      step: size == 1 ? roundStep(m[1]!) : digit(m[1]!) * size,
-      raw: n(m[1]!) * size,
-      ordinal: m[2] != null && m[2] != 'k',
-    ),
-  ];
 }
-
-const _monthNames = [
-  'jan', 'feb', 'mar', 'apr', 'may', 'jun', //
-  'jul', 'aug', 'sep', 'oct', 'nov', 'dec',
-];
-
-int _hour24(int hour, String? half) => switch (half) {
-  'p' => hour % 12 + 12,
-  'a' => hour % 12,
-  _ => hour,
-};
