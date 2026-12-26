@@ -7,6 +7,7 @@ import 'domain/day.dart';
 import 'ui/add_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
+import 'ui/home_screen_link.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
@@ -47,7 +48,7 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
           systemNavigationBarColor: Theme.of(context).colorScheme.surface,
           systemNavigationBarIconBrightness: icons,
         ),
-        child: child!,
+        child: HomeScreenLink(router: _router, child: child!),
       );
     },
   );

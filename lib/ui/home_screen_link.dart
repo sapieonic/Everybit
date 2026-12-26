@@ -1,0 +1,113 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../data/home_screen_store.dart';
+import '../domain/home_screen.dart';
+import '../platform/home_screen.dart';
+import 'providers.dart';
+
+/// The widget on the phone's home screen. Null where there is none, as in
+/// tests. Set in main.dart.
+final homeScreenProvider = Provider<HomeScreen?>((ref) => null);
+
+/// Keeps the widget up to date for as long as the app is open. The one place
+/// that watches for changes, wherever they come from: a screen, a sync, a
+/// restored backup, or a save in the background.
+final homeScreenUpdatesProvider = Provider<void>((ref) {
+  final screen = ref.watch(homeScreenProvider);
+  if (screen == null) return;
+  final store = HomeScreenStore(ref.watch(repositoryProvider));
+  final now = ref.watch(nowProvider);
+
+  var last = Future<void>.value();
+  void show() => last = last.then((_) async {
+    try {
+      await screen.show(() => store.content(now()));
+    } catch (_) {
+      // The widget keeps what it had. The next change tries again.
+    }
+  });
+
+  // A sync makes many changes in a row. Waiting for a pause could take long,
+  // so this shows the first ones soon and then the rest.
+  Timer? soon;
+  final changes = store.changes.listen(
+    (_) => soon ??= Timer(const Duration(milliseconds: 300), () {
+      soon = null;
+      show();
+    }),
+  );
+  ref.onDispose(() {
+    changes.cancel();
+    soon?.cancel();
+  });
+  ref.listen(todayProvider, (_, _) => show());
+  show();
+});
+
+/// Opens the right screen after a tap on the widget, and never throws away
+/// something half typed.
+class HomeScreenLink extends ConsumerStatefulWidget {
+  const HomeScreenLink({super.key, required this.router, required this.child});
+  final GoRouter router;
+  final Widget child;
+
+  @override
+  ConsumerState<HomeScreenLink> createState() => _HomeScreenLinkState();
+}
+
+class _HomeScreenLinkState extends ConsumerState<HomeScreenLink> {
+  StreamSubscription<HomeScreenTarget>? _opens;
+
+  @override
+  void initState() {
+    super.initState();
+    // Not before the first screen is there to open something over.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _opens = ref
+          .read(homeScreenProvider)
+          ?.opens
+          .listen(_open, onError: (_) {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _opens?.cancel();
+    super.dispose();
+  }
+
+  void _open(HomeScreenTarget target) {
+    final router = widget.router;
+    final navigator = router.routerDelegate.navigatorKey.currentState;
+    if (navigator == null) return;
+    // The widget is about today, whichever day you looked at last.
+    ref.read(shownDayProvider.notifier).show(ref.read(todayProvider));
+    switch (target) {
+      case HomeScreenTarget.today:
+        // Stops at a form with something typed in it, which stays open.
+        navigator.popUntil(
+          (r) =>
+              r.isFirst ||
+              r is ModalRoute &&
+                  r.popDisposition == RoutePopDisposition.doNotPop,
+        );
+        if (!navigator.canPop()) router.go('/today');
+      case HomeScreenTarget.add:
+        final open = router.routerDelegate.currentConfiguration;
+        if (open.isEmpty || open.last.matchedLocation != '/add') {
+          router.push('/add');
+        }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(homeScreenUpdatesProvider);
+    return widget.child;
+  }
+}

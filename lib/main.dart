@@ -6,23 +6,30 @@ import 'app.dart';
 import 'data/open_database.dart';
 import 'data/repository.dart';
 import 'platform/background.dart';
+import 'platform/home_screen.dart';
 import 'platform/key_store.dart';
+import 'ui/home_screen_link.dart';
 import 'ui/providers.dart';
 import 'ui/theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const Launcher());
+  const homeScreen = AndroidHomeScreen();
+  homeScreen.start().ignore();
+  runApp(const Launcher(homeScreen: homeScreen));
 }
 
 /// Opens the database, then shows the app. If the saved data can't be
 /// unlocked, it says so instead of starting empty.
 class Launcher extends StatefulWidget {
-  const Launcher({super.key, this.open = openOnPhone});
+  const Launcher({super.key, this.open = openOnPhone, this.homeScreen});
 
   /// Opens the saved data, or starts an empty app when [fresh]. Tests replace
   /// it.
   final Future<Repository> Function({bool fresh}) open;
+
+  /// The widget on the phone's home screen.
+  final HomeScreen? homeScreen;
 
   static Future<Repository> openOnPhone({bool fresh = false}) async {
     final folder = await getApplicationSupportDirectory();
@@ -55,7 +62,10 @@ class _LauncherState extends State<Launcher> {
     builder: (context, opened) {
       if (opened.hasData && opened.connectionState == ConnectionState.done) {
         return ProviderScope(
-          overrides: [repositoryProvider.overrideWithValue(opened.data!)],
+          overrides: [
+            repositoryProvider.overrideWithValue(opened.data!),
+            homeScreenProvider.overrideWithValue(widget.homeScreen),
+          ],
           child: const EverybitApp(),
         );
       }
