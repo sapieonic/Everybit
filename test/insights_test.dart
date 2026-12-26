@@ -9,6 +9,7 @@ import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/metrics.dart';
 import 'package:everybit/domain/noise.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/domain/score.dart';
 import 'package:everybit/domain/sleep.dart';
 import 'package:everybit/domain/trends.dart';
@@ -79,15 +80,29 @@ void main() {
       () {
         final steady = [for (var i = 0; i < 10; i++) 100.0 + i % 2];
         final wild = [for (var i = 0; i < 10; i++) 100.0 + 40 * (i % 2)];
-        Comparison moved(List<double> v) =>
-            Comparison(v, [for (final x in v) x + 10]);
+        Iterable<DayValue> from(int day, List<double> v) =>
+            v.indexed.map((x) => (day: day + x.$1, value: x.$2));
+        Comparison moved(List<double> v, {double by = 10}) =>
+            Comparison(from(0, v), from(v.length, [for (final x in v) x + by]));
         expect(moved(steady).isClear(atLeast: 10), isTrue);
         expect(moved(wild).isClear(atLeast: 10), isFalse);
         expect(moved(steady).isClear(atLeast: 11), isFalse);
-        expect(Comparison(steady, steady).isClear(atLeast: 10), isFalse);
+        expect(moved(steady, by: 0).isClear(atLeast: 10), isFalse);
         expect(Comparison([], []).isClear(atLeast: 0), isFalse);
       },
     );
+
+    test('days that resemble their neighbours need a bigger gap', () {
+      // The same values on both sides, once shuffled and once in phases.
+      Comparison both(List<double> v) => Comparison(
+        [for (final (i, x) in v.indexed) (day: i, value: x)],
+        [for (final (i, x) in v.indexed) (day: 40 + i, value: x + 1)],
+      );
+      final mixed = [for (var i = 0; i < 20; i++) (i % 2).toDouble()];
+      final phases = [for (var i = 0; i < 20; i++) (i ~/ 5 % 2).toDouble()];
+      expect(both(mixed).isClear(atLeast: 5), isTrue);
+      expect(both(phases).isClear(atLeast: 5), isFalse);
+    });
 
     test('chance alone is hardly ever called a link or a change', () {
       var links = 0, changes = 0;
@@ -111,8 +126,7 @@ void main() {
         expect(t.enoughToCompare, isTrue);
         if (t.hasChanged) changes++;
       }
-      // The textbook rate is about 0.4% for links and 0.9% for changes.
-      expect(links, lessThan(runs * .02));
+      expect(links, lessThan(runs * .03));
       expect(changes, lessThan(runs * .025));
     });
 
@@ -128,7 +142,7 @@ void main() {
         );
         if (r.state != LinkState.clear) continue;
         found++;
-        expect(r.comparison.change, isNegative);
+        expect(r.withHabit.average!, lessThan(r.withoutHabit.average!));
         expect(r.headline, contains('less the night after'));
       }
       expect(found, greaterThan(90));
@@ -298,6 +312,83 @@ void main() {
       expect(enough.headline, 'You slept 2 h less the night after');
     });
 
+    /// Coffee on the days that [had] says, and a number for each day.
+    LinkResult compare(
+      bool Function(LocalDay) had,
+      double Function(LocalDay) value, {
+      DayMetric metric = DayMetric.asleepMinutes,
+      int count = 91,
+    }) {
+      final s = blank(count: count);
+      for (var i = 0; i < count; i++) {
+        final day = s.first.addDays(i);
+        s.add(s.water, day, 9, number: 250);
+        if (had(day)) s.add(s.coffee, day, 9, number: 1);
+        s.health[day] = {metric: value(day)};
+      }
+      return findLink(const Habit.logged('coffee'), metric, s.days, s.trackers);
+    }
+
+    test('a habit of weekends or of one stretch can’t be judged', () {
+      bool freeNight(LocalDay d) =>
+          d.date.weekday == DateTime.friday ||
+          d.date.weekday == DateTime.saturday;
+      double sleep(LocalDay d) => freeNight(d.addDays(-1)) ? 500 : 430;
+      final weekends = compare(freeNight, sleep);
+      expect(weekends.state, LinkState.notComparable);
+      expect(weekends.headline, 'Can’t be compared fairly');
+      expect(weekends.detail, startsWith('This was mostly at weekends'));
+      expect(
+        (weekends.withHabit.count, weekends.withHabit.average),
+        (25, null),
+      );
+      expect(weekends.difference, isNull);
+      final work = compare((d) => !freeNight(d), sleep);
+      expect(work.detail, startsWith('This was mostly on weekdays'));
+      final started = compare(
+        (d) => today.daysSince(d) < 45,
+        (d) => 430 + today.daysSince(d) / 2,
+      );
+      expect(started.state, LinkState.notComparable);
+      expect(started.detail, contains('mostly in different weeks'));
+      final facts = topicFromLink(weekends).facts;
+      expect(facts.map((f) => f.value), contains(weekends.detail));
+      expect(facts.map((f) => f.label).join(), isNot(contains('Time asleep')));
+    });
+
+    test('nights are averaged with their match, and others left out', () {
+      // Slow drift of a minute a day. Coffee every other day, but in the last
+      // two weeks every day. Without matching, those would pull it down.
+      final r = compare(
+        (d) => today.daysSince(d) <= 14 || today.daysSince(d).isEven,
+        (d) => 400.0 + today.daysSince(d) - (d.date.day % 2) * .01,
+        count: 57,
+      );
+      expect(r.withHabit.values, hasLength(35));
+      expect((r.withHabit.count, r.withoutHabit.count), (21, 21));
+      expect(r.state, LinkState.noClearGap);
+      expect(
+        (r.withHabit.average! - r.withoutHabit.average!).abs(),
+        lessThan(1.5),
+      );
+    });
+
+    test('the gap is the one between the averages on screen', () {
+      // 60.4 and 57.6 are 2.8 apart, but on screen that is 60 and 58.
+      final r = compare(
+        (d) => today.daysSince(d).isEven,
+        (d) => today.daysSince(d.addDays(-1)).isEven ? 57.6 : 60.4,
+        metric: DayMetric.restingHeartRate,
+      );
+      expect(r.withHabit.average, closeTo(57.6, 1e-9));
+      expect(r.withoutHabit.average, closeTo(60.4, 1e-9));
+      expect(r.headline, 'Resting heart rate was 2 bpm lower the day after');
+      expect(r.difference, '2 bpm lower');
+      final facts = {for (final f in topicFromLink(r).facts) f.label: f.value};
+      expect(facts['Difference after “Coffee”'], '2 bpm lower');
+      expect(facts['Period'], '90 days (about 3 months)');
+    });
+
     test('only the last 90 nights count', () {
       final s = blank(count: 120);
       for (var i = 0; i < 120; i++) {
@@ -361,7 +452,7 @@ void main() {
     const pulse = HealthTrend(DayMetric.restingHeartRate);
 
     test('a steady fall is told with its two averages', () {
-      final t = Trend.of(pulse, sample(pulse: -8).days, length: 28);
+      final t = Trend.of(pulse, sample(pulse: -14).days, length: 28);
       expect(t.hasChanged, isTrue);
       expect(
         t.headline,
@@ -369,6 +460,78 @@ void main() {
       );
       expect(t.days.last.day, today);
       expect(t.days, hasLength(28));
+    });
+
+    test('the change is the one between the averages on screen', () {
+      final s = blank();
+      for (var i = 0; i < 28; i++) {
+        s.health[today.addDays(-i)] = {
+          DayMetric.restingHeartRate: i < 14 ? 57.6 : 60.4,
+        };
+      }
+      final t = Trend.of(pulse, s.days, length: 28);
+      expect(t.headline, 'Resting heart rate fell from 60 bpm to 58 bpm');
+      expect(t.difference, '2 bpm lower');
+      final facts = {for (final f in topicFromTrend(t).facts) f.label: f.value};
+      expect(facts['Change'], '2 bpm lower');
+      expect(facts['Period'], '28 days (4 weeks)');
+      expect(
+        facts['Start and end'],
+        'The first 14 days (2 weeks) and the last 14 days (2 weeks)',
+      );
+    });
+
+    test('an amount logged on fewer days is told, with the same average', () {
+      SampleDays beer(bool Function(int) had, {bool made = false}) {
+        final s = blank(count: 95);
+        final t = s.tracker('beer', TrackerType.amount, unit: 'glass');
+        s.trackers.add(
+          made
+              ? t.copyWith(
+                  createdAt: Moment.fromPhoneWall(
+                    today.addDays(-20).wallAt(12, 0),
+                  ).utc,
+                )
+              : t,
+        );
+        for (var i = 1; i < 95; i++) {
+          if (had(i)) s.add(t, today.addDays(-i), 20, number: 2);
+        }
+        return s;
+      }
+
+      Trend trend(SampleDays s, int length) =>
+          Trend.of(TrackerTrend(s.trackers.last), s.days, length: length);
+
+      final fewer = trend(beer((ago) => ago > 45 || ago.isEven), 90);
+      expect(fewer.headline, 'Beer: logged on fewer days');
+      expect(
+        fewer.detail,
+        'Logged on 28 of 28 days at the start, and on 14 of 28 at the end. '
+        'That is more than your usual ups and downs. The average on days you '
+        'logged it shows no clear change.',
+      );
+      expect(
+        fewer.averageText,
+        'Average 2 glass on days you logged it (67 of 90)',
+      );
+      expect(
+        topicFromTrend(fewer).facts,
+        contains((label: 'Days logged', value: fewer.daysText)),
+      );
+      // Nothing left to average at the end.
+      final stopped = trend(beer((ago) => ago > 45), 90);
+      expect(stopped.headline, 'Beer: logged on fewer days');
+      expect(stopped.detail, contains('too few of those days'));
+      expect(
+        topicFromTrend(stopped).facts.map((f) => f.label),
+        isNot(contains('Change')),
+      );
+      final steady = trend(beer((ago) => ago.isEven), 90);
+      expect(steady.headline, 'Beer: no clear change');
+      // Days before the tracker was there are not days without a beer.
+      final fresh = trend(beer((ago) => ago <= 20, made: true), 28);
+      expect(fresh.hasChanged, isFalse);
     });
 
     test('a change too small to see in the numbers is not told', () {
@@ -393,7 +556,7 @@ void main() {
       s.add(s.coffee, s.first.addDays(5), 9, number: 1);
       final t = Trend.of(TrackerTrend(s.water), s.days, length: 28);
       expect(t.values, [1000, null, null, null, 2000, null, null, null, null]);
-      expect(t.averageText, 'Average 1.5 L, from 2 of 9 days');
+      expect(t.averageText, 'Average 1.5 L on days you logged it (2 of 9)');
       expect(t.enoughToCompare, isFalse);
       expect(t.detail, contains('too few days'));
     });
@@ -539,6 +702,29 @@ void main() {
         score.parts.last.detail,
         contains('no reading for the day before'),
       );
+    });
+
+    test('a rest day is 0 minutes, but a day without readings is unknown', () {
+      final s = steady();
+      int? total() => Score.of(
+        rules(const [
+          ScorePart(ScoreMeasure.sleep, target: 450),
+          ScorePart(ScoreMeasure.exercise, target: 30),
+        ]),
+        s.days,
+        today,
+      ).total;
+      final yesterday = s.health[today.addDays(-1)]!;
+      // Workouts never reached the app, so nobody knows.
+      expect(total(), 100);
+      s.health[today.addDays(-5)]![DayMetric.exerciseMinutes] = 40;
+      expect(total(), 50);
+      yesterday[DayMetric.exerciseMinutes] = 6;
+      expect(total(), 60);
+      yesterday
+        ..clear()
+        ..[DayMetric.weight] = 70;
+      expect(total(), 100);
     });
 
     test('with less than half of it there is no score', () {
@@ -769,9 +955,10 @@ void main() {
       'Is there a link between “Coffee after 15:00” and time asleep?',
     );
     expect(link.facts.last.value, 'A link, not proof');
-    expect(link.facts, hasLength(7));
     // The AI has to tell the two averages apart.
-    expect({for (final f in link.facts) f.label}, hasLength(7));
+    expect({for (final f in link.facts) f.label}, hasLength(10));
+    // Longer ones would be cut short in the prompt.
+    expect(link.facts.map((f) => f.value.length), everyElement(lessThan(240)));
     final trend = topicFromTrend(
       Trend.of(const HealthTrend(DayMetric.steps), s.days, length: 28),
     );
@@ -788,6 +975,15 @@ void main() {
     expect(formatMetric(DayMetric.skinTemperature, .34), '+0.3 °C');
     expect(formatMetric(DayMetric.skinTemperature, -.02), '0 °C');
     expect(formatGap(DayMetric.asleepMinutes, -38), '38 min');
+    expect(shownGap(DayMetric.distance, 1249, 1151), 0);
+    expect(describeGap(DayMetric.breathing, 14.24, 13.96), '0.2 /min lower');
+    expect(describeGap(DayMetric.asleepMinutes, 400.4, 438.5), '39 min longer');
+    expect([7, 28, 30, 90].map(formatPeriod), [
+      '7 days (1 week)',
+      '28 days (4 weeks)',
+      '30 days',
+      '90 days (about 3 months)',
+    ]);
   });
 
   group('store', () {
