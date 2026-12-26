@@ -1,3 +1,8 @@
+import 'package:drift/native.dart';
+import 'package:everybit/data/database.dart';
+import 'package:everybit/data/health_store.dart';
+import 'package:everybit/data/health_sync.dart';
+import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/health_connection.dart';
 import 'package:everybit/platform/health_source.dart';
@@ -5,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:health/health.dart';
+
+import 'health_helpers.dart';
 
 /// The test machine would otherwise offer the data types of an iPhone.
 class _OnAndroid extends Health {
@@ -376,4 +383,87 @@ void main() {
     final c = await source.changes(HealthKind.steps, 'token');
     expect(c.expired, isTrue);
   });
+
+  // Without the history permission, only the end of such a night is shown.
+  test(
+    'of a night a month ago, the saved temperature isn’t cut short',
+    () async {
+      final zone = CityZone('Asia/Kolkata');
+      var now = zone.at(2026, 12, 25, 9);
+      final db = EverybitDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final store = HealthStore(db, zone: zone);
+      // One night, 25 to 26 November, 23:00 to 08:00: first cold, then warm.
+      final samples = [
+        for (var m = 0; m <= 540; m += 10)
+          (
+            at: zone.at(2026, 11, 25, 23).add(Duration(minutes: m)),
+            v: m < 480 ? 0.0 : 3.0,
+          ),
+      ];
+      messenger.setMockMethodCallHandler(channel, (c) async {
+        switch (c.method) {
+          case 'getHealthConnectSdkStatus':
+            return 3;
+          case 'isSkinTemperatureAvailable':
+            return true;
+          case 'hasPermissions':
+            return ((c.arguments as Map)['types'] as List).single ==
+                'SKIN_TEMPERATURE';
+          case 'isHealthDataHistoryAvailable':
+            return true;
+          case 'isHealthDataHistoryAuthorized':
+            return false;
+          case 'getChangesToken':
+            return 'x';
+          case 'getChanges':
+            return {
+              'changes': const [],
+              'nextChangesToken': 'x',
+              'hasMore': false,
+              'changesTokenExpired': false,
+            };
+          case 'getDataPage':
+            final a = c.arguments as Map;
+            // As HealthDataConverter.inWindow and SeriesLookback do.
+            return {
+              'data': [
+                for (final s in samples)
+                  if (s.at.millisecondsSinceEpoch >= (a['startTime'] as int) &&
+                      s.at.millisecondsSinceEpoch < (a['endTime'] as int))
+                    {
+                      'uuid': 'night',
+                      'date_from': s.at.millisecondsSinceEpoch,
+                      'date_to': s.at.millisecondsSinceEpoch,
+                      'source_id': '',
+                      'source_name': googleHealthApp,
+                      'recording_method': 2,
+                      'value': s.v,
+                      'temperature_delta': s.v,
+                    },
+              ],
+              'nextPageToken': null,
+            };
+        }
+        return null;
+      });
+      final source = PhoneHealthSource(health: _OnAndroid(), now: () => now);
+      final a = await source.access();
+      await store.saveAccess(
+        supported: a.supported,
+        granted: a.granted,
+        history: a.history,
+      );
+      final sync = HealthSync(source, store, now: () => now);
+      final d = LocalDay(2026, 11, 26);
+      Future<double?> temp() async =>
+          (await store.days(d, d))[d]?[DayMetric.skinTemperature];
+      expect(await sync.run(), isNull);
+      final before = await temp();
+      expect(before, closeTo(21 / 55, 0.01));
+      now = zone.at(2026, 12, 26, 7, 30);
+      expect(await sync.run(), isNull);
+      expect(await temp(), before);
+    },
+  );
 }

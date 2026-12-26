@@ -176,8 +176,9 @@ class HealthStore {
 
   /// Saves the result of reading every record of [kind] that starts from [from]
   /// up to [to]. What was saved from that time and no longer exists goes, as
-  /// far back as [goneFrom]: before that, Health Connect may simply not show us
-  /// what it has.
+  /// far back as [goneFrom]: before that, Health Connect may not show us all of
+  /// what it has, so nothing saved from then is replaced or removed. If anything
+  /// did go, [ifGone] is noted instead of [sync].
   Future<void> saveRead(
     HealthKind kind, {
     required List<SourceRecord> records,
@@ -189,6 +190,13 @@ class HealthStore {
     Map<String, DateTime> seen = const {},
   }) => db.transaction(() async {
     final ids = {for (final r in records) r.id};
+    // Of a record that began out of reach, only the end may have been read.
+    final whole = goneFrom == null
+        ? const <String>{}
+        : {
+            for (final r in (await _byId(ids)).values)
+              if (r.startAt.isBefore(goneFrom)) r.id,
+          };
     final since = goneFrom == null || goneFrom.isBefore(from) ? from : goneFrom;
     final before =
         await (db.select(db.healthRecords)..where(
@@ -204,7 +212,10 @@ class HealthStore {
     };
     await _save(
       kind,
-      records: records,
+      records: [
+        for (final r in records)
+          if (!whole.contains(r.id)) r,
+      ],
       deleted: gone,
       sync: gone.isEmpty ? sync : ifGone ?? sync,
       seen: seen,

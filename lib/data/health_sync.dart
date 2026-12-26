@@ -61,7 +61,7 @@ class HealthSync {
   /// The first read is a week, so that there is something to see quickly. Older
   /// days follow in pieces, each saved before the next.
   static const _firstDays = 7;
-  static const _pieceDays = 14;
+  static const _pieceDays = 15;
 
   /// How far back it goes: what Health Connect always allows, and what it is
   /// asked for with the extra permission.
@@ -321,7 +321,7 @@ class HealthSync {
             bookmark: read.bookmark,
             at: read.to,
             compared: paused ? null : read.to,
-            downTo: paused ? null : () => null,
+            recheck: paused ? null : () => null,
             // Anything older may have changed too. A bookmark lasts a month, so
             // one that fails sooner didn't expire: often there was simply too
             // much new data, such as months that Google Health added at once.
@@ -333,7 +333,7 @@ class HealthSync {
           .missing(_later(_store.zone.dayOf(sync.at), sync.first), from)
           .filled(from, _today().addDays(1));
     }
-    await _save(kind, read, after);
+    await _save(kind, read, after, from);
   }
 
   static KindSync _started(_Read read, LocalDay first) => KindSync(
@@ -352,51 +352,58 @@ class HealthSync {
   }) async {
     final sync = (await _store.kindSyncs())[kind]!;
     final now = _now();
-    final since = sync.compared == null ? null : now.difference(sync.compared!);
-    if (!force && since != null && !since.isNegative && since < _compareEvery) {
-      return;
+    if (!force) {
+      final since = sync.compared == null
+          ? null
+          : now.difference(sync.compared!);
+      if (since != null && !since.isNegative && since < _compareEvery) return;
+      // Whoever only looks in briefly must get to the end of it, and of the
+      // older days, some time.
+      if (_pieceOf(kind, sync, access) != null) return;
     }
-    final recent = _today().addDays(
-      1 - (kind == HealthKind.heartRate ? _firstDays : _daysBack),
-    );
-    final everything =
-        sync.downTo == null && sync.checked.compareTo(_limit(sync, access)) > 0;
-    // Finish that first, or it might start over every day.
-    if (everything && sync.checked.compareTo(recent) <= 0) return;
     await _store.saveSync(
       kind,
-      sync.copyWith(
-        checked: _today().addDays(1),
-        downTo: () => everything ? null : recent,
-        compared: now,
-      ),
+      sync.copyWith(recheck: () => _today().addDays(1), compared: now),
     );
   }
 
-  /// The earliest day to compare. With the history permission, this goes on to
-  /// where it was out of reach before.
-  LocalDay _limit(KindSync sync, HistoryAccess access) {
-    final limit = access == HistoryAccess.on
-        ? sync.first
-        : _later(sync.first, _today().addDays(1 - _daysBack));
-    return sync.downTo == null ? limit : _later(limit, sync.downTo!);
-  }
-
-  Future<void> _save(HealthKind kind, _Read read, KindSync after) async {
+  /// [from] is the first day that [read] covers.
+  Future<void> _save(
+    HealthKind kind,
+    _Read read,
+    KindSync after,
+    LocalDay from,
+  ) async {
+    final reach = _today().addDays(1 - _daysBack);
     final history = (await _store.connection())?.history == HistoryAccess.on;
+    if (history &&
+        from.compareTo(reach) < 0 &&
+        (await _source.access()).history != HistoryAccess.on) {
+      // It was switched off meanwhile, so what is missing may only be hidden.
+      throw const HealthSourceException(HealthTrouble.denied);
+    }
+    // Without the history permission, "not found" may mean "too old to be
+    // shown". That is no reason to delete a saved number. The two differ for an
+    // hour when the clocks go back.
+    final start = _store.zone.startOf(reach);
+    final shown = _now().toUtc().subtract(const Duration(days: _daysBack));
     await _store.saveRead(
       kind,
       records: read.records,
       seen: read.seen,
       from: read.from,
       to: read.to,
-      // Without the history permission, "not found" may mean "too old to be
-      // shown". That is no reason to delete a saved number.
       goneFrom: history
           ? null
-          : _store.zone.startOf(_today().addDays(1 - _daysBack)),
+          : start.isAfter(shown)
+          ? start
+          : shown,
       sync: after,
-      ifGone: after.copyWith(downTo: () => null),
+      // Then more may have gone, so everything before these days is compared.
+      ifGone: after.copyWith(
+        checked: _later(after.checked, from),
+        recheck: () => null,
+      ),
     );
   }
 
@@ -467,7 +474,7 @@ class HealthSync {
         told = true;
         try {
           final read = await _read(piece.kind, piece.from, until: piece.until);
-          await _save(piece.kind, read, piece.after);
+          await _save(piece.kind, read, piece.after, piece.from);
         } on HealthSourceException catch (e) {
           if (e.trouble == HealthTrouble.failed) {
             _failed.add(piece.kind);
@@ -525,8 +532,25 @@ class HealthSync {
       );
     }
 
-    // Days saved earlier, and any gap among them.
-    final limit = _limit(sync, access);
+    if (sync.recheck case final until?) {
+      final recent = _today().addDays(
+        1 - (kind == HealthKind.heartRate ? _firstDays : _daysBack),
+      );
+      final limit = _later(sync.first, recent);
+      if (until.compareTo(limit) > 0) {
+        return piece(
+          until,
+          limit,
+          (from) => sync.copyWith(
+            recheck: () => from.compareTo(limit) > 0 ? from : null,
+          ),
+        );
+      }
+    }
+
+    // Days saved before the bookmark was lost, and any gap among them. With the
+    // history permission, this goes on to where it was out of reach before.
+    final limit = history ? sync.first : _later(sync.first, oldest);
     if (sync.checked.compareTo(limit) > 0) {
       return piece(sync.checked, limit, (from) => sync.copyWith(checked: from));
     }

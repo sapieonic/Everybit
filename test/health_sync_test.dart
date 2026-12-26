@@ -394,6 +394,217 @@ void main() {
       ].reduce((a, b) => a.isBefore(b) ? a : b);
       expect(now.difference(from).inDays, 7);
     });
+
+    /// Opens the app once a day, for only [reads] reads.
+    Future<void> shortVisits(int days, {int reads = 14}) async {
+      for (var i = 0; i < days; i++) {
+        later(const Duration(days: 1));
+        var count = 0;
+        source.before = (call) async {
+          if (call.startsWith('read') && ++count > reads) {
+            throw const HealthSourceException(HealthTrouble.denied);
+          }
+        };
+        sync = HealthSync(source, store, now: () => now);
+        await sync.run();
+      }
+      source.before = null;
+    }
+
+    SourceRecord pulse(int back) => SourceRecord(
+      app: googleHealthApp,
+      id: 'h$back',
+      kind: HealthKind.heartRate,
+      start: t(back, 10),
+      end: t(back, 11),
+      detail: HeartDetail([(second: 0, bpm: 60)]).encode(),
+    );
+
+    test(
+      'waits until the first year is in, however short the visits',
+      () async {
+        source.history = HistoryAccess.on;
+        await connect();
+        await shortVisits(60);
+        for (final s in (await store.kindSyncs()).values) {
+          expect('${s.first}'.compareTo('2026-02-01'), isNegative);
+        }
+      },
+    );
+    test('is reached in short visits too', () async {
+      source.history = HistoryAccess.on;
+      source
+        ..put(walk('25', 25, 100))
+        ..put(walk('0', 0, 100));
+      await connect();
+      await sync.run();
+      source.deleteUnannounced('25');
+      await shortVisits(3);
+      expect(await ids(), ['0']);
+    });
+    test('leaves older gaps to be filled once history is allowed', () async {
+      source.put(walk('m0', 0, 1000, hour: 9));
+      await connect();
+      await sync.run();
+      later(const Duration(days: 40));
+      for (var back = -40; back <= 0; back++) {
+        source.put(walk('e$back', back, 500, hour: 18));
+      }
+      source.expiredUpTo = 1;
+      expect(await sync.run(), isNull);
+      expect(await stepsOn(-5), isNull);
+      later(const Duration(days: 1));
+      expect(await sync.run(), isNull);
+      source.history = HistoryAccess.on;
+      later(const Duration(hours: 1));
+      expect(await sync.run(force: true), isNull);
+      for (var i = 0; i < 5; i++) {
+        later(const Duration(days: 1));
+        expect(await sync.run(), isNull);
+      }
+      expect((await store.kindSyncs())[steps]!.gaps, isEmpty);
+      expect(await stepsOn(-5), 500);
+    });
+    test('has the older days compared once history is allowed', () async {
+      source.history = HistoryAccess.on;
+      source
+        ..put(walk('60', 60, 100))
+        ..put(walk('3', 3, 100))
+        ..put(walk('0', 0, 100));
+      await connect();
+      await sync.run();
+      source.history = HistoryAccess.off;
+      source
+        ..deleteUnannounced('60')
+        ..deleteUnannounced('3');
+      later(const Duration(days: 1));
+      await sync.run();
+      expect(await ids(), ['0', '60']);
+      later(const Duration(days: 1));
+      await sync.run();
+      source.history = HistoryAccess.on;
+      later(const Duration(hours: 1));
+      await sync.run(force: true);
+      expect(await ids(), ['0']);
+    });
+    test('goes from heart rate after ten days away', () async {
+      source.history = HistoryAccess.on;
+      for (var b = 0; b < 30; b++) {
+        source.put(pulse(b));
+      }
+      await connect();
+      await sync.run();
+      for (final id in [...source.records.keys]) {
+        source.deleteUnannounced(id);
+      }
+      later(const Duration(days: 10));
+      await sync.run();
+      for (var i = 0; i < 40; i++) {
+        later(const Duration(days: 1));
+        await sync.run(force: true);
+      }
+      expect(await ids(), isEmpty);
+    });
+    test('goes from heart rate after a few days away', () async {
+      source.history = HistoryAccess.on;
+      for (var b = 0; b < 60; b++) {
+        source.put(pulse(b));
+      }
+      await connect();
+      await sync.run();
+      later(const Duration(days: 1));
+      await sync.run();
+      for (final id in [...source.records.keys]) {
+        source.deleteUnannounced(id);
+      }
+      later(const Duration(days: 4));
+      await sync.run();
+      later(const Duration(days: 1));
+      await sync.run();
+      expect(await ids(), isEmpty);
+    });
+    test('is found although an older piece always fails', () async {
+      source.history = HistoryAccess.on;
+      source
+        ..put(walk('0', 0, 100))
+        ..put(walk('3', 3, 100))
+        ..put(walk('5', 5, 100));
+      await connect();
+      await sync.run();
+      source.deleteUnannounced('5');
+      source.before = (call) async {
+        if (call == 'read steps' &&
+            now.difference(source.reads.last.from).inDays > 100) {
+          throw const HealthSourceException(HealthTrouble.failed);
+        }
+      };
+      later(const Duration(days: 1));
+      await sync.run();
+      expect(await ids(), ['0', '3']);
+      source.deleteUnannounced('3');
+      for (var i = 0; i < 5; i++) {
+        later(const Duration(days: 1));
+        await sync.run(force: true);
+      }
+      expect(await ids(), ['0']);
+    });
+    test('is not one that was hidden during the read', () async {
+      source.history = HistoryAccess.on;
+      source
+        ..put(walk('60', 60, 100))
+        ..put(walk('3', 3, 100))
+        ..put(walk('0', 0, 100));
+      await connect();
+      await sync.run();
+      source.deleteUnannounced('3');
+      later(const Duration(days: 1));
+      var n = 0;
+      source.before = (call) async {
+        if (call == 'read steps' && ++n == 4) {
+          source.history = HistoryAccess.off;
+        }
+      };
+      await sync.run();
+      source.before = null;
+      expect(await ids(), ['0', '60']);
+    });
+    test('is not one that is hidden when the clocks go back', () async {
+      zone.city = 'Europe/Berlin';
+      now = zone.at(2026, 11, 9, 20);
+      SourceRecord w(String id, DateTime at) => SourceRecord(
+        app: googleHealthApp,
+        id: id,
+        kind: sleep,
+        start: at,
+        end: at.add(const Duration(hours: 7)),
+        detail: stages([(SleepStage.light, 420)]),
+      );
+      source.put(w('night', zone.at(2026, 10, 12, 0, 20)));
+      source.put(w('other', zone.at(2026, 11, 8, 0, 20)));
+      await connect();
+      await sync.run();
+      expect(await ids(), ['night', 'other']);
+      now = zone.at(2026, 11, 10, 23, 40);
+      expect(await sync.run(), isNull);
+      expect(source.records.keys, contains('night'));
+      expect(await ids(), ['night', 'other']);
+    });
+    test('is not one that arrives during the comparison', () async {
+      source
+        ..put(walk('0', 0, 1))
+        ..put(walk('10', 10, 1));
+      await connect();
+      await sync.run();
+      later(const Duration(days: 1));
+      source.found = (k) {
+        if (k == steps && !source.records.containsKey('x')) {
+          source.put(walk('x', 9, 1));
+        }
+      };
+      await sync.run();
+      await sync.run(force: true);
+      expect(await ids(), ['0', '10', 'x']);
+    });
   });
 
   group('an expired bookmark', () {
