@@ -1,0 +1,60 @@
+import 'dart:typed_data';
+
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:everybit/backup/backup_codec.dart';
+import 'package:everybit/data/database.dart';
+import 'package:everybit/data/repository.dart';
+import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/platform/backup_files.dart';
+import 'package:everybit/platform/key_store.dart';
+
+/// Cheap password work, so tests are fast. One test uses the real setting.
+const quick = KdfCost(memoryKiB: 1024, iterations: 1);
+
+const india = Duration(hours: 5, minutes: 30);
+
+/// A wall-clock time in India, whatever zone the test machine is in.
+Moment at(int y, int mo, int d, int h, [int mi = 0]) =>
+    Moment.fromWall(DateTime.utc(y, mo, d, h, mi), india);
+
+Repository memoryRepo({DateTime Function()? now}) {
+  // Tests open a source and a target database side by side.
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  return Repository(EverybitDatabase(NativeDatabase.memory()), now: now);
+}
+
+const water = TrackerDraft(
+  name: 'Water',
+  type: TrackerType.amount,
+  unit: 'ml',
+  usualAmount: 250,
+  goalKind: GoalKind.atLeast,
+  goalValue: 2000,
+);
+
+class MemoryKeys implements KeyStore {
+  String? key;
+  @override
+  Future<String?> read() async => key;
+  @override
+  Future<void> write(String k) async => key = k;
+}
+
+class MemoryFiles implements BackupFiles {
+  Uint8List? saved;
+  String? name;
+  @override
+  Future<bool> save(String n, Uint8List bytes) async {
+    name = n;
+    saved = bytes;
+    return true;
+  }
+
+  @override
+  Future<Uint8List?> pick() async => saved;
+}
+
+/// Every field as text, because two equal tag lists are not `==` in Dart.
+List<String> fields(Iterable<Object> rows) => [for (final r in rows) '$r'];

@@ -1,0 +1,97 @@
+import 'package:intl/intl.dart';
+
+import '../data/database.dart';
+import 'tracker_type.dart';
+
+/// One tracker's result for one day, worked out from that day's entries.
+class DaySummary {
+  DaySummary(this.tracker, List<Entry> dayEntries)
+    : entries = dayEntries.where((e) => e.trackerId == tracker.id).toList()
+        ..sort((a, b) => a.at.compareTo(b.at));
+
+  final Tracker tracker;
+
+  /// Oldest first.
+  final List<Entry> entries;
+
+  int get count => entries.length;
+  bool get isEmpty => entries.isEmpty;
+
+  /// Sum of an amount tracker.
+  double get total => entries.fold(0, (sum, e) => sum + (e.number ?? 0));
+
+  /// Average of a rating tracker, or null when nothing was logged.
+  double? get average => isEmpty ? null : total / count;
+
+  /// True if any yes was logged. Null when nothing was logged, because "not
+  /// logged" and "no" are different things.
+  bool? get anyYes => isEmpty ? null : entries.any((e) => e.number == 1);
+
+  // A tiny margin stops 0.1 + 0.2 from counting as more than 0.3.
+  static const _margin = 1e-6;
+
+  /// How much is still needed to reach an "at least" goal. Null without one.
+  double? get stillToGo {
+    if (tracker.goalKind != GoalKind.atLeast) return null;
+    final left = tracker.goalValue! - total;
+    return left > _margin ? left : 0;
+  }
+
+  /// How far past an "at most" goal the day is. Null without one.
+  double? get overBy {
+    if (tracker.goalKind != GoalKind.atMost) return null;
+    final over = total - tracker.goalValue!;
+    return over > _margin ? over : 0;
+  }
+}
+
+final _number = NumberFormat('#,##0.##', 'en');
+
+String formatNumber(double v) => _number.format(v);
+
+/// "250 ml", "1.5 L", "2 cup". Millilitres turn into litres from 1,000 up.
+String formatAmount(double v, String? unit) {
+  final u = unit?.trim() ?? '';
+  if (u.toLowerCase() == 'ml' && v >= 1000) {
+    return '${formatNumber(v / 1000)} L';
+  }
+  return u.isEmpty ? formatNumber(v) : '${formatNumber(v)} $u';
+}
+
+/// A value as people read it, for lists and messages.
+String formatValue(Tracker t, double? number, String? words) =>
+    switch (t.type) {
+      TrackerType.amount => formatAmount(number ?? 0, t.unit),
+      TrackerType.yesNo => number == 1 ? 'Yes' : 'No',
+      TrackerType.rating => '${formatNumber(number ?? 0)} of 5',
+      TrackerType.words => words ?? '',
+    };
+
+/// Reads what someone typed, accepting a comma as the decimal point.
+/// "1,500" is refused rather than guessed at.
+double? parseNumber(String text) {
+  final t = text.trim();
+  if (!RegExp(r'^\d+([.,]\d{1,2})?$').hasMatch(t)) return null;
+  return double.tryParse(t.replaceAll(',', '.'));
+}
+
+/// The line at the top of Today.
+String headline(
+  List<DaySummary> summaries,
+  int entryCount, {
+  bool today = true,
+}) {
+  final togo = [
+    for (final s in summaries)
+      if ((s.stillToGo ?? 0) > 0)
+        '${formatAmount(s.stillToGo!, s.tracker.unit)} of ${s.tracker.name.toLowerCase()}',
+  ];
+  if (today && togo.isNotEmpty) return '${togo.take(2).join(' and ')} to go';
+  if (entryCount == 0) {
+    return today ? 'Nothing logged yet today' : 'Nothing logged this day';
+  }
+  final things = entryCount == 1
+      ? '1 thing logged'
+      : '$entryCount things logged';
+  return today ? '$things today' : things;
+}

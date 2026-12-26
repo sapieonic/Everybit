@@ -1,0 +1,118 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:drift/drift.dart';
+import 'package:drift/native.dart';
+import 'package:everybit/data/database.dart';
+import 'package:everybit/data/open_database.dart';
+import 'package:everybit/data/repository.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers.dart';
+
+/// Stands in for a later version that adds Fitbit readings and medicines.
+class FutureDatabase extends EverybitDatabase {
+  FutureDatabase(super.e);
+  @override
+  int get schemaVersion => 2;
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      await customStatement(
+        'CREATE TABLE readings (id TEXT PRIMARY KEY, kind TEXT NOT NULL, '
+        'day TEXT NOT NULL, value REAL NOT NULL)',
+      );
+      await customStatement(
+        'CREATE TABLE medicines (id TEXT PRIMARY KEY, name TEXT NOT NULL)',
+      );
+    },
+    beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
+  );
+}
+
+void main() {
+  late Directory dir;
+  late MemoryKeys keys;
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('everybit');
+    keys = MemoryKeys();
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  Future<void> logWater() async {
+    final repo = Repository(await openEverybit(dir, keys));
+    final w = await repo.createTracker(water);
+    await repo.addEntry(
+      w,
+      at: at(2026, 12, 26, 9),
+      number: 250,
+      note: 'find-me',
+    );
+    await repo.db.close();
+  }
+
+  test('the file is encrypted and opens again with its key', () async {
+    await logWater();
+    for (final f in dir.listSync().whereType<File>()) {
+      final raw = latin1.decode(f.readAsBytesSync());
+      expect(raw.contains('SQLite format 3'), isFalse, reason: f.path);
+      expect(raw.contains('find-me'), isFalse, reason: f.path);
+    }
+    final db = await openEverybit(dir, keys);
+    expect((await db.select(db.entries).get()).single.note, 'find-me');
+    await db.close();
+  });
+
+  test('a lost or wrong key is reported, never silently replaced', () async {
+    await logWater();
+    final right = keys.key;
+    for (final bad in [null, 'nonsense', 'ab' * 32]) {
+      keys.key = bad;
+      await expectLater(
+        openEverybit(dir, keys),
+        throwsA(isA<CannotOpenData>()),
+      );
+      expect(keys.key, bad);
+    }
+    keys.key = right;
+    final db = await openEverybit(dir, keys);
+    expect(await db.select(db.entries).get(), hasLength(1));
+    await db.close();
+  });
+
+  test('starting fresh keeps the unreadable file', () async {
+    await logWater();
+    keys.key = null;
+    await setAsideDatabase(dir, DateTime.utc(2026, 12, 26));
+    final db = await openEverybit(dir, keys);
+    expect(await db.select(db.entries).get(), isEmpty);
+    await db.close();
+    expect(
+      dir.listSync().where((f) => f.path.contains('unreadable-')),
+      isNotEmpty,
+    );
+  });
+
+  test('a later version can add tables without losing entries', () async {
+    final file = File('${dir.path}/plain.db');
+    final v1 = Repository(EverybitDatabase(NativeDatabase(file)));
+    final w = await v1.createTracker(water);
+    final (e, _) = await v1.addEntry(w, at: at(2026, 12, 26, 9), number: 250);
+    await v1.db.close();
+
+    final v2 = FutureDatabase(NativeDatabase(file));
+    expect(fields(await v2.select(v2.entries).get()), fields([e]));
+    await v2.customInsert(
+      "INSERT INTO readings VALUES ('a', 'steps', '2026-12-26', 420)",
+    );
+    await v2.close();
+
+    // Going back to the older app is refused, and nothing is lost.
+    final old = EverybitDatabase(NativeDatabase(file));
+    await expectLater(
+      old.select(old.entries).get(),
+      throwsA(predicate((e) => '$e'.contains('newer version of Everybit'))),
+    );
+    await old.close();
+  });
+}

@@ -1,0 +1,65 @@
+/// What a tracker records. The [code] is stored in the database and in
+/// backups, so never change an existing one.
+enum TrackerType {
+  amount('amount', 'Amount'),
+  yesNo('yes_no', 'Yes or no'),
+  rating('rating', 'Rating 1 to 5'),
+  words('words', 'Words');
+
+  const TrackerType(this.code, this.label);
+  final String code;
+  final String label;
+
+  static TrackerType fromCode(String code) => values.firstWhere(
+    (t) => t.code == code,
+    orElse: () => throw FormatException('Unknown tracker type', code),
+  );
+}
+
+enum GoalKind {
+  atLeast('at_least', 'At least'),
+  atMost('at_most', 'At most');
+
+  const GoalKind(this.code, this.label);
+  final String code;
+  final String label;
+
+  static GoalKind fromCode(String code) => values.firstWhere(
+    (g) => g.code == code,
+    orElse: () => throw FormatException('Unknown goal', code),
+  );
+}
+
+/// Explains why a value cannot be saved, in words fit for the screen.
+class InvalidValue implements Exception {
+  InvalidValue(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// The one place that decides whether a value suits a tracker type. Used when
+/// saving an entry and again when reading a backup.
+void checkValue(TrackerType type, double? number, String? words) {
+  Never bad(String m) => throw InvalidValue(m);
+  if (type == TrackerType.words) {
+    if (number != null) bad('This tracker records words, not a number.');
+    if (words == null || words.trim().isEmpty) bad('Write a few words first.');
+    return;
+  }
+  if (words != null) bad('This tracker does not record words.');
+  if (number == null || !number.isFinite) bad('Enter a number first.');
+  switch (type) {
+    case TrackerType.amount:
+      if (number <= 0) bad('Enter an amount above zero.');
+      if (number > 1e9) bad('That amount is too large.');
+    case TrackerType.yesNo:
+      if (number != 0 && number != 1) bad('Choose yes or no.');
+    case TrackerType.rating:
+      if (number < 1 || number > 5 || number != number.roundToDouble()) {
+        bad('Choose a rating from 1 to 5.');
+      }
+    case TrackerType.words:
+      break;
+  }
+}

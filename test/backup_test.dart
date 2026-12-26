@@ -1,0 +1,200 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:everybit/backup/backup_codec.dart';
+import 'package:everybit/backup/backup_service.dart';
+import 'package:everybit/data/repository.dart';
+import 'package:everybit/domain/tracker_type.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers.dart';
+
+Future<List<String>> dump(Repository r) async => [
+  ...fields(await r.trackers()),
+  ...fields(await r.db.select(r.db.entries).get()),
+  ...fields(await r.db.select(r.db.usuals).get()),
+];
+
+Future<void> fill(Repository r) async {
+  final w = await r.createTracker(water);
+  final meals = await r.createTracker(
+    const TrackerDraft(name: 'Meals', type: TrackerType.words),
+  );
+  final out = await r.createTracker(
+    const TrackerDraft(
+      name: 'Ate out',
+      type: TrackerType.yesNo,
+      showOnToday: false,
+    ),
+  );
+  final mood = await r.createTracker(
+    const TrackerDraft(name: 'Mood', type: TrackerType.rating),
+  );
+  await r.addEntry(w, at: at(2026, 12, 26, 9), number: 250.5);
+  await r.addEntry(
+    meals,
+    at: at(2026, 12, 27, 0, 30),
+    words: 'पोहा, चाय ☕',
+    note: 'late',
+    tags: ['outside food'],
+  );
+  await r.addEntry(out, at: at(2026, 12, 25, 20), number: 0);
+  await r.addEntry(mood, at: at(2026, 12, 25, 21), number: 4);
+  await r.addUsual(meals, label: 'Breakfast', words: 'poha, tea');
+  await r.setHidden(mood, true);
+}
+
+void main() {
+  const password = 'correct horse ₹';
+  final madeAt = DateTime.utc(2026, 12, 26, 10);
+  late Repository source, target;
+  setUp(() {
+    source = memoryRepo();
+    target = memoryRepo();
+  });
+  tearDown(() async {
+    await source.db.close();
+    await target.db.close();
+  });
+
+  test('restores every tracker, entry and usual on a fresh install', () async {
+    await fill(source);
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    await target.addStarters(); // As a fresh install would have.
+    final service = BackupService(target);
+    await service.restore(await service.open(file, password));
+    expect(await dump(target), await dump(source));
+    expect(await target.watchLastBackup().first, madeAt);
+    await target.addStarters(); // The next launch must not add them again.
+    expect(await target.trackers(), hasLength(4));
+  });
+
+  test('a wrong password says so and changes nothing', () async {
+    await fill(source);
+    await fill(target);
+    final before = await dump(target);
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    for (final wrong in ['', 'correct horse', '$password ']) {
+      await expectLater(
+        BackupService(target).open(file, wrong),
+        throwsA(
+          isA<WrongPassword>().having(
+            (e) => e.message,
+            'message',
+            contains('Nothing was changed'),
+          ),
+        ),
+      );
+    }
+    expect(await dump(target), before);
+  });
+
+  test('damaged, cut short and unrelated files are told apart', () async {
+    await fill(source);
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    final service = BackupService(target);
+    for (final i in [8, 12, 40, file.length ~/ 2, file.length - 1]) {
+      final bad = Uint8List.fromList(file)..[i] ^= 1;
+      await expectLater(
+        service.open(bad, password),
+        throwsA(isA<DamagedBackup>()),
+        reason: 'byte $i',
+      );
+    }
+    for (final n in [8, 20, file.length - 1]) {
+      await expectLater(
+        service.open(Uint8List.sublistView(file, 0, n), password),
+        throwsA(isA<DamagedBackup>()),
+      );
+    }
+    for (final other in [Uint8List(0), utf8.encode('just some text file')]) {
+      await expectLater(
+        service.open(other, password),
+        throwsA(isA<NotABackup>()),
+      );
+    }
+  });
+
+  test('a file whose contents do not add up is refused', () async {
+    await fill(source);
+    final service = BackupService(source, cost: quick);
+    final good = await BackupCodec.unlock(
+      await service.export(password, at: madeAt),
+      password,
+    );
+    Future<Uint8List> with_(void Function(Map<String, dynamic>) change) async {
+      final copy = jsonDecode(jsonEncode(good)) as Map<String, dynamic>;
+      change(copy);
+      return BackupCodec.lock(copy, password, cost: quick);
+    }
+
+    for (final change in <void Function(Map<String, dynamic>)>[
+      (m) => m['entries'][0]['tracker'] = 'nobody',
+      (m) => m['entries'][0]['number'] = null,
+      (m) => m['entries'].add(m['entries'][0]),
+      (m) => m['trackers'][0]['type'] = 'mystery',
+      (m) => m['entries'][0]['day'] = '2026-02-31',
+      (m) => m.remove('usuals'),
+    ]) {
+      await expectLater(
+        service.open(await with_(change), password),
+        throwsA(isA<DamagedBackup>()),
+      );
+    }
+    await expectLater(
+      service.open(await with_((m) => m['data_version'] = 99), password),
+      throwsA(isA<NewerBackup>()),
+    );
+  });
+
+  test('if restoring fails halfway, everything stays as it was', () async {
+    await fill(target);
+    final before = await dump(target);
+    await fill(source);
+    final service = BackupService(source, cost: quick);
+    final good = await service.open(
+      await service.export(password, at: madeAt),
+      password,
+    );
+    // Skips the checks in open() so that the database itself has to refuse.
+    final broken = BackupContents(
+      madeAt: madeAt,
+      trackers: good.trackers,
+      entries: [...good.entries, good.entries.first],
+      usuals: good.usuals,
+    );
+    await expectLater(BackupService(target).restore(broken), throwsException);
+    expect(await dump(target), before);
+  });
+
+  test('the file reveals nothing, and no two are alike', () async {
+    await fill(source);
+    final service = BackupService(source, cost: quick);
+    final a = await service.export(password, at: madeAt);
+    final b = await service.export(password, at: madeAt);
+    expect(a, isNot(b));
+    final text = latin1.decode(a);
+    for (final s in ['Water', 'poha', 'Meals', 'tracker']) {
+      expect(text.contains(s), isFalse);
+    }
+  });
+
+  test('the real password setting works and takes real effort', () async {
+    await fill(source);
+    final service = BackupService(source);
+    final clock = Stopwatch()..start();
+    final file = await service.export(password, at: madeAt);
+    stdout.writeln('Locking took ${clock.elapsedMilliseconds} ms');
+    expect((await service.open(file, password)).entries, hasLength(4));
+  });
+}
