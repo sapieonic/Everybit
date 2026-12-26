@@ -1,0 +1,66 @@
+import '../data/health_sync.dart';
+import '../domain/health.dart';
+
+/// The kinds in the groups shown when you choose what to connect.
+const kindGroups = {
+  'Moving': [
+    HealthKind.steps,
+    HealthKind.distance,
+    HealthKind.floors,
+    HealthKind.exercise,
+    HealthKind.calories,
+  ],
+  'Sleep and recovery': [
+    HealthKind.sleep,
+    HealthKind.variability,
+    HealthKind.breathing,
+    HealthKind.skinTemperature,
+  ],
+  'Heart': [
+    HealthKind.heartRate,
+    HealthKind.restingHeartRate,
+    HealthKind.vo2max,
+  ],
+  'Body': [HealthKind.weight, HealthKind.bodyFat],
+};
+
+/// What exactly is read, in a few words.
+String whatIsRead(HealthKind kind) => switch (kind) {
+  HealthKind.steps => 'How many you take, and when',
+  HealthKind.distance => 'How far you walk, run or ride',
+  HealthKind.floors => 'How many you climb',
+  HealthKind.exercise => 'Your workouts, how long and how far',
+  HealthKind.calories => 'All the energy you use in a day',
+  HealthKind.sleep => 'When you sleep, and the stages of each night',
+  HealthKind.variability =>
+    'How much the time between heartbeats varies at night',
+  HealthKind.breathing => 'Breaths per minute while you sleep',
+  HealthKind.skinTemperature => 'How far from your usual it is at night',
+  HealthKind.heartRate => 'Your pulse through the day and night',
+  HealthKind.restingHeartRate => 'Your pulse when you are at rest',
+  HealthKind.vo2max => 'A measure of how fit you are',
+  HealthKind.weight => 'From a scale, or typed in',
+  HealthKind.bodyFat => 'From a scale, or typed in',
+};
+
+/// What happened, and what to do next.
+String problemWords(HealthProblem problem) => switch (problem) {
+  HealthProblem.missing =>
+    'This phone doesn’t have Health Connect right now, so no new Fitbit data '
+        'can come in. Your saved numbers are still here.',
+  HealthProblem.needsInstall =>
+    'The Health Connect app needs an update before new Fitbit data can come '
+        'in. Your saved numbers are still here.',
+  HealthProblem.noAccess =>
+    'Everybit isn’t allowed to read any Fitbit data at the moment. Your saved '
+        'numbers are still here.',
+  HealthProblem.tooMany =>
+    'Health Connect asked for a break after many requests. Nothing is lost. '
+        'Try again in about 15 minutes.',
+  HealthProblem.interrupted =>
+    'The last sync didn’t finish. Nothing is lost. It carries on the next '
+        'time you open Everybit, or when you tap Sync now.',
+  HealthProblem.failed =>
+    'Some Fitbit data could not be read. Nothing is lost. Tap Sync now to try '
+        'again.',
+};

@@ -9,6 +9,7 @@ import 'platform/background.dart';
 import 'platform/home_screen.dart';
 import 'platform/key_store.dart';
 import 'ui/home_screen_link.dart';
+import 'ui/health_privacy.dart';
 import 'ui/providers.dart';
 import 'ui/theme.dart';
 
@@ -18,6 +19,11 @@ void main() {
   homeScreen.start().ignore();
   runApp(const Launcher(homeScreen: homeScreen));
 }
+
+/// Started by HealthPrivacyActivity instead of [main], when Android's permission
+/// screens ask what Everybit does with health data.
+@pragma('vm:entry-point')
+void healthPrivacyMain() => runApp(const HealthPrivacyApp());
 
 /// Opens the database, then shows the app. If the saved data can't be
 /// unlocked, it says so instead of starting empty.

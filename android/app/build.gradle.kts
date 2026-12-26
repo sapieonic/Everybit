@@ -84,4 +84,7 @@ dependencies {
     // Explain: Gemini Nano, which runs on the phone. See PhoneAi.kt.
     implementation("com.google.mlkit:genai-prompt:1.0.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Writes test records, in development builds only. The same version as the
+    // health package uses.
+    debugImplementation("androidx.health.connect:connect-client:1.2.0-alpha06")
 }

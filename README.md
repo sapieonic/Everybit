@@ -52,7 +52,7 @@ flutter test
 | `lib/domain` | Plain rules: which day an entry belongs to, totals, goals. |
 | `lib/data` | The encrypted database, and every change the app can make to it. |
 | `lib/backup` | The locked backup file, and restoring it. |
-| `lib/platform` | The only code that touches the phone's key storage, file screen and home screen. An iPhone version starts here. |
+| `lib/platform` | The only code that touches the phone's key storage, file screen, home screen, AI and Health Connect. An iPhone version starts here. |
 | `android/app/src/main/kotlin` | Draws the home screen widget, and passes its taps on to `lib/platform/home_screen.dart`. |
 | `lib/ui` | Screens. |
 
@@ -63,3 +63,5 @@ flutter test
 - The home screen widget is drawn while the app is closed, so what it shows can't stay in the encrypted database. It sits in the app's private storage in plain text: the names of up to four usuals, one day's totals and the last sync time, and for a short while the last tap. Never notes, tags or the words of an entry, though a usual saved without a name of its own is named after its words. It is deleted when you remove the last widget.
 - A new kind of data you enter by hand must also be added to `lib/backup/backup_service.dart`, or backups will leave it out.
 - Explain puts numbers into words with Gemini Nano, the AI inside Android on some phones. It runs only after a tap. `lib/domain/week_facts.dart` does the sums, `explain_question.dart` sends medical questions to a doctor, and `explain_check.dart` refuses an answer whose numbers aren't in the facts. Google's library reports its own use, so `AndroidManifest.xml` takes out the parts that would send it. After updating that library, check the merged release manifest again.
+- Fitbit data comes through Health Connect and is only ever read. `lib/data/health_sync.dart` keeps a copy up to date, and `lib/domain/health_summary.dart` turns it into daily numbers, which run from midnight to midnight like Google's own. The copy isn't in backups: a new phone reads it again, as far back as Health Connect allows.
+- To try the sync on an emulator, the development build can write made-up records. See the comment in `android/app/src/debug/kotlin/com/sapieonic/everybit/TestHealthData.kt`.

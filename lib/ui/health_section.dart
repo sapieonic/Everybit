@@ -1,0 +1,451 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../data/health_sync.dart';
+import '../domain/day.dart';
+import '../domain/health.dart';
+import '../domain/health_connection.dart';
+import '../domain/zone.dart';
+import 'common.dart';
+import 'connect_screen.dart';
+import 'health_providers.dart';
+import 'health_words.dart';
+import 'providers.dart';
+import 'theme.dart';
+
+/// The Fitbit part of the Data screen: how fresh each number is, what is
+/// switched off, and where the data comes from.
+class HealthSection extends ConsumerWidget {
+  const HealthSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final connection = ref.watch(healthConnectionProvider);
+    // Nothing until it is known, or Connect would flash up at every start.
+    if (!connection.hasValue) return const SizedBox.shrink();
+    final c = connection.value;
+    return c == null ? const _NotConnected() : _Connected(c);
+  }
+}
+
+class _NotConnected extends StatelessWidget {
+  const _NotConnected();
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Palette.of(context).sun,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text('Have a Fitbit?', style: text.titleMedium),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Everybit can add your sleep, heart rate and steps. It only reads '
+            'them, and they stay on this phone.',
+            style: text.bodyMedium,
+          ),
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () => context.push('/connect'),
+            child: const Text('Connect'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Connected extends ConsumerWidget {
+  const _Connected(this.connection);
+  final HealthConnection connection;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final text = Theme.of(context).textTheme;
+    final now = ref.watch(nowProvider)();
+    // Moves "Today" on when the day does.
+    ref.watch(todayProvider);
+    final last = ref.watch(healthLastSyncProvider).value;
+    final latest = ref.watch(latestReadingsProvider);
+    final sync = ref.watch(healthSyncProvider);
+    final readings = latest.value ?? const {};
+    final fitbit = connection.app == googleHealthApp;
+    final others = {
+      ...connection.seen.keys,
+    }.difference({connection.app}).toList()..sort();
+    final empty = latest.hasValue && readings.isEmpty && last != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text(
+            fitbit
+                ? 'From your Fitbit'
+                : 'From ${healthAppName(connection.app)}',
+            style: text.titleLarge,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text('Syncs each time you open the app.', style: text.bodySmall),
+        const SizedBox(height: 12),
+        const Divider(),
+        _Row(
+          'Last synced',
+          last == null ? 'Not yet' : _when(context, last, now),
+        ),
+        if (sync.stage != SyncStage.idle)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const LinearProgressIndicator(),
+                const SizedBox(height: 6),
+                Text(
+                  sync.stage == SyncStage.readingOlder
+                      ? 'Up to date. Adding older days…'
+                      : 'Looking for new data…',
+                  style: text.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        if (sync.problem case final problem?) _Problem(problem),
+        const Divider(),
+        if (empty && sync.stage == SyncStage.idle && sync.problem == null) ...[
+          const SizedBox(height: 16),
+          _NoData(connection: connection, others: others),
+          const SizedBox(height: 16),
+          const Divider(),
+        ] else ...[
+          for (final kinds in kindGroups.values)
+            for (final k in kinds)
+              if (connection.supported.contains(k)) ...[
+                _Row(k.label, _latest(context, k, readings[k], now)),
+                const Divider(),
+              ],
+        ],
+        // So that nobody goes looking for a switch.
+        if (fitbit) ...[
+          const _Row('Blood oxygen', 'Not shared by Google'),
+          const Divider(),
+        ],
+        if (connection.off.isNotEmpty) _Off(connection),
+        if (!empty && others.isNotEmpty) _Source(connection, others),
+        const SizedBox(height: 16),
+        FilledButton(
+          onPressed: sync.stage == SyncStage.reading
+              ? null
+              : () => ref.read(healthSyncProvider.notifier).sync(force: true),
+          child: const Text('Sync now'),
+        ),
+        if (fitbit) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Numbers look old? Open Google Health and pull down to sync your '
+            'Fitbit.',
+            style: text.bodySmall,
+          ),
+        ],
+      ],
+    );
+  }
+
+  String _latest(
+    BuildContext context,
+    HealthKind kind,
+    DateTime? at,
+    DateTime now,
+  ) {
+    final off = !connection.granted.contains(kind);
+    if (at == null) return off ? 'Off' : 'Nothing yet';
+    final when = _when(context, at, now);
+    if (!off) return when;
+    return 'Off, last reading '
+        '${when.replaceFirst(RegExp('^Today'), 'today').replaceFirst(RegExp('^Yesterday'), 'yesterday')}';
+  }
+}
+
+/// "Today, 15:32". Fitbit days change at midnight, unlike your own.
+String _when(BuildContext context, DateTime at, DateTime now) {
+  LocalDay day(DateTime d) => Zone.dayAtOffset(d, d.toLocal().timeZoneOffset);
+  return '${dayName(day(at), day(now))}, ${formatTime(context, at.toLocal())}';
+}
+
+class _Row extends StatelessWidget {
+  const _Row(this.label, this.value);
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: MergeSemantics(
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(child: Text(label, style: text.bodyLarge)),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: text.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> _openHealthConnect(BuildContext context, WidgetRef ref) async {
+  final messenger = ScaffoldMessenger.of(context);
+  if (!await ref.read(healthSourceProvider).openSettings()) {
+    showMessage(messenger, cannotOpenHealthConnect);
+  }
+}
+
+class _Problem extends StatelessWidget {
+  const _Problem(this.problem);
+  final HealthProblem problem;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: Semantics(
+      liveRegion: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(problemWords(problem)),
+          if (problem == HealthProblem.needsInstall)
+            TextButton(
+              onPressed: () => context.push('/connect'),
+              child: const Text('How to fix it'),
+            ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Which kinds are switched off, once and without asking to change it.
+class _Off extends ConsumerWidget {
+  const _Off(this.connection);
+  final HealthConnection connection;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Kinds marked Off aren’t read. What was saved before stays. You can '
+          'change this in Health Connect.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        TextButton(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: () => _openHealthConnect(context, ref),
+          child: const Text('Open Health Connect'),
+        ),
+      ],
+    ),
+  );
+}
+
+/// Shown when a sync went well and still found nothing to keep.
+class _NoData extends StatelessWidget {
+  const _NoData({required this.connection, required this.others});
+  final HealthConnection connection;
+  final List<String> others;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final name = healthAppName(connection.app);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text('Nothing from $name yet', style: text.titleMedium),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          others.isEmpty
+              ? 'Health Connect is working, but there is no data in it for the '
+                    'last few days.'
+              : 'Health Connect only has data from other apps.',
+          style: text.bodyMedium,
+        ),
+        if (connection.app == googleHealthApp) ...[
+          const SizedBox(height: 12),
+          const GoogleHealthSteps(),
+        ],
+        if (others.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () => _chooseSource(context, connection, others),
+            child: const Text('Use another app’s data'),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Source extends StatelessWidget {
+  const _Source(this.connection, this.others);
+  final HealthConnection connection;
+  final List<String> others;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Only data from ${healthAppName(connection.app)} is used, so that '
+          'nothing counts twice.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        TextButton(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: () => _chooseSource(context, connection, others),
+          child: const Text('Use another app’s data'),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<void> _chooseSource(
+  BuildContext context,
+  HealthConnection connection,
+  List<String> others,
+) => showDialog<void>(
+  context: context,
+  builder: (_) => _SourceDialog(
+    current: connection.app,
+    history: connection.history == HistoryAccess.on,
+    apps: {connection.app, googleHealthApp, ...others}.toList(),
+  ),
+);
+
+/// Picks the one app whose data is used, and stays open until that worked.
+class _SourceDialog extends ConsumerStatefulWidget {
+  const _SourceDialog({
+    required this.current,
+    required this.apps,
+    required this.history,
+  });
+  final String current;
+
+  /// Whether older numbers can be read again.
+  final bool history;
+  final List<String> apps;
+
+  @override
+  ConsumerState<_SourceDialog> createState() => _SourceDialogState();
+}
+
+class _SourceDialogState extends ConsumerState<_SourceDialog> {
+  late String _app = widget.current;
+  bool _busy = false;
+  String? _error;
+
+  Future<void> _use() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final problem = await ref.read(healthSyncProvider.notifier).switchTo(_app);
+    if (!mounted) return;
+    if (problem == null) return Navigator.pop(context);
+    setState(() {
+      _busy = false;
+      _error = 'Nothing was changed. ${problemWords(problem)}';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_busy,
+    child: AlertDialog(
+      title: const Text('Whose data should Everybit use?'),
+      scrollable: true,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Everybit reads everything again from the app you choose. That '
+            'replaces the Fitbit numbers saved now. Your own entries stay.'
+            '${widget.history ? '' : '\n\nNumbers from more than 30 days ago '
+                      'may not come back if you change your mind.'}',
+          ),
+          const SizedBox(height: 8),
+          RadioGroup<String>(
+            groupValue: _app,
+            onChanged: (app) {
+              if (!_busy && app != null) setState(() => _app = app);
+            },
+            child: Column(
+              children: [
+                for (final app in widget.apps)
+                  RadioListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(healthAppName(app)),
+                    value: app,
+                  ),
+              ],
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 12),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          ],
+          if (_busy) ...[
+            const SizedBox(height: 16),
+            const LinearProgressIndicator(),
+          ],
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _busy || _app == widget.current ? null : _use,
+          child: const Text('Use this app'),
+        ),
+      ],
+    ),
+  );
+}
