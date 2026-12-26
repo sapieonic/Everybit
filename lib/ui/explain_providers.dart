@@ -5,12 +5,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../data/database.dart';
 import '../data/explain_store.dart';
 import '../domain/explain.dart';
-import '../domain/explain_check.dart';
 import '../domain/explain_question.dart';
-import '../domain/explain_words.dart';
+import '../domain/explain_reply.dart';
 import '../domain/links.dart';
-import '../domain/meanings.dart';
-import '../domain/week_facts.dart';
+import '../domain/statements.dart';
 import '../platform/phone_ai.dart';
 import 'providers.dart';
 
@@ -35,95 +33,74 @@ class ExplainIdle extends ExplainState {
   const ExplainIdle();
 }
 
-/// The question is not for an AI, and has no numbers either.
-class ExplainPointed extends ExplainState {
-  const ExplainPointed(this.question, this.kind);
-  final String question;
-  final QuestionKind kind;
-}
-
-/// The question asked what a word means.
-class ExplainMeaning extends ExplainState {
-  const ExplainMeaning(this.question, this.meaning);
-  final String question;
-  final Meaning meaning;
-}
-
-/// Nothing was recorded that could answer the question.
-class ExplainNoFacts extends ExplainState {
-  const ExplainNoFacts(this.question);
+/// The saved data could not be read.
+class ExplainUnread extends ExplainState {
+  const ExplainUnread(this.question);
   final String question;
 }
 
-/// The other states all have a [topic], whose facts are always shown.
-sealed class ExplainAsked extends ExplainState {
-  const ExplainAsked(this.topic);
-  final ExplainTopic topic;
-}
-
-/// Numbers that the AI is not asked about.
-class ExplainPlain extends ExplainAsked {
-  const ExplainPlain(
-    super.topic,
-    this.why, {
-    this.title = '',
-    this.detail = '',
+/// Everything that the app answers by itself.
+class ExplainReplied extends ExplainState {
+  const ExplainReplied(
+    this.question,
+    this.reply, {
+    this.saved,
+    this.isTyped = true,
   });
-  final PlainReason why;
+  final String question;
+  final Reply reply;
 
-  /// For [PlainReason.notCompared]: what is missing.
-  final String title, detail;
+  /// Null when this answer isn't kept.
+  final Explanation? saved;
+
+  /// False after a tap on an Explain button.
+  final bool isTyped;
 }
 
-class ExplainWorking extends ExplainAsked {
-  const ExplainWorking(super.topic);
+/// Counts of doses.
+class ExplainDoses extends ExplainState {
+  const ExplainDoses(this.question, this.facts);
+  final String question;
+  final List<ExplainFact> facts;
 }
 
-class ExplainAnswered extends ExplainAsked {
-  const ExplainAnswered(
-    super.topic,
-    this.saved, {
-    this.leftOut = 0,
-    this.kept = const [],
-  });
+/// An earlier answer.
+class ExplainOpened extends ExplainState {
+  const ExplainOpened(this.saved);
   final Explanation saved;
-
-  /// Facts that the AI must not see, such as your notes.
-  final List<ExplainFact> kept;
-
-  /// Facts that did not fit.
-  final int leftOut;
 }
 
-/// The AI's words did not pass the check, twice.
-class ExplainRefused extends ExplainAsked {
-  const ExplainRefused(super.topic, this.why);
-  final AnswerProblem why;
-}
-
-class ExplainFailed extends ExplainAsked {
-  const ExplainFailed(super.topic, this.why);
-  final PhoneAiProblem why;
-}
-
-/// The phone can do it, once its AI is downloaded.
-class ExplainNeedsDownload extends ExplainAsked {
-  const ExplainNeedsDownload(super.topic, {this.problem});
-
-  /// Why the last try failed.
+/// Topics to choose from, with what the AI on the phone is doing about it.
+class ExplainChoose extends ExplainState {
+  const ExplainChoose(
+    this.question,
+    this.unclear,
+    this.ai, {
+    this.problem,
+    this.progress,
+  });
+  final String question;
+  final Unclear unclear;
+  final Helper ai;
   final PhoneAiProblem? problem;
-}
-
-class ExplainDownloading extends ExplainAsked {
-  const ExplainDownloading(super.topic, {this.progress});
 
   /// Null when the download was started somewhere else.
   final DownloadProgress? progress;
 }
 
-/// Downloaded a moment ago. The AI still waits for a tap.
-class ExplainReady extends ExplainAsked {
-  const ExplainReady(super.topic);
+/// How far the AI on the phone is with choosing a topic.
+enum Helper {
+  /// Not asked, stopped, or failed.
+  none,
+
+  /// Replied, but not with topics from the list. It would say the same again.
+  unsure,
+  working,
+  needsDownload,
+  downloading,
+
+  /// Downloaded a moment ago. It still waits for a tap.
+  ready,
 }
 
 final explainProvider = NotifierProvider.autoDispose<Explain, ExplainState>(
@@ -133,6 +110,9 @@ final explainProvider = NotifierProvider.autoDispose<Explain, ExplainState>(
 /// Answers one question at a time. Runs only when a screen asks it to, after a
 /// tap, and stops when that screen closes.
 class Explain extends Notifier<ExplainState> {
+  /// Longer than this, and tapping a topic is quicker.
+  static const patience = Duration(seconds: 30);
+
   /// Raised for every new question, so that an answer that comes too late is
   /// thrown away.
   var _turn = 0;
@@ -149,67 +129,62 @@ class Explain extends Notifier<ExplainState> {
     return const ExplainIdle();
   }
 
-  /// Answers a question you typed. Most of the ways to do that need no AI.
-  Future<void> askTyped(String question, {ClockFormat clock = clock24}) async {
+  /// Answers a question you typed. False when your data could not be read.
+  Future<bool> askTyped(String question, {ClockFormat clock = clock24}) async {
     final turn = _start();
     // Help can't wait for the database.
     if (sortQuestion(question) == QuestionKind.emergency) {
-      state = ExplainPointed(question, QuestionKind.emergency);
-      return;
+      state = ExplainReplied(question, const Pointed(QuestionKind.emergency));
+      return true;
     }
     final store = ref.read(explainStoreProvider);
     final today = ref.read(todayProvider);
-    final kind = await store.sort(question);
-    if (turn != _turn) return;
-    final Found found;
-    switch (kind) {
-      case QuestionKind.emergency ||
-          QuestionKind.doctor ||
-          QuestionKind.offTopic:
-        state = ExplainPointed(question, kind);
-        return;
-      case QuestionKind.meaning:
-        state = ExplainMeaning(question, meaningOf(question)!);
-        return;
-      case QuestionKind.doses:
-        found = await store.dosesFor(question, today);
-      case QuestionKind.numbers:
-        found = await store.factsFor(question, today, clock: clock);
-    }
-    if (turn != _turn) return;
-    final topic = ExplainTopic(question: question, facts: found.facts);
-    if (found.plain case final why?) {
-      state = ExplainPlain(
-        topic,
-        why,
-        title: found.title,
-        detail: found.detail,
-      );
-    } else {
-      await _answer(topic, turn);
+    try {
+      final reply = replyTo(question, await store.read(today), clock: clock);
+      if (reply is AboutDoses) {
+        final facts = await store.doses(question, today);
+        if (turn == _turn) state = ExplainDoses(question, facts);
+      } else if (turn == _turn) {
+        if (reply is Unclear) {
+          state = ExplainChoose(question, reply, Helper.none);
+          unawaited(askAi());
+        } else {
+          _show(question, reply);
+        }
+      }
+      return true;
+    } catch (_) {
+      if (turn == _turn) state = ExplainUnread(question);
+      return false;
     }
   }
 
-  /// Asks about facts that the app worked out itself, or tries again.
-  ///
-  /// The question was written or sorted by the app. It isn't sorted here, or a
-  /// tracker called "Healthy lunch" would send you to a doctor.
-  Future<void> ask(ExplainTopic topic) => _answer(topic, _start());
+  /// Shows what the app says about the numbers on another screen.
+  void explain(ExplainTopic topic) {
+    _start();
+    _show(topic.question, Said(topic), isTyped: false);
+  }
+
+  /// Answers about a topic you tapped.
+  void choose(Subject topic) {
+    final now = state;
+    if (now is! ExplainChoose) return;
+    _start();
+    final said = now.unclear.about([topic]);
+    _show(now.question, Said(said.topic, caveat: said.caveat));
+  }
 
   /// Shows an earlier answer again.
   void open(Explanation x) {
     _start();
-    state = ExplainAnswered(
-      ExplainTopic(question: x.question, facts: decodeFacts(x.facts)),
-      x,
-    );
+    state = ExplainOpened(x);
   }
 
-  Future<void> cancel() async {
+  void cancel() {
     final now = state;
-    if (now is! ExplainWorking) return;
+    if (now is! ExplainChoose) return;
     _start();
-    state = ExplainFailed(now.topic, PhoneAiProblem.cancelled);
+    state = ExplainChoose(now.question, now.unclear, Helper.none);
   }
 
   /// Back to an empty screen, when the answer shown was deleted.
@@ -221,121 +196,105 @@ class Explain extends Notifier<ExplainState> {
   int _start() {
     unawaited(_download?.cancel());
     _download = null;
-    if (state is ExplainWorking) unawaited(ref.read(phoneAiProvider).cancel());
+    final now = state;
+    if (now is ExplainChoose && now.ai == Helper.working) {
+      unawaited(ref.read(phoneAiProvider).cancel());
+    }
     return ++_turn;
   }
 
-  Future<void> _answer(ExplainTopic topic, int turn) async {
-    if (topic.facts.isEmpty) {
-      state = ExplainNoFacts(topic.question);
-      return;
-    }
-    if (isAboutHealth(topic.question) ||
-        factsForAi(topic.facts).every((f) => f.label == daysCompared)) {
-      state = ExplainPlain(topic, PlainReason.health);
-      return;
-    }
-    state = ExplainWorking(topic);
-    final result = await _try(topic, turn);
-    if (turn == _turn) state = result;
+  /// Shows a reply at once, and then keeps it if it has numbers.
+  void _show(String question, Reply reply, {bool isTyped = true}) {
+    final turn = _turn;
+    state = ExplainReplied(question, reply, isTyped: isTyped);
+    // Kept without its caveat, an answer would seem to say more than it does.
+    if (reply is! Said || reply.caveat != null) return;
+    if (reply.topic.statements.isEmpty) return;
+    ref
+        .read(explainStoreProvider)
+        .add(reply.topic, ref.read(todayProvider))
+        .then((saved) {
+          if (turn != _turn) return;
+          state = ExplainReplied(
+            question,
+            reply,
+            saved: saved,
+            isTyped: isTyped,
+          );
+        })
+        // It is on screen, and can be asked again.
+        .ignore();
   }
 
-  Future<ExplainState> _try(ExplainTopic topic, int turn) async {
+  /// Lets the AI on the phone choose from the topics. Whatever it replies, all
+  /// it can do is choose: every sentence comes from the app.
+  Future<void> askAi() async {
+    final now = state;
+    if (now is! ExplainChoose || now.unclear.forAi.isEmpty) return;
+    final turn = _start();
+    final (question, unclear) = (now.question, now.unclear);
+    void show(Helper ai, [PhoneAiProblem? problem]) {
+      if (turn == _turn) {
+        state = ExplainChoose(question, unclear, ai, problem: problem);
+      }
+    }
+
+    show(Helper.working);
     final ai = ref.read(phoneAiProvider);
-    final store = ref.read(explainStoreProvider);
-    final given = ExplainTopic(
-      question: topic.question,
-      facts: factsForAi(topic.facts),
-    );
     try {
-      switch (await ai.status()) {
+      switch (await ai.status().timeout(patience)) {
         case PhoneAiStatus.available:
           break;
         case PhoneAiStatus.downloadable:
-          return ExplainNeedsDownload(topic);
+          return show(Helper.needsDownload);
         case PhoneAiStatus.downloading:
-          return ExplainDownloading(topic);
+          return show(Helper.downloading);
         case PhoneAiStatus.unsupported:
-          return ExplainFailed(topic, PhoneAiProblem.unsupported);
+          return show(Helper.none, PhoneAiProblem.unsupported);
       }
-      var budget = promptBudget;
-      AnswerProblem? last;
-      var attempt = 0;
-      // Turned away once, the AI gets one more try.
-      while (attempt < 2) {
-        if (turn != _turn) return ExplainFailed(topic, .cancelled);
-        final prompt = buildPrompt(given, budget: budget, last: last);
-        final String answer;
-        try {
-          answer = tidyAnswer(await ai.generate(prompt.text, attempt: attempt));
-        } on PhoneAiException catch (e) {
-          // Some scripts take far more room than English does.
-          if (e.problem == .tooLong && prompt.facts.length > 1) {
-            budget = budget ~/ 2;
-            continue;
-          }
-          if (e.problem == .cutOff) {
-            last = .shape;
-            attempt++;
-            continue;
-          }
-          rethrow;
-        }
-        if (turn != _turn) return ExplainFailed(topic, .cancelled);
-        last = checkAnswer(
-          answer,
-          question: topic.question,
-          facts: prompt.facts,
-        );
-        if (last == null) {
-          final saved = await store.add(
-            question: topic.question,
-            answer: answer,
-            facts: prompt.facts,
-          );
-          return ExplainAnswered(
-            ExplainTopic(question: topic.question, facts: prompt.facts),
-            saved,
-            leftOut: given.facts.length - prompt.facts.length,
-            kept: [
-              for (final f in topic.facts)
-                if (!given.facts.contains(f)) f,
-            ],
-          );
-        }
-        attempt++;
-      }
-      return ExplainRefused(topic, last!);
+      if (turn != _turn) return;
+      final reply = await ai
+          .generate(topicPrompt(question, unclear.forAi))
+          .timeout(patience);
+      if (turn != _turn) return;
+      final chosen = readTopics(reply, unclear.forAi);
+      if (chosen.isEmpty) return show(Helper.unsure);
+      _show(question, unclear.about(chosen));
     } on PhoneAiException catch (e) {
-      return ExplainFailed(topic, e.problem);
+      show(Helper.none, e.problem);
     } catch (_) {
-      return ExplainFailed(topic, PhoneAiProblem.failed);
+      if (turn == _turn) unawaited(ai.cancel());
+      show(Helper.none, PhoneAiProblem.failed);
     }
   }
 
   /// Asks Android to download its AI, and then waits for a tap.
   void download() {
     final now = state;
-    if (now is! ExplainAsked) return;
-    final topic = now.topic;
+    if (now is! ExplainChoose) return;
     final turn = _start();
-    state = ExplainDownloading(topic, progress: (done: 0, total: null));
-    void done(ExplainState result) {
-      if (turn == _turn) state = result;
+    void show(Helper ai, {PhoneAiProblem? problem, DownloadProgress? at}) {
+      if (turn != _turn) return;
+      state = ExplainChoose(
+        now.question,
+        now.unclear,
+        ai,
+        problem: problem,
+        progress: at,
+      );
     }
 
+    show(Helper.downloading, at: (done: 0, total: null));
     _download = ref
         .read(phoneAiProvider)
         .download()
         .listen(
-          (p) => done(ExplainDownloading(topic, progress: p)),
-          onError: (Object e) => done(
-            ExplainNeedsDownload(
-              topic,
-              problem: e is PhoneAiException ? e.problem : .failed,
-            ),
+          (p) => show(Helper.downloading, at: p),
+          onError: (Object e) => show(
+            Helper.needsDownload,
+            problem: e is PhoneAiException ? e.problem : PhoneAiProblem.failed,
           ),
-          onDone: () => done(ExplainReady(topic)),
+          onDone: () => show(Helper.ready),
           cancelOnError: true,
         );
   }

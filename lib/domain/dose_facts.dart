@@ -12,7 +12,9 @@ import 'explain_words.dart';
 ) {
   final q = plainWords(question);
   bool asks(String words) => RegExp('\\b($words)\\b').hasMatch(q);
-  if (asks('today')) return (from: today, to: today, name: 'Today');
+  if (asks('today|this morning')) {
+    return (from: today, to: today, name: 'Today');
+  }
   if (asks('yesterday')) {
     final day = today.addDays(-1);
     return (from: day, to: day, name: 'Yesterday');

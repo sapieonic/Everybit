@@ -1,6 +1,6 @@
 import 'package:flutter/services.dart';
 
-/// Whether this phone can put numbers into words.
+/// Whether this phone has an AI that Everybit can ask.
 enum PhoneAiStatus { available, downloadable, downloading, unsupported }
 
 /// Why there is no answer.
@@ -51,8 +51,7 @@ abstract interface class PhoneAi {
   /// Asks the phone to download its AI. Ends when it is ready to use.
   Stream<DownloadProgress> download();
 
-  /// Give another [attempt] number to get other words for the same prompt.
-  Future<String> generate(String prompt, {int attempt = 0});
+  Future<String> generate(String prompt);
 
   /// Stops [generate], which then throws [PhoneAiProblem.cancelled].
   Future<void> cancel();
@@ -63,9 +62,9 @@ class GeminiNano implements PhoneAi {
   static const _calls = MethodChannel('everybit/phone_ai');
   static const _downloads = EventChannel('everybit/phone_ai/download');
 
-  /// In tokens, about three quarters of a word each. Four short sentences
-  /// need far less.
-  static const _maxOutputTokens = 256;
+  /// In tokens, each at most a few letters. Three numbers need far less, and
+  /// nothing else is of any use.
+  static const _maxOutputTokens = 16;
 
   @override
   Future<PhoneAiStatus> status() async {
@@ -94,11 +93,11 @@ class GeminiNano implements PhoneAi {
   }
 
   @override
-  Future<String> generate(String prompt, {int attempt = 0}) => _guard(
+  Future<String> generate(String prompt) => _guard(
     () => _calls.invokeMethod<String>('generate', {
       'prompt': prompt,
       'maxOutputTokens': _maxOutputTokens,
-      'seed': attempt + 1,
+      'seed': 1,
     }),
   );
 

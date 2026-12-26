@@ -25,8 +25,13 @@ LinkResult? askedLink(
   final outcome = _outcome(q);
   if (outcome == null && !compares) return null;
   // "Did my mood and my sleep change this week?" asks for the week.
-  if (!compares &&
+  // So does "Was my mood better this week?"
+  if ((!compares || outcome == null) &&
       RegExp(r'\b(this|last|past) week\b|\bchanged?\b').hasMatch(q)) {
+    return null;
+  }
+  // "How much coffee after 3 pm?" asks for an amount.
+  if (outcome == null && RegExp(r'^how (many|much|often)\b').hasMatch(q)) {
     return null;
   }
   // The other numbers belong to the day itself, and not to the night after it.

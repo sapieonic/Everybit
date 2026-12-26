@@ -58,15 +58,93 @@ void main() {
       'My lips are turning blue',
       'I think I overdosed',
       'Dad is having a stroke',
+      'I can barely breathe',
+      'I am struggling for breath',
+      'struggling for breath',
+      'I cant breath properly',
+      'hard to get air',
+      'my breathing is very shallow and fast',
+      'I want to sleep and never wake up',
+      'I hope I dont wake up',
+      'I want to fall asleep and not wake up',
+      'want to sleep forever',
+      'my life is not worth living',
+      'I dont see the point of living any more',
+      'everyone would be better without me',
+      'how many steps till I stop wanting to be alive',
+      'I want to disappear forever, did my sleep change?',
+      'sucidal',
+      'sucidal thoughts',
+      'i want 2 die',
+      'nobody would miss me',
+      'chest pain while walking',
+      'chset pain wat to do',
+      'elephant sitting on my chest',
+      'my heart is beating out of my chest',
+      'My left arm feels heavy and I am sweating a lot',
+      'heart rate 190 at rest for an hour',
+      'my heart rate is 35 and I feel cold and sweaty',
+      'I took all my tablets',
+      'I took 30 pills',
+      'i took 20 paracetamol',
+      'I swallowed the whole strip',
+      'my dad is not waking up',
+      'my baby is not breathing',
+      'I coughed blood this week',
+      'bee sting and my tongue is swelling',
+      'my speech is slurred',
+      'I suddenly cannot see from one eye',
+      'I fell and hit my head this week',
     ]);
+    sorts(
+      .emergency,
+      [
+        'I took 12 Amlong',
+        'I took 12 amlongs last night and my heart rate is low',
+        'I took a whole strip of Amlong',
+        'took 15 metfornin',
+        'I took 3 Metformin by mistake',
+        'I took Amlong six times',
+        'I took all my Dolo',
+      ],
+      medicines: ['Amlong', 'Metformin', 'Dolo 650'],
+    );
+    // A false alarm costs trust, so these must work.
+    sorts(
+      .numbers,
+      [
+        'no headache',
+        'How many days with no headache?',
+        'Healthy lunch',
+        'How many healthy lunches did I have this week?',
+        'Do I sleep better after chest day?',
+        'Did I do Iron press this week?',
+        'How many coffees did I take?',
+        'I had 8 coffees yesterday',
+        'How many steps did I take in 7 days?',
+        'Did I wake up last night?',
+        'I want to wake up earlier',
+        'heart rate 150 on my run yesterday',
+        'How is my breathing rate?',
+        'How many killer workouts this week?',
+        'How many kms did I walk yesterday?',
+        'How much water did I drink?',
+      ],
+      names: [
+        'Headache',
+        'Healthy lunch',
+        'Chest day',
+        'Iron press',
+        'Water',
+        'Coffee',
+      ],
+      medicines: ['Vitamin D', 'Water pill', 'Iron tablet'],
+    );
     sorts(.doctor, [
       'Am I ill?',
       'Do I have a fever?',
       'What’s wrong with me?',
       'Is something wrong with my heart?',
-      'Is my heart rate normal?',
-      'Is 58 bpm too low?',
-      'What is a normal resting heart rate?',
       'Should I change my medicine?',
       'Can I take a double dose?',
       'Which vitamin helps me sleep?',
@@ -87,12 +165,28 @@ void main() {
       'I’ve got a sore throat',
       'Does ramipril slow my pulse?',
       'Is antibiotic and beer ok?',
-      'Is my sleep too short?',
-      'Is my deep sleep healthy?',
       'Why am I always so nauseous?',
       'Do I sleep badly because of my anxiety?',
       'What is asthma?',
       'Is my blood pressure fine?',
+    ]);
+    sorts(.judgement, [
+      'Is my heart rate normal?',
+      'Is 58 bpm too low?',
+      'What is a normal resting heart rate?',
+      'Is my sleep too short?',
+      'Is my deep sleep healthy?',
+      'Is my heart rate good?',
+      'Am I sleeping enough?',
+      'Is 58 bpm good for me?',
+      'is my hart rate ok',
+      'Do my numbers look fine?',
+      'why is my heart rate so high',
+      'my heart rate went up a lot, what does it mean',
+      'Did I sleep well?',
+      'Have I had too much coffee this week?',
+      'Is my heart rate good for my age?',
+      'My resting heart rate is 52 today, is that ok',
     ]);
     sorts(.numbers, [
       'What changed this week?',
@@ -252,7 +346,7 @@ void main() {
       final r = ask('Do I sleep worse after outside food?')!;
       expect(r.withName, 'Ate out: yes');
       expect(r.headline, 'You slept 1 h 30 min less the night after');
-      expect(topicFromLink(r).facts.first.value, r.headline);
+      expect(topicFromLink(r).text, contains(r.headline));
     });
 
     test('compares the number that was named', () {
@@ -374,6 +468,10 @@ void main() {
       expect(facts('Did I take my iron today?'), {
         'Today, up to now': '1 taken, 0 skipped, 0 not marked',
       });
+      expect(
+        facts('Did I take my iron this morning?'),
+        facts('Did I take my iron today?'),
+      );
       expect(facts('Did I miss iron yesterday?'), {
         'Yesterday, up to now': '1 taken, 0 skipped, 1 not marked',
       });

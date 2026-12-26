@@ -276,6 +276,8 @@ void main() {
       await tap(tester, find.byTooltip('Next day'));
       await tap(tester, find.byTooltip('Next day'));
       expect(find.text('Last night, to Sat 26 Dec'), findsOneWidget);
+      await tap(tester, find.text('Explain'));
+      expect(find.text('Last night you slept 7 h 14 min.'), findsOneWidget);
       semantics.dispose();
     });
   });
@@ -387,10 +389,14 @@ void main() {
     });
 
     testWidgets('Explain gets exactly the numbers on screen', (tester) async {
-      // Like most phones: no AI, so the plain numbers show.
+      // The AI has no part in it.
+      final calls = <String>[];
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         const MethodChannel('everybit/phone_ai'),
-        (call) async => call.method == 'status' ? 'unsupported' : null,
+        (call) async {
+          if (call.method != 'cancel') calls.add(call.method);
+          return null;
+        },
       );
       await open(tester, coffee: 60);
       // Too few days to compare, so nothing to explain about the link.
@@ -407,6 +413,7 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining(slept), findsOneWidget);
+      expect(calls, isEmpty);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await tap(tester, find.text('Ask about your numbers'));
@@ -532,6 +539,19 @@ void main() {
         },
       );
       expect(find.textContaining('of 100 for yesterday'), findsOneWidget);
+      final s = SampleDays(last: today);
+      final total = Score.of(
+        ScoreRules.initial,
+        s.days,
+        today.addDays(-1),
+      ).total;
+      expect(find.textContaining('$total'), findsWidgets);
+      await tap(tester, find.text('Explain').last);
+      expect(
+        find.text('Your own score for yesterday is $total of 100.'),
+        findsOneWidget,
+      );
+      expect(find.text('Friday 25 December'), findsOneWidget);
     });
   });
 

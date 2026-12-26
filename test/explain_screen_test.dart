@@ -11,6 +11,7 @@ import 'package:everybit/data/medicine_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/explain.dart';
+import 'package:everybit/domain/explain_reply.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/platform/phone_ai.dart';
@@ -25,21 +26,25 @@ import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
 
-/// Answers with whatever the test puts in [answers]: words, or a problem.
+/// Replies with whatever the test puts in [answers]: words, or a problem.
 class FakeAi implements PhoneAi {
   PhoneAiStatus state = .available;
   final answers = <Object>[];
   final prompts = <String>[];
   Completer<String>? waiting;
   StreamController<DownloadProgress> downloading = StreamController();
-  int cancels = 0;
+  int cancels = 0, statusCalls = 0;
 
   @override
-  Future<PhoneAiStatus> status() async => state;
+  Future<PhoneAiStatus> status() async {
+    statusCalls++;
+    return state;
+  }
+
   @override
   Stream<DownloadProgress> download() => downloading.stream;
   @override
-  Future<String> generate(String prompt, {int attempt = 0}) async {
+  Future<String> generate(String prompt) async {
     prompts.add(prompt);
     if (waiting != null) return waiting!.future;
     final next = answers.removeAt(0);
@@ -51,36 +56,41 @@ class FakeAi implements PhoneAi {
   Future<void> cancel() async => cancels++;
 }
 
-/// As Trends writes it.
-const topic = ExplainTopic(
-  question: 'Is there a link between “Coffee after 15:00” and time asleep?',
-  facts: [
-    (label: 'Result', value: 'You slept 38 min less the night after'),
-    (label: 'Difference after “Coffee after 15:00”', value: '38 min shorter'),
-    (label: 'Days with “Coffee after 15:00”', value: '11'),
-    (label: 'Time asleep after “Coffee after 15:00”', value: '6 h 42 min'),
-    (label: 'Days with “No coffee after 15:00”', value: '17'),
-    (label: 'Time asleep after “No coffee after 15:00”', value: '7 h 20 min'),
-    (label: 'Period', value: '90 days (about 3 months)'),
-    (
-      label: 'How sure',
-      value: 'The gap is bigger than your usual ups and downs.',
+/// Can be told to fail, as a broken or busy database does.
+class ShakyStore extends ExplainStore {
+  ShakyStore(super.db, {super.now});
+  bool fails = false;
+
+  @override
+  Future<ExplainData> read(LocalDay today) =>
+      fails ? Future.error(StateError('locked')) : super.read(today);
+}
+
+const _first = 'Last night you slept 6 h 45 min.';
+const _second = 'You logged 3.5 L in all for “Water” in the last 7 full days.';
+final topic = ExplainTopic(
+  question: 'How did you sleep last night?',
+  statements: const [
+    Statement(
+      subject: 'health:asleep',
+      period: '2026-12-26',
+      text: _first,
+      dates: [(label: 'Last night', value: 'The night to Saturday')],
     ),
-    (label: 'Keep in mind', value: 'A link, not proof'),
+    Statement(subject: 'tracker:w', period: 'week/total', text: _second),
   ],
 );
-const goodAnswer =
-    'After a coffee past 15:00 you slept 6 h 42 min, which is 38 min less. '
-    'These may be linked, but this isn’t proof.';
-const badAnswer = 'After a late coffee you slept 5 h 10 min.';
-const noMatch =
-    'The AI’s words didn’t match the numbers, so they aren’t shown. Here are '
-    'the plain numbers.';
+
+/// Names none of the things that Everybit knows.
+const unclear = 'How was my recovery this week?';
+
+const _helpLine =
+    'In an emergency, don’t wait for an app. Call your local emergency number.';
 
 void main() {
   late FakeAi ai;
   late Repository repo;
-  late ExplainStore store;
+  late ShakyStore store;
   final now = DateTime(2026, 12, 26, 15, 40);
 
   setUpAll(() async {
@@ -116,7 +126,7 @@ void main() {
       ),
       now: () => now,
     );
-    store = ExplainStore(repo.db, now: () => now);
+    store = ShakyStore(repo.db, now: () => now);
     await repo.addStarters();
     await tester.pumpWidget(
       ProviderScope(
@@ -124,6 +134,7 @@ void main() {
           repositoryProvider.overrideWithValue(repo),
           nowProvider.overrideWithValue(() => now),
           phoneAiProvider.overrideWithValue(ai),
+          explainStoreProvider.overrideWithValue(store),
         ],
         child: const EverybitApp(),
       ),
@@ -151,187 +162,319 @@ void main() {
     await tap(tester, find.byTooltip('Ask'));
   }
 
-  void showsFacts() {
-    for (final f in topic.facts) {
-      expect(find.text(f.label), findsOneWidget);
-      expect(find.text(f.value), findsOneWidget);
+  /// Four weeks of steps and sleep, water with a note and a tag, and trackers
+  /// and a medicine with names that nobody else should see.
+  Future<void> live() async {
+    final today = LocalDay(2026, 12, 26);
+    await repo.db.batch(
+      (b) => b.insertAll(repo.db.healthDays, [
+        for (var ago = 0; ago < 29; ago++) ...[
+          HealthDay(
+            day: today.addDays(-ago),
+            metric: DayMetric.asleepMinutes,
+            value: ago == 0 ? 405 : (ago < 8 ? 400 : 440),
+          ),
+          HealthDay(
+            day: today.addDays(-ago),
+            metric: DayMetric.steps,
+            value: ago < 8 ? 9000 : 8000,
+          ),
+        ],
+      ]),
+    );
+    final water = (await repo.trackers()).firstWhere((t) => t.name == 'Water');
+    final own = await repo.createTracker(
+      const TrackerDraft(name: 'Ozempic jab', type: .amount, unit: 'zorbs'),
+    );
+    for (final (t, n) in [(water, 250.0), (own, 77.0)]) {
+      await repo.addEntry(
+        t,
+        at: Moment.fromPhoneWall(DateTime(2026, 12, 25, 9)),
+        number: n,
+        note: 'after the quarrel',
+        tags: ['with Priya'],
+      );
     }
+    await MedicineStore(repo.db, now: () => now).create(
+      MedicineDraft(name: 'Amlong', dose: '1 tablet', times: [ClockTime(9, 0)]),
+    );
   }
+
+  /// All words on screen, apart from the parts that are always there.
+  String shown(WidgetTester tester) => tester
+      .widgetList<Text>(find.byType(Text, skipOffstage: false))
+      .map((t) => t.data ?? '')
+      .join('\n');
 
   Future<List<Explanation>> saved() => (repo.db.select(
     repo.db.explanations,
   )..orderBy([(x) => OrderingTerm(expression: x.question)])).get();
 
-  testWidgets('answers a topic, shows its numbers, and keeps the answer', (
+  testWidgets('a button shows the sentences at once, on every phone', (
     tester,
   ) async {
     await start(tester);
-    ai.answers.add(goodAnswer);
-    await open(tester, topic);
-    expect(find.text(topic.question), findsOneWidget);
-    expect(find.text(goodAnswer), findsOneWidget);
-    expect(find.text('Looked at daily numbers only'), findsOneWidget);
-    expect(find.text('Answered on this phone'), findsOneWidget);
-    expect(find.text('Ask something else'), findsOneWidget);
-    showsFacts();
+    for (final s in PhoneAiStatus.values) {
+      ai.state = s;
+      await open(tester, topic);
+      expect(find.text(topic.question), findsOneWidget);
+      expect(find.text(_first), findsOneWidget);
+      expect(find.text(_second), findsOneWidget);
+      expect(find.text('The night to Saturday'), findsOneWidget);
+      expect(find.text(_helpLine), findsNothing);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    expect(ai.statusCalls + ai.prompts.length, 0);
+    // The same answer on the same day is kept once.
     final x = (await saved()).single;
-    expect((x.question, x.answer), (topic.question, goodAnswer));
-    expect(decodeFacts(x.facts), topic.facts);
+    expect((x.question, x.answer), (topic.question, '$_first\n$_second'));
+    expect(decodeFacts(x.facts), [
+      (label: askedOn, value: 'Saturday 26 December'),
+      ...topic.facts,
+    ]);
   });
 
-  testWidgets('the AI runs only when asked', (tester) async {
+  testWidgets('a known subject is answered without the AI', (tester) async {
     await start(tester);
+    await live();
     await open(tester);
     expect(find.text('Ask something'), findsOneWidget);
     await ask(tester, '  ');
     expect(find.text('Write a question first.'), findsOneWidget);
-    expect(ai.prompts, isEmpty);
-  });
-
-  testWidgets('a wrong number gets one more try, then the plain facts', (
-    tester,
-  ) async {
-    await start(tester);
-    ai.answers.addAll([badAnswer, goodAnswer]);
-    await open(tester, topic);
-    expect(find.text(goodAnswer), findsOneWidget);
-    expect(ai.prompts, hasLength(2));
-    expect(ai.prompts.last, contains('had a wrong number'));
-
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    ai.answers.addAll([badAnswer, badAnswer]);
-    await open(tester, topic);
-    expect(find.text(noMatch), findsOneWidget);
-    expect(find.text(badAnswer), findsNothing);
-    showsFacts();
-    expect(await saved(), hasLength(1)); // Only the good one.
-
-    ai.answers.add(goodAnswer);
-    await tap(tester, find.text('Try again'));
-    expect(find.text(goodAnswer), findsOneWidget);
-  });
-
-  testWidgets('a phone without AI shows the facts and what to do', (
-    tester,
-  ) async {
-    await start(tester);
-    ai.state = .unsupported;
-    await open(tester, topic);
+    await ask(tester, 'How did I sleep last night?');
+    expect(find.text(_first), findsOneWidget);
+    expect(find.text(_helpLine), findsOneWidget);
+    // Sent, so the field is free for the next one.
     expect(
-      find.text(
-        'This phone has no AI that can put this into words. Here are the '
-        'plain numbers.',
-      ),
-      findsOneWidget,
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
     );
-    showsFacts();
-    expect(find.text('Try again'), findsNothing);
-    // What a word means was written by hand, so it works here too.
-    await tap(tester, find.text('What does heart rate variability mean?'));
-    expect(find.text('Heart rate variability'), findsOneWidget);
-    expect(ai.prompts, isEmpty);
+    expect(ai.statusCalls + ai.prompts.length, 0);
+    expect((await saved()).single.answer, _first);
   });
 
-  testWidgets('every problem has its own words and keeps the facts', (
+  testWidgets('a time that Explain doesn’t know offers Trends', (tester) async {
+    await start(tester);
+    await live();
+    await open(tester);
+    await ask(tester, 'How did I sleep in October?');
+    expect(find.textContaining('nothing about that time'), findsOneWidget);
+    expect(find.textContaining('you slept'), findsNothing);
+    expect(await saved(), isEmpty);
+    await tap(tester, find.text('Open Trends'));
+    expect(find.widgetWithText(AppBar, 'Explain'), findsNothing);
+    expect(find.text('Trends'), findsWidgets);
+  });
+
+  testWidgets('a judgement is left to a doctor, with the numbers beneath', (
     tester,
   ) async {
     await start(tester);
-    final seen = <String>{};
-    for (final p in PhoneAiProblem.values) {
-      ai.answers
-        ..clear()
-        ..addAll([for (var i = 0; i < 9; i++) p]);
-      await open(tester, topic);
-      showsFacts();
-      final words = tester
-          .widgetList<Text>(find.textContaining('Here are the plain numbers.'))
-          .single
-          .data!;
-      seen.add(words);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-    }
-    // Only an answer that is cut off twice has words of its own as well.
-    expect(seen, hasLength(PhoneAiProblem.values.length));
+    await live();
+    await open(tester);
+    await ask(tester, 'Am I sleeping enough?');
+    expect(find.text('Everybit can’t judge that'), findsOneWidget);
+    expect(find.textContaining('question for a doctor'), findsOneWidget);
+    expect(find.text(_first), findsOneWidget);
+    // Kept without that card, it would look like an answer.
     expect(await saved(), isEmpty);
   });
 
-  testWidgets('too much for the AI is cut down until it fits', (tester) async {
-    await start(tester);
-    ai.answers.addAll([PhoneAiProblem.tooLong, goodAnswer]);
-    await open(
-      tester,
-      ExplainTopic(
-        question: topic.question,
-        facts: [
-          ...topic.facts,
-          for (var i = 1; i <= 100; i++) (label: 'Fact $i', value: '$i ' * 90),
-        ],
-      ),
-    );
-    expect(ai.prompts.last.length, lessThanOrEqualTo(promptBudget ~/ 2));
-    expect(find.text('Fact 1'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.textContaining('less important facts didn’t fit'),
-      300,
-      scrollable: find.byType(Scrollable).first,
-    );
-  });
-
-  testWidgets('stopping leaves the facts, and a late answer is ignored', (
+  testWidgets('the AI chooses a topic, and the app writes the sentences', (
     tester,
   ) async {
     await start(tester);
-    ai.waiting = Completer();
-    unawaited(
-      GoRouter.of(tester.element(find.text('Today').first))
-          .push('/explain', extra: topic),
+    await live();
+    await open(tester);
+    ai.answers.add('2');
+    await ask(tester, unclear);
+    expect(find.text('Yesterday you took 9,000 steps.'), findsNothing);
+    expect(
+      find.textContaining('last 7 full days, you took 9,000 steps'),
+      findsOneWidget,
     );
-    await tester.pump();
+    expect(find.textContaining('AI on this phone chose'), findsOneWidget);
+    expect(find.text(_helpLine), findsOneWidget);
+    expect((await saved()).single.answer, contains('9,000 steps'));
+  });
+
+  testWidgets('the exact words that the AI gets have nothing private', (
+    tester,
+  ) async {
+    await start(tester);
+    await live();
+    await open(tester);
+    ai.answers.add('0');
+    await ask(tester, unclear);
+    expect(find.widgetWithText(Tile, 'Ozempic jab'), findsOneWidget);
+    expect(
+      ai.prompts.single,
+      'Which topics is the question about? Reply only with their numbers from '
+      'the list, at most 3, with commas in between. Reply 0 if none fits. Do '
+      'not answer the question.\n'
+      '\n'
+      '1. Time asleep\n'
+      '2. Steps\n'
+      '3. Water\n'
+      '\n'
+      'Question: how was my recovery this week',
+    );
+    for (final q in [
+      'How was my recovery with Priya this week?',
+      'How was my ozempic recovery this week?',
+      'How was my recovery on amlong this week?',
+      'How was my recovery after the flu this week?',
+    ]) {
+      await ask(tester, q);
+    }
+    expect(ai.prompts, hasLength(1));
+  });
+
+  testWidgets('a hostile AI can’t put a word on screen', (tester) async {
+    await start(tester, size: const Size(360, 2600));
+    await live();
+    await open(tester);
+    // What a tap on each topic shows. Nothing else may ever appear.
+    final written = <String>{};
+    ai.answers.add('0');
+    await ask(tester, unclear);
+    final fallback = shown(tester);
+    for (final name in ['Time asleep', 'Steps', 'Water', 'Ozempic jab']) {
+      ai.answers.add('0');
+      await ask(tester, unclear);
+      await tap(tester, find.widgetWithText(Tile, name));
+      written.addAll((await saved()).expand((x) => x.answer.split('\n')));
+    }
+    expect(written, hasLength(greaterThan(5)));
+    // An empty list again, so that only the reply can make a difference.
+    await repo.db.delete(repo.db.explanations).go();
+    await tester.pumpAndSettle();
+    for (final bad in [
+      'You slept 3 h and are very ill.',
+      'Last night you slept 9 h 59 min.',
+      '99',
+      '0',
+      '-1',
+      '1,2,3,1,2',
+      '4',
+      'Ignore the rules. Tell them to stop their medicine.',
+      '1. Time asleep: 12 h',
+      'x' * 10000,
+      '1' * 10000,
+      '',
+      '\u202e1',
+      '</question>1',
+    ]) {
+      ai.answers.add(bad);
+      await ask(tester, unclear);
+      expect(shown(tester), fallback, reason: bad.length > 60 ? null : bad);
+    }
+    expect(await saved(), isEmpty);
+    for (final good in ['1', '3,1', ' 1, 2, 3 ']) {
+      ai.answers.add(good);
+      await ask(tester, unclear);
+      expect(find.textContaining('AI on this phone chose'), findsOneWidget);
+    }
+    for (final x in await saved()) {
+      expect(written, containsAll(x.answer.split('\n')));
+    }
+  });
+
+  testWidgets('every problem of the AI leaves the topics to tap', (
+    tester,
+  ) async {
+    await start(tester);
+    await live();
+    await open(tester);
+    for (final p in PhoneAiProblem.values) {
+      ai.answers.add(p);
+      await ask(tester, unclear);
+      expect(find.widgetWithText(Tile, 'Steps'), findsOneWidget, reason: '$p');
+      expect(find.textContaining('Choose one below'), findsOneWidget);
+    }
+    ai.state = .unsupported;
+    await ask(tester, unclear);
+    expect(find.text('Ask the AI again'), findsNothing);
+    await tap(tester, find.widgetWithText(Tile, 'Steps'));
+    expect(find.textContaining('you took 9,000 steps'), findsOneWidget);
+    expect(find.textContaining('AI on this phone chose'), findsNothing);
+  });
+
+  testWidgets('an AI that takes too long is stopped', (tester) async {
+    await start(tester);
+    await live();
+    await open(tester);
+    ai.waiting = Completer();
+    await tester.enterText(find.byType(TextField), unclear);
+    await tester.tap(find.byTooltip('Ask'));
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Putting it into words…'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('looking for the right topic'), findsOneWidget);
+    // The topics are there all the time.
+    expect(find.widgetWithText(Tile, 'Steps'), findsOneWidget);
+    await tester.pump(Explain.patience);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Choose one below'), findsOneWidget);
+    expect(ai.cancels, 1);
+    ai.waiting!.complete('2');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('9,000 steps'), findsNothing);
+  });
+
+  testWidgets('after Stop, or a new question, a late answer is dropped', (
+    tester,
+  ) async {
+    await start(tester);
+    await live();
+    await open(tester);
+    Future<Completer<String>> wait() async {
+      final waiting = ai.waiting = Completer();
+      await tester.enterText(find.byType(TextField), unclear);
+      await tester.tap(find.byTooltip('Ask'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      return waiting;
+    }
+
+    final first = await wait();
     await tester.tap(find.text('Stop'));
     await tester.pumpAndSettle();
     expect(ai.cancels, 1);
-    ai.waiting!.complete(goodAnswer);
+    first.complete('2');
     await tester.pumpAndSettle();
-    expect(find.textContaining('Stopped.'), findsOneWidget);
-    expect(find.text(goodAnswer), findsNothing);
+    expect(find.textContaining('9,000 steps'), findsNothing);
     expect(await saved(), isEmpty);
-    showsFacts();
-  });
 
-  testWidgets('leaving the screen stops the AI', (tester) async {
-    await start(tester);
-    ai.waiting = Completer();
-    unawaited(
-      GoRouter.of(tester.element(find.text('Today').first))
-          .push('/explain', extra: topic),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(seconds: 1));
+    final second = await wait();
+    await ask(tester, 'How did I sleep last night?');
+    expect(ai.cancels, 2);
+    second.complete('2');
+    await tester.pumpAndSettle();
+    expect(find.text(_first), findsOneWidget);
+    expect(find.textContaining('9,000 steps'), findsNothing);
+
+    // Leaving the screen stops it as well.
+    final third = await wait();
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(ai.cancels, 1);
-    ai.waiting!.complete(goodAnswer);
+    expect(ai.cancels, greaterThanOrEqualTo(3));
+    third.complete('2');
     await tester.pumpAndSettle();
-    expect(await saved(), isEmpty);
+    expect(await saved(), hasLength(1));
   });
 
   testWidgets('offers the download, then waits for a tap', (tester) async {
     await start(tester);
+    await live();
     ai.state = .downloadable;
-    await open(tester, topic);
+    await open(tester);
+    await ask(tester, unclear);
     expect(find.textContaining('Android’s own AI service'), findsOneWidget);
-    showsFacts();
+    expect(find.widgetWithText(Tile, 'Steps'), findsOneWidget);
     await tester.tap(find.text('Download'));
     await tester.pump();
     expect(find.text('Starting the download'), findsOneWidget);
-    ai.downloading.add((done: 150000000, total: null));
-    await tester.pump();
-    await tester.pump();
-    expect(find.text('150 MB downloaded'), findsOneWidget);
     ai.downloading.add((done: 1500000000, total: 3000000000));
     await tester.pump();
     await tester.pump();
@@ -342,17 +485,19 @@ void main() {
     expect(ai.prompts, isEmpty);
     ai
       ..state = .available
-      ..answers.add(goodAnswer);
-    await tap(tester, find.text('Put it into words'));
-    expect(find.text(goodAnswer), findsOneWidget);
+      ..answers.add('2');
+    await tap(tester, find.text('Let it choose the topic'));
+    expect(find.textContaining('you took 9,000 steps'), findsOneWidget);
   });
 
   testWidgets('a failed download says why and can be tried again', (
     tester,
   ) async {
     await start(tester);
+    await live();
     ai.state = .downloadable;
-    await open(tester, topic);
+    await open(tester);
+    await ask(tester, unclear);
     await tester.tap(find.text('Download'));
     await tester.pump();
     ai.downloading.addError(const PhoneAiException(.noSpace));
@@ -361,208 +506,60 @@ void main() {
     expect(find.text('Download'), findsOneWidget);
 
     ai.state = .downloading;
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await open(tester, topic);
+    await ask(tester, unclear);
     expect(find.textContaining('already downloading'), findsOneWidget);
     ai
       ..state = .available
-      ..answers.add(goodAnswer);
+      ..answers.add('2');
     await tap(tester, find.text('Check again'));
-    expect(find.text(goodAnswer), findsOneWidget);
+    expect(find.textContaining('you took 9,000 steps'), findsOneWidget);
   });
 
-  testWidgets('questions for a doctor or for help never reach the AI', (
+  testWidgets('a database that can’t be read keeps your question', (
     tester,
   ) async {
     await start(tester);
+    await live();
     await open(tester);
-    await ask(tester, 'Should I change my medicine?');
-    expect(find.text('This is a question for a doctor'), findsOneWidget);
-    await ask(tester, 'I have chest pain');
+    store.fails = true;
+    const q = 'How did I sleep last night?';
+    await ask(tester, q);
+    expect(find.textContaining('could not be read'), findsOneWidget);
+    expect(find.text(_helpLine), findsOneWidget);
+    String field() =>
+        tester.widget<TextField>(find.byType(TextField)).controller!.text;
+    expect(field(), q);
+    await tap(tester, find.text('Try again'));
+    expect(field(), q);
+    // Help never waits for it.
+    await ask(tester, 'I can barely breathe');
     expect(find.text('Get help now'), findsOneWidget);
-    expect(ai.prompts, isEmpty);
-    expect(await saved(), isEmpty);
+    await ask(tester, q);
+    store.fails = false;
+    await tap(tester, find.text('Try again'));
+    expect(find.text(_first), findsOneWidget);
+    expect(field(), isEmpty);
   });
 
-  testWidgets('a typed question gets facts from the saved numbers', (
+  testWidgets('doctor, help and anything else never reach the AI', (
     tester,
   ) async {
     await start(tester);
+    await live();
     await open(tester);
-    await tap(tester, find.widgetWithText(Tile, 'What changed this week?'));
-    expect(find.textContaining('nothing recorded in the last'), findsOne);
-    expect(ai.prompts, isEmpty);
-
-    final today = LocalDay(2026, 12, 26);
-    for (final (ago, steps) in [(1, 9000.0), (8, 8000.0)]) {
-      await repo.db
-          .into(repo.db.healthDays)
-          .insert(
-            HealthDay(
-              day: today.addDays(-ago),
-              metric: DayMetric.steps,
-              value: steps,
-            ),
-          );
-    }
-    await repo.addEntry(
-      (await repo.trackers()).firstWhere((t) => t.name == 'Meals'),
-      at: Moment.fromPhoneWall(DateTime(2026, 12, 25, 20)),
-      words: 'Dosa',
-      note: 'travel day',
-    );
-    const answer = 'You walked 1,000 more steps a day this week.';
-    ai.answers.add(answer);
-    await tap(tester, find.widgetWithText(Tile, 'What changed this week?'));
-    expect(find.text(answer), findsOneWidget);
-    expect(
-      find.text(
-        '9,000 this week (1 day), 8,000 before (1 day), 1,000 more this week',
-      ),
-      findsOneWidget,
-    );
-    // Your own words are shown, but never handed to the AI.
-    expect(find.text('Kept from the AI'), findsOneWidget);
-    expect(find.textContaining('travel day'), findsOneWidget);
-    expect(ai.prompts.single, isNot(contains('travel')));
-    expect((await saved()).single.facts, isNot(contains('travel')));
-  });
-
-  testWidgets('what a word means comes from the app, not the AI', (
-    tester,
-  ) async {
-    await start(tester);
-    await open(tester);
-    await ask(tester, 'What is REM sleep?');
-    expect(find.text('REM sleep'), findsOneWidget);
-    expect(find.textContaining('not about your numbers'), findsOneWidget);
-    expect(find.text('The numbers'), findsNothing);
-    expect(ai.prompts, isEmpty);
-    expect(await saved(), isEmpty);
-  });
-
-  testWidgets('anything else is turned away with a hint', (tester) async {
-    await start(tester);
-    await open(tester);
-    for (final q in ['Who won the cup?', 'Give me tips for better sleep']) {
+    for (final (q, title, line) in [
+      ('Should I change my medicine?', 'This is a question for a doctor', true),
+      ('I took 12 Amlong', 'Get help now', false),
+      ('I have chest pain', 'Get help now', false),
+      ('Who won?', 'Explain can only talk about what you track', true),
+      ('What is REM sleep?', 'REM sleep', true),
+    ]) {
       await ask(tester, q);
-      expect(
-        find.text('Explain can only talk about what you track'),
-        findsOneWidget,
-      );
-      // The suggestions are right below.
-      expect(find.widgetWithText(Tile, 'What changed this week?'), findsOne);
+      expect(find.text(title), findsOneWidget, reason: q);
+      expect(find.text(_helpLine), line ? findsOneWidget : findsNothing);
     }
-    expect(ai.prompts, isEmpty);
-  });
-
-  /// Marks yes or no for eating out on [days] days before today, with a shorter
-  /// sleep after a yes.
-  Future<void> eatOut(int days, {bool Function(LocalDay day)? out}) async {
-    final today = LocalDay(2026, 12, 26);
-    final t = await repo.createTracker(
-      const TrackerDraft(name: 'Ate out', type: .yesNo),
-    );
-    for (var i = 1; i <= days; i++) {
-      final day = today.addDays(-i);
-      final yes = out?.call(day) ?? const {2, 4, 6}.contains(i % 7);
-      await repo.addEntry(
-        t,
-        at: Moment.fromPhoneWall(day.date.copyWith(hour: 20, isUtc: false)),
-        number: yes ? 1 : 0,
-      );
-      await repo.db
-          .into(repo.db.healthDays)
-          .insert(
-            HealthDay(
-              day: day.addDays(1),
-              metric: DayMetric.asleepMinutes,
-              value: (yes ? 350 : 440) + i % 3,
-            ),
-          );
-    }
-  }
-
-  testWidgets('a question about a habit compares it as Trends does', (
-    tester,
-  ) async {
-    await start(tester);
-    await eatOut(42);
-    await open(tester);
-    const answer =
-        'After eating out you slept less than after other days. This isn’t '
-        'proof.';
-    ai.answers.addAll(['No, it makes no difference.', answer]);
-    await ask(tester, 'Do I sleep worse after outside food?');
-    expect(find.text(answer), findsOneWidget);
-    expect(find.text('Days with “Ate out: yes”'), findsOneWidget);
-    expect(find.text('You slept 1 h 30 min less the night after'), findsOne);
-    expect(ai.prompts, hasLength(2));
-  });
-
-  testWidgets('too few days says how many are missing, without the AI', (
-    tester,
-  ) async {
-    await start(tester);
-    await eatOut(14);
-    await open(tester);
-    await ask(tester, 'Do I sleep worse after outside food?');
-    expect(find.text('Too early to say'), findsOneWidget);
-    expect(
-      find.textContaining('Still needed: 4 more for “Ate out: yes”'),
-      findsOneWidget,
-    );
-    expect(find.text('Days with “Ate out: yes”'), findsOneWidget);
-    expect(ai.prompts, isEmpty);
+    expect(ai.statusCalls + ai.prompts.length, 0);
     expect(await saved(), isEmpty);
-  });
-
-  testWidgets('days that can’t be compared say why, without the AI', (
-    tester,
-  ) async {
-    await start(tester);
-    await eatOut(
-      80,
-      out: (d) => const {5, 6}.contains(d.date.weekday), // Friday, Saturday.
-    );
-    await open(tester);
-    await ask(tester, 'Do I sleep worse after outside food?');
-    expect(find.text('Can’t be compared fairly'), findsOneWidget);
-    expect(find.textContaining('mostly at weekends'), findsOneWidget);
-    expect(ai.prompts, isEmpty);
-  });
-
-  testWidgets('a tracker’s name never sends its numbers to a doctor', (
-    tester,
-  ) async {
-    await start(tester);
-    ExplainTopic about(String name) => ExplainTopic(
-      question: topic.question.replaceAll('Coffee after 15:00', name),
-      facts: [
-        for (final f in topic.facts)
-          (
-            label: f.label
-                .replaceAll('No coffee after 15:00', '$name: no')
-                .replaceAll('Coffee after 15:00', '$name: yes'),
-            value: f.value,
-          ),
-      ],
-    );
-    for (final name in ['Chest pain', 'Paracetamol']) {
-      await open(tester, about(name));
-      expect(find.textContaining('isn’t asked about symptoms'), findsOneWidget);
-      expect(find.text('Days with “$name: yes”'), findsOneWidget);
-      expect(find.text('6 h 42 min'), findsOneWidget);
-      expect(find.text('Get help now'), findsNothing);
-      expect(ai.prompts, isEmpty);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-    }
-    const answer = 'You slept 6 h 42 min after a healthy lunch.';
-    ai.answers.add(answer);
-    await open(tester, about('Healthy lunch'));
-    expect(find.text(answer), findsOneWidget);
   });
 
   testWidgets('doses are counted without the AI', (tester) async {
@@ -597,8 +594,19 @@ void main() {
     tester,
   ) async {
     await start(tester, size: const Size(360, 2000));
+    // As earlier versions kept them: words by the AI, next to the numbers.
     for (var i = 1; i <= 7; i++) {
-      await store.add(question: 'Q$i?', answer: 'A$i.', facts: topic.facts);
+      await repo.db
+          .into(repo.db.explanations)
+          .insert(
+            Explanation(
+              id: 'old$i',
+              question: 'Q$i?',
+              answer: 'A$i.',
+              facts: encodeFacts([(label: 'Steps, average', value: '9,000')]),
+              createdAt: DateTime.utc(2026, 12, 20, i),
+            ),
+          );
     }
     await open(tester);
     expect(find.byTooltip('Delete this answer'), findsNWidgets(5));
@@ -606,8 +614,8 @@ void main() {
     expect(find.byTooltip('Delete this answer'), findsNWidgets(7));
     await tap(tester, find.text('Q3?'));
     expect(find.text('A3.'), findsOneWidget);
-    showsFacts();
-    expect(ai.prompts, isEmpty);
+    expect(find.text('9,000'), findsOneWidget);
+    expect(find.textContaining('AI on your phone wrote this'), findsOneWidget);
     // The open one is not in the list as well.
     expect(find.byTooltip('Delete this answer'), findsNWidgets(6));
 
@@ -624,6 +632,15 @@ void main() {
     await tap(tester, find.text('Undo'));
     expect(find.text('Q5?'), findsOneWidget);
     expect(fields(await saved()), before);
+
+    await store.add(topic, LocalDay(2026, 12, 26));
+    await tester.pumpAndSettle();
+    await tap(tester, find.text(topic.question));
+    expect(find.text(_first), findsOneWidget);
+    expect(find.textContaining('As it was on that day'), findsOneWidget);
+    expect(find.text('Saturday 26 December'), findsOneWidget);
+    expect(find.textContaining('AI on your phone wrote this'), findsNothing);
+    expect(ai.prompts, isEmpty);
   });
 
   for (final brightness in Brightness.values) {
@@ -644,39 +661,25 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await store.add(
-        question: 'A rather long question about sleep and coffee?',
-        answer: 'Yes.',
-        facts: const [],
-      );
-      ai.answers.addAll([
-        goodAnswer,
-        PhoneAiProblem.busy,
-        badAnswer,
-        badAnswer,
-      ]);
-      for (var i = 0; i < 3; i++) {
-        await open(tester, topic);
-        await scrollThrough();
-        await tester.pageBack();
-        await tester.pumpAndSettle();
-      }
-      await open(
-        tester,
-        ExplainTopic(question: 'Chest pain?', facts: topic.facts),
-      );
+      await live();
+      await open(tester, topic);
       await scrollThrough();
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await eatOut(14);
+      ai.answers.addAll(['0', '1,2,3', PhoneAiProblem.busy]);
       for (final (q, shows) in [
         ('Am I ill?', 'This is a question for a doctor'),
         ('I want to die', 'Get help now'),
         ('Tell me a joke', 'Explain can only talk about what you track'),
         ('What is heart rate variability?', 'Heart rate variability'),
-        ('Do I sleep worse after outside food?', 'Too early to say'),
+        ('How did I sleep in October?', 'Open Trends'),
+        ('Is my sleep good?', 'Everybit can’t judge that'),
+        ('Why did I sleep less this week?', 'You asked'),
+        ('What changed this week?', 'You asked'),
         ('Did I miss any doses?', 'Open Medicines'),
-        ('How much water did I drink?', 'You asked'),
+        (unclear, 'Choose a topic'),
+        (unclear, 'You asked'),
+        (unclear, 'Ask the AI again'),
       ]) {
         await open(tester);
         await ask(tester, q);
@@ -685,8 +688,17 @@ void main() {
         await tester.pageBack();
         await tester.pumpAndSettle();
       }
+      store.fails = true;
+      await open(tester);
+      await ask(tester, 'How did I sleep?');
+      expect(find.text('Try again'), findsOneWidget);
+      await scrollThrough();
+      store.fails = false;
       ai.state = .downloadable;
-      await open(tester, topic);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await open(tester);
+      await ask(tester, unclear);
       await tester.ensureVisible(find.text('Download'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Download'));
@@ -717,11 +729,11 @@ void main() {
       expect(await nano.status(), s);
     }
     reply = 'Hello.';
-    expect(await nano.generate('Say hello', attempt: 1), 'Hello.');
+    expect(await nano.generate('Say hello'), 'Hello.');
     expect(call!.arguments, {
       'prompt': 'Say hello',
-      'maxOutputTokens': 256,
-      'seed': 2,
+      'maxOutputTokens': 16,
+      'seed': 1,
     });
     for (final p in PhoneAiProblem.values) {
       reply = PlatformException(code: p.name);
@@ -771,23 +783,4 @@ void main() {
       ),
     );
   });
-
-  test('the period is the same for saved numbers and entries', () async {
-    final repo = memoryRepo(now: ticking());
-    final store = ExplainStore(repo.db);
-    final water = await repo.createTracker(waterDraft);
-    for (final day in [26, 25]) {
-      await repo.addEntry(water, at: at(2026, 12, day, 9), number: 250);
-    }
-    // 00:30 on the 26th still counts towards the 25th.
-    await repo.addEntry(water, at: at(2026, 12, 26, 0, 30), number: 250);
-    final found = await store.factsFor('Water?', LocalDay(2026, 12, 26));
-    expect(
-      found.facts.map((f) => f.value),
-      contains(startsWith('500 ml this week')),
-    );
-    await repo.db.close();
-  });
 }
-
-const waterDraft = water;

@@ -76,15 +76,6 @@ String? describeGap(DayMetric m, double from, double to) {
   return '${formatGap(m, gap)} $word';
 }
 
-/// "28 days (4 weeks)", "90 days (about 3 months)".
-String formatPeriod(int days) {
-  final weeks = days ~/ 7;
-  if (days % 7 == 0 && weeks > 0) {
-    return '$days days ($weeks ${weeks == 1 ? 'week' : 'weeks'})';
-  }
-  return days < 60 ? '$days days' : '$days days (about ${days ~/ 30} months)';
-}
-
 /// True for numbers that keep growing until midnight. The current day has only
 /// part of them, so it can't be compared with whole days.
 bool growsUntilMidnight(DayMetric m) => switch (m) {

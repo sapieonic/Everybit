@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/explain.dart';
 
-/// Opens Explain with the numbers on screen. This tap is what asks the AI.
+/// Opens Explain with what the app has to say about the numbers on screen.
 class ExplainButton extends StatelessWidget {
   const ExplainButton(this.topic, {super.key});
   final ExplainTopic Function() topic;

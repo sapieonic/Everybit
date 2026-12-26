@@ -2,7 +2,7 @@
 String plainWords(String text) => text
     .toLowerCase()
     .replaceAll(RegExp('[’‘`´]'), "'")
-    .replaceAll(RegExp(r"[^\p{L}\p{N}']+", unicode: true), ' ')
+    .replaceAll(RegExp(r"[^\p{L}\p{M}\p{N}']+", unicode: true), ' ')
     .trim();
 
 // Words about health, in English only -----------------------------------------
@@ -42,6 +42,9 @@ const illnessWords =
     r'pneumonia|bronchitis|asthma\w*|tonsil\w+|sinus\w*|malaria|dengue|typhoid|'
     r'allerg\w+|diabet\w+|an(a)?emi[ac]|apn(o)?ea|insomnia\w*|narcolep\w+|'
     r'depress\w+|anxiety|anxious|bipolar|adhd|autis\w+|ptsd|ocd|'
+    r'heart ?burn|bloat\w*|acne|eczema|(hot )?flush\w*|spotting|menstrua\w*|'
+    r'periods|my period|miscarr\w+|tremor\w*|stiff\w*|burp\w*|snor(e|ed|es|ing)|'
+    r'loose motions?|hair loss|(low|depressed) mood|migrane|'
     r'arrhythmia|afib|fibrillation|tachycardia|bradycardia|hypert\w+|'
     r'hypot\w+|hypogly\w+|hypergly\w+|cholesterol|blood (pressure|sugar)|'
     r'strokes?|cancer\w*|tumou?rs?|thyroid|kidney|liver|ulcers?|arthritis|'
@@ -51,12 +54,10 @@ const illnessWords =
 
 final _health = RegExp('$medicineWords|$illnessWords', unicode: true);
 
-/// Whether [text] is about a symptom, an illness or a medicine. The AI gets
-/// nothing to do with these, whether it is a question, a note or the name of
-/// one of your trackers.
+/// Whether [text] is about a symptom, an illness or a medicine. The AI isn't
+/// asked about these.
 ///
-/// "Healthy lunch" and "Bad night" are fine. When in doubt this says yes, as
-/// the plain numbers show either way.
+/// "Healthy lunch" and "Bad night" are fine.
 bool isAboutHealth(String text) => _health.hasMatch(plainWords(text));
 
 // Your own names ---------------------------------------------------------------
@@ -84,7 +85,9 @@ const _weak = {
   'have', 'did', 'any', 'day', 'days', 'time', 'eat', 'drink', 'more', 'less',
   'too', 'much', 'took', 'take', 'good', 'bad', 'late', 'early', 'yes', 'last',
   'week', 'night', 'sleep', 'from', 'out', 'new', 'how', 'was', 'were', 'you',
-  'this', 'that', 'what', 'does', 'change', 'changed',
+  'this', 'that', 'what', 'does', 'change', 'changed', 'morning', 'evening',
+  'noon', 'daily', 'mg', 'mcg', 'ml', 'iu', 'one', 'two', 'half', 'my', 'in',
+  'on', 'of', 'to', 'at', 'or', 'an', 'no', 'per', 'number', 'numbers',
 };
 
 Set<String> nameWords(String name) {
@@ -95,24 +98,49 @@ Set<String> nameWords(String name) {
   return {
     for (final w in text.split(' '))
       if (w.length > 1)
-        w.length > 3 && w.endsWith('s') && !w.endsWith('ss')
+        w.length > 4 && RegExp(r'(ch|sh|x|ss)es$').hasMatch(w)
+            ? w.substring(0, w.length - 2)
+            : w.length > 3 && w.endsWith('s') && !w.endsWith('ss')
             ? w.substring(0, w.length - 1)
             : w,
   };
 }
 
+/// The words of [name] that say which one it is. Empty for "Late drink".
+Set<String> tellingWords(String name) => {
+  for (final w in nameWords(name))
+    if (!_weak.contains(w) && !RegExp(r'^\d+$').hasMatch(w)) w,
+};
+
 /// How well [question] names a tracker or tag called [name]: 0 for not at all,
 /// 1 when every word is there.
 double howMuchNamed(String question, String name) {
-  final all = nameWords(name);
-  final strong = {
-    for (final w in all)
-      if (!_weak.contains(w) && !RegExp(r'^\d+$').hasMatch(w)) w,
-  };
+  final all = nameWords(name), strong = tellingWords(name);
   final asked = nameWords(question);
   // A tracker called "Late drink" can only be found by its whole name.
   if (strong.isEmpty) {
     return all.isNotEmpty && asked.containsAll(all) ? 1 : 0;
   }
   return strong.where(asked.contains).length / strong.length;
+}
+
+/// Whether [a] and [b] are the same word, give or take one slip: a letter
+/// missing, added, wrong or swapped with the next. Short words must be equal,
+/// as they are too alike.
+bool sameWord(String a, String b) {
+  if (a == b) return true;
+  if (b.length < 5 || (a.length - b.length).abs() > 1) return false;
+  var i = 0;
+  while (i < a.length && i < b.length && a[i] == b[i]) {
+    i++;
+  }
+  String rest(String s, int from) => from < s.length ? s.substring(from) : '';
+  return rest(a, i) == rest(b, i + 1) ||
+      rest(a, i + 1) == rest(b, i) ||
+      rest(a, i + 1) == rest(b, i + 1) ||
+      i + 1 < a.length &&
+          i + 1 < b.length &&
+          a[i] == b[i + 1] &&
+          a[i + 1] == b[i] &&
+          rest(a, i + 2) == rest(b, i + 2);
 }

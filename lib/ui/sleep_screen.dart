@@ -2,11 +2,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
+import '../domain/explain_topics.dart';
 import '../domain/health.dart';
 import '../domain/metrics.dart';
 import '../domain/sleep.dart';
 import 'charts.dart';
 import 'common.dart';
+import 'explain_button.dart';
 import 'insight_providers.dart';
 import 'providers.dart';
 
@@ -80,6 +82,8 @@ class _SleepScreenState extends ConsumerState<SleepScreen> {
               ],
               _ => const [],
             },
+            if (numbers != null && numbers.containsKey(DayMetric.asleepMinutes))
+              ExplainButton(() => topicFromNight(_day, numbers, today)),
             if (numbers != null && _alongside.any(numbers.containsKey)) ...[
               const SizedBox(height: 24),
               Text('That night and morning', style: text.titleMedium),

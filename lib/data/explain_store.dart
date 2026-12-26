@@ -4,18 +4,15 @@ import '../domain/daily.dart';
 import '../domain/day.dart';
 import '../domain/dose_facts.dart';
 import '../domain/explain.dart';
-import '../domain/explain_link.dart';
-import '../domain/explain_question.dart';
-import '../domain/explain_topics.dart';
+import '../domain/explain_reply.dart';
 import '../domain/links.dart';
 import '../domain/trends.dart';
-import '../domain/week_facts.dart';
 import 'database.dart';
 import 'health_store.dart';
 import 'medicine_store.dart';
 import 'repository.dart';
 
-/// The answers from Explain, and the daily numbers it looks at.
+/// The answers from Explain, and what it reads to give them.
 class ExplainStore {
   ExplainStore(this.db, {DateTime Function()? now})
     : _now = now ?? DateTime.now;
@@ -31,17 +28,29 @@ class ExplainStore {
           ]))
           .watch();
 
-  /// Keeps an answer together with the facts it was made from.
-  Future<Explanation> add({
-    required String question,
-    required String answer,
-    required List<ExplainFact> facts,
-  }) async {
+  /// Keeps an answer, with the day it was given and the days it looked at.
+  /// The same answer on the same day is kept once.
+  Future<Explanation> add(ExplainTopic topic, LocalDay today) async {
+    final facts = encodeFacts([
+      (label: askedOn, value: fullDate(today, today)),
+      ...topic.facts,
+    ]);
+    final same =
+        await (db.select(db.explanations)
+              ..where(
+                (e) =>
+                    e.question.equals(topic.question) &
+                    e.answer.equals(topic.text) &
+                    e.facts.equals(facts),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    if (same != null) return same;
     final x = Explanation(
       id: Repository.newId(),
-      question: question,
-      answer: answer,
-      facts: encodeFacts(facts),
+      question: topic.question,
+      answer: topic.text,
+      facts: facts,
       createdAt: DateTime.fromMillisecondsSinceEpoch(
         _now().millisecondsSinceEpoch,
         isUtc: true,
@@ -56,103 +65,50 @@ class ExplainStore {
     return Undoable(() => db.into(db.explanations).insertOnConflictUpdate(x));
   }
 
-  /// Sorts a question you typed, knowing what your trackers, tags and
-  /// medicines are called.
-  Future<QuestionKind> sort(String question) async {
+  /// Everything a typed question may need.
+  Future<ExplainData> read(LocalDay today) async {
+    // As far back as Trends looks, so that both always say the same.
+    final from = today.addDays(-(LinkResult.nights + NormalRange.lookBack));
+    final trackers = await Repository(db).trackers();
     final tags =
         await (db.selectOnly(db.entries, distinct: true)
               ..addColumns([db.entries.tags])
               ..where(db.entries.tags.equals('[]').not()))
             .map((r) => r.readWithConverter(db.entries.tags)!)
             .get();
-    return sortQuestion(
-      question,
-      names: {
-        for (final t in await Repository(db).trackers())
-          if (!t.hidden) t.name,
-        for (final t in tags) ...t,
-      },
-      medicines: [
-        for (final m in await MedicineStore(db, now: _now).medicines()) m.name,
-      ],
-    );
-  }
-
-  /// The facts for a question about your numbers. The one place that chooses
-  /// them.
-  Future<Found> factsFor(
-    String question,
-    LocalDay today, {
-    ClockFormat clock = clock24,
-  }) async {
-    final trackers = await Repository(db).trackers();
-    // As far back as Trends looks, so that both always say the same.
-    final from = today.addDays(-(LinkResult.nights + NormalRange.lookBack));
-    final entries = await _entries(from, today);
-    final health = await HealthStore(db).days(from, today);
-    final link = askedLink(
-      question,
-      summarizeDays(
+    final health = HealthStore(db);
+    return ExplainData(
+      days: summarizeDays(
         from: from,
         to: today,
         trackers: trackers,
-        entries: entries,
-        health: health,
+        entries:
+            await (db.select(db.entries)
+                  ..where((e) => e.day.isBetweenValues('$from', '$today'))
+                  ..orderBy([(e) => OrderingTerm(expression: e.at)]))
+                .get(),
+        health: await health.days(from, today),
       ),
-      trackers,
-      clock: clock,
-    );
-    if (link != null) {
-      final facts = topicFromLink(link).facts;
-      return link.isCompared
-          ? (facts: facts, plain: null, title: '', detail: '')
-          : (
-              // The others only repeat why there is no comparison.
-              facts: [
-                for (final f in facts)
-                  if (f.label.contains('“')) f,
-              ],
-              plain: PlainReason.notCompared,
-              title: link.headline,
-              detail: link.detail,
-            );
-    }
-    return (
-      facts: weekFacts(
-        today: today,
-        question: question,
-        days: health,
-        trackers: trackers,
-        entries: entries,
-      ),
-      plain: null,
-      title: '',
-      detail: '',
+      trackers: trackers,
+      tags: {for (final t in tags) ...t},
+      medicines: [
+        for (final m in await MedicineStore(db, now: _now).medicines()) m.name,
+      ],
+      lastSync: (await health.lastSync())?.toLocal(),
     );
   }
 
-  Future<List<Entry>> _entries(LocalDay from, LocalDay to) =>
-      (db.select(db.entries)
-            ..where((e) => e.day.isBetweenValues('$from', '$to'))
-            ..orderBy([(e) => OrderingTerm(expression: e.at)]))
-          .get();
-
-  /// The facts for a question about doses. The AI never sees these.
-  Future<Found> dosesFor(String question, LocalDay today) async {
+  /// Counts of the doses you marked. The AI never sees these.
+  Future<List<ExplainFact>> doses(String question, LocalDay today) async {
     final store = MedicineStore(db, now: _now);
     final p = dosePeriod(question, today);
-    return (
-      facts: doseFacts(
-        question,
-        today: today,
-        medicines: await store.medicines(),
-        schedules: await store.schedules(),
-        doses: await store.doses(p.from, p.to),
-        now: Moment.fromLocal(_now()).wall,
-      ),
-      plain: PlainReason.doses,
-      title: '',
-      detail: '',
+    return doseFacts(
+      question,
+      today: today,
+      medicines: await store.medicines(),
+      schedules: await store.schedules(),
+      doses: await store.doses(p.from, p.to),
+      now: Moment.fromLocal(_now()).wall,
     );
   }
 }

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/database.dart';
 import '../domain/daily.dart';
 import '../domain/explain_topics.dart';
 import '../domain/health.dart';
@@ -55,7 +56,12 @@ class TrendsScreen extends ConsumerWidget {
             '${LinkResult.needed} without.',
           ),
         ] else ...[
-          _TrendSection(days: days, metrics: metrics, choice: trend),
+          _TrendSection(
+            days: days,
+            trackers: trackers,
+            metrics: metrics,
+            choice: trend,
+          ),
           const SizedBox(height: 32),
           if (measured)
             LinkSection(days: days, trackers: trackers, choice: link)
@@ -85,10 +91,12 @@ class TrendsScreen extends ConsumerWidget {
 class _TrendSection extends ConsumerWidget {
   const _TrendSection({
     required this.days,
+    required this.trackers,
     required this.metrics,
     required this.choice,
   });
   final List<DailySummary> days;
+  final List<Tracker> trackers;
   final List<TrendMetric> metrics;
   final TrendChoice choice;
 
@@ -143,7 +151,10 @@ class _TrendSection extends ConsumerWidget {
         Text(trend.headline, style: text.titleLarge),
         const SizedBox(height: 4),
         Text(trend.detail, style: text.bodySmall),
-        if (trend.enoughToCompare) ExplainButton(() => topicFromTrend(trend)),
+        if (trend.enoughToCompare)
+          ExplainButton(
+            () => topicFromTrend(metric, days, trackers, length: choice.length),
+          ),
         if (trend.all.count > 0) ...[
           const SizedBox(height: 16),
           TrendChart(trend),
@@ -259,6 +270,7 @@ class _ScoreSection extends StatelessWidget {
     final useBefore = now.total == null && before.total != null;
     final score = useBefore ? before : now;
     final name = useBefore ? 'yesterday' : 'today';
+    final shown = useBefore ? today.addDays(-1) : today;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -294,6 +306,11 @@ class _ScoreSection extends StatelessWidget {
             value: s.counted ? '${s.points} of ${s.outOf}' : '–',
             fraction: s.counted && s.outOf! > 0 ? s.points! / s.outOf! : null,
             colour: p.violet,
+          ),
+        if (topicFromScore(score, shown, today) case final topic?)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: ExplainButton(() => topic),
           ),
         const SizedBox(height: 8),
         Text(ScoreRules.notGoogles, style: text.bodySmall),
