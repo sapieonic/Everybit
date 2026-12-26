@@ -12,6 +12,7 @@ class MainActivity : FlutterFragmentActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         phoneAi = PhoneAi(this, messenger)
         HealthConnectSettings(this).listen(messenger)
+        ReminderAlarms.listen(this, messenger)
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

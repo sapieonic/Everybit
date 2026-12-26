@@ -13,10 +13,16 @@ import 'medicine.dart';
 // it up.
 //
 // Reminders have to keep coming when you don't open the app for weeks, so
-// every dose gets a repeating one: a single daily reminder, or one for each
-// chosen weekday. Only when a coming dose must stay quiet, because you took it
-// early or a change starts tomorrow, does that one weekday turn into one-offs
-// for the weeks ahead. The next rebuild makes it repeating again.
+// every dose time gets repeating ones. Only when a coming dose must stay quiet,
+// because you took it early or a change starts tomorrow, does that one weekday
+// turn into one-offs for the weeks ahead. The next rebuild makes it repeating
+// again.
+//
+// A repeating reminder is always for one weekday, also when a medicine is for
+// every day. Its words are fixed when it is set, and Android can show it hours
+// late, such as after the phone was off. "Due Friday at 09:00" is then still
+// true on Saturday morning. A single daily one could only say "09:00", and be
+// taken for Saturday's dose.
 //
 // So the worst that can happen without a rebuild is one reminder too many, or
 // one weekday that goes quiet after [weeksAhead] weeks in which you never
@@ -34,9 +40,21 @@ const maxTimesADay = 50;
 /// How far one-offs reach, when there is room for that many.
 const weeksAhead = 8;
 
-/// One reminder to ask Android for. Exactly one of these is true: [day] is
-/// set and it comes once, [weekday] is set and it comes every week, or neither
-/// is and it comes every day.
+/// The furthest a clock on the wall can go back when you travel.
+const _furthestBack = Duration(hours: 26);
+
+const _weekdays = [
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday',
+  'Sunday',
+];
+
+/// One reminder to ask Android for. Either [day] is set and it comes once, or
+/// [weekday] is and it comes every week.
 class Reminder {
   const Reminder({
     required this.medicineId,
@@ -45,12 +63,13 @@ class Reminder {
     required this.dose,
     this.weekday,
     this.day,
-  });
+  }) : assert((weekday == null) != (day == null));
 
   /// Reads back [slot]. Null for anything else.
   static Reminder? parse(String? slot, {String name = '', String dose = ''}) {
     try {
       final m = jsonDecode(slot!) as Map;
+      if ((m['weekday'] == null) == (m['day'] == null)) return null;
       return Reminder(
         medicineId: m['medicine'] as String,
         due: ClockTime.parse(m['due'] as String),
@@ -84,8 +103,17 @@ class Reminder {
     'day': ?day?.toString(),
   });
 
-  bool _isFor(LocalDay d) =>
-      day == null ? weekday == null || weekday == d.date.weekday : day == d;
+  /// What it says under the name. The day is always there, so that one that
+  /// comes late can't be mistaken for another dose. By the calendar, as anyone
+  /// reading it will take it. The due time is first, where there is always
+  /// room for it.
+  String get text {
+    final d = day?.date.weekday ?? weekday!;
+    final shown = due.hour < dayStartHour ? d % 7 + 1 : d;
+    return 'Due ${_weekdays[shown - 1]} at $due. $dose';
+  }
+
+  bool _isFor(LocalDay d) => day == null ? weekday == d.date.weekday : day == d;
 
   /// When it next comes, as the clock on the wall shows it, or null when it
   /// has been.
@@ -103,13 +131,14 @@ class Reminder {
   }
 
   /// The day of the dose that a reminder on the screen at [now] is about: the
-  /// last time it came.
+  /// last time it came. After a flight west, or when the clock is set back,
+  /// that can be a time still to come.
   LocalDay dayShownAt(DateTime now) {
     if (day != null) return day!;
-    final today = LocalDay.ofWall(now);
+    final latest = now.add(_furthestBack);
     for (var i = 0; i <= 7; i++) {
-      final d = today.addDays(-i);
-      if (_isFor(d) && !dueWall(d, due).isAfter(now)) return d;
+      final d = LocalDay.ofWall(latest).addDays(-i);
+      if (_isFor(d) && !dueWall(d, due).isAfter(latest)) return d;
     }
     throw StateError('A repeating reminder has always come before.');
   }
@@ -122,6 +151,19 @@ class Reminder {
     final left = Duration(minutes: minutes <= 0 ? minutes + 24 * 60 : minutes);
     return left < const Duration(hours: 1) ? const Duration(hours: 1) : left;
   }
+
+  /// The same, with the words the medicine has now.
+  Reminder named(String name, String dose) => Reminder(
+    medicineId: medicineId,
+    due: due,
+    name: name,
+    dose: dose,
+    weekday: weekday,
+    day: day,
+  );
+
+  /// When it leaves the screen, for the dose of [day].
+  DateTime endOf(LocalDay day) => dueWall(day, due).add(staysFor);
 
   @override
   bool operator ==(Object other) =>
@@ -214,15 +256,11 @@ Iterable<Reminder> _planOne(
         once.addAll(wanted);
       }
     }
-    if (weekly.length == 7) {
-      yield at(t);
-    } else {
-      for (final w in weekly..sort()) {
-        yield at(t, weekday: w);
-      }
-      for (final d in once..sort()) {
-        yield at(t, day: d);
-      }
+    for (final w in weekly..sort()) {
+      yield at(t, weekday: w);
+    }
+    for (final d in once..sort()) {
+      yield at(t, day: d);
     }
   }
 }
@@ -234,6 +272,7 @@ class ScheduledReminder {
     required this.reminder,
     required this.zone,
     required this.exact,
+    this.setFor,
   });
 
   final int id;
@@ -244,13 +283,61 @@ class ScheduledReminder {
   /// The time zone it was worked out for.
   final String zone;
   final bool exact;
+
+  /// What the clock should show when it comes. It moves on only once the
+  /// reminder has come, so a time in the past means that it hasn't: the phone
+  /// was off, or the clock jumped over it. Null when that can't be told.
+  final DateTime? setFor;
+
+  bool isOverdue(DateTime now) {
+    final r = reminder;
+    if (r == null) return false;
+    final wall = r.day == null ? setFor : dueWall(r.day!, r.due);
+    return wall != null && !wall.isAfter(now);
+  }
 }
 
 /// A reminder that is on the screen now.
 typedef ShownReminder = ({int id, Reminder reminder});
 
+/// The reminders in [scheduled] that should have come by now but didn't, and
+/// whose dose is of the current day and still open. By number.
+///
+/// Whatever else is overdue belongs to a day that is over, and is let go.
+Map<int, Reminder> missedReminders({
+  required List<ScheduledReminder> scheduled,
+  required List<ShownReminder> shown,
+  required List<Medicine> medicines,
+  required List<Schedule> schedules,
+  required List<Dose> doses,
+  required DateTime now,
+}) {
+  final today = LocalDay.ofWall(now);
+  final seen = {
+    for (final s in shown)
+      (s.reminder.medicineId, s.reminder.dayShownAt(now), s.reminder.due),
+  };
+  final missed = <int, Reminder>{};
+  for (final s in scheduled) {
+    final r = s.reminder;
+    if (r == null || !s.isOverdue(now) || r.dayShownAt(now) != today) continue;
+    if (isSettled(
+      r,
+      medicines: medicines,
+      schedules: schedules,
+      doses: doses,
+      now: now,
+    )) {
+      continue;
+    }
+    if (seen.add((r.medicineId, today, r.due))) missed[s.id] = r;
+  }
+  return missed;
+}
+
 /// What has to change to get from the reminders Android has to those it
-/// should have.
+/// should have. With [careful], repeating ones that are still wanted are left
+/// as they are.
 class ReminderChanges {
   ReminderChanges._(this.cancel, this.schedule);
 
@@ -260,7 +347,9 @@ class ReminderChanges {
     required Iterable<int> shown,
     required String zone,
     required bool exact,
+    required DateTime now,
     bool all = false,
+    bool careful = false,
   }) {
     final cancel = <int>[];
     final schedule = <int, Reminder>{};
@@ -289,7 +378,10 @@ class ReminderChanges {
       final old = had.remove(r.slot);
       if (old == null) {
         schedule[nextFree()] = r;
+      } else if (careful && r.repeats) {
+        continue;
       } else if (all ||
+          old.isOverdue(now) ||
           old.reminder != r ||
           old.zone != zone ||
           old.exact != exact) {
@@ -316,8 +408,8 @@ bool isSettled(
   required DateTime now,
 }) {
   final day = shown.dayShownAt(now);
-  final wall = dueWall(day, shown.due);
-  if (wall.isAfter(now) || !now.isBefore(wall.add(shown.staysFor))) return true;
+  if (dueWall(day, shown.due).isAfter(now)) return true;
+  if (!now.isBefore(shown.endOf(day))) return true;
   if (!medicines.any((m) => m.id == shown.medicineId && m.remind)) return true;
   if (doses.any(
     (d) =>

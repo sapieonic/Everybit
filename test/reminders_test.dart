@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -86,14 +87,19 @@ void main() {
     for (final r in phone.screen.values) '${r.due} ${r.name}',
   ];
 
-  test('one daily reminder per dose, and nothing changes after that', () async {
+  test('one for each weekday, and nothing changes after that', () async {
     await store.create(draft(['09:00', '21:00']));
     await store.create(draft(['09:00'], name: 'Quiet', remind: false));
     await sync();
-    expect(reminders().map((r) => (r.name, '${r.due}', r.weekday, r.day)), [
-      ('Iron', '09:00', null, null),
-      ('Iron', '21:00', null, null),
-    ]);
+    expect(
+      {for (final r in reminders()) (r.name, '${r.due}', r.weekday, r.day)},
+      {
+        for (var d = 1; d <= 7; d++) ...{
+          ('Iron', '09:00', d, null),
+          ('Iron', '21:00', d, null),
+        },
+      },
+    );
     final changes = phone.changes;
     await sync();
     wait(const Duration(hours: 4));
@@ -101,7 +107,7 @@ void main() {
     expect(phone.changes, changes);
     // Unless it is told to set all of them again.
     await sync(all: true);
-    expect(phone.changes, changes + 2);
+    expect(phone.changes, changes + 14);
   });
 
   test('comes for every dose of ten weeks without opening the app', () async {
@@ -143,7 +149,7 @@ void main() {
     await store.answer(m.id, today, t('21:00'), DoseStatus.taken);
     await sync();
     expect(phone.screen, isEmpty);
-    expect(phone.alarms.length, 1 + 6 + weeksAhead - 1);
+    expect(phone.alarms.length, 7 + 6 + weeksAhead - 1);
     // Not opened again. All other days still come, Saturdays included.
     phone.came.clear();
     wait(const Duration(days: 7 * (weeksAhead - 1)));
@@ -156,10 +162,10 @@ void main() {
       ]),
     );
     expect(cameFor(phone).first, '27 09:00 Iron');
-    // Opening the app makes it one repeating reminder again.
+    // Opening the app makes that weekday repeat again.
     await sync();
-    expect(reminders().every((r) => r.repeats && r.weekday == null), isTrue);
-    expect(phone.alarms, hasLength(2));
+    expect(reminders().every((r) => r.repeats), isTrue);
+    expect(phone.alarms, hasLength(14));
   });
 
   test('undoing an early answer brings the reminder back', () async {
@@ -211,11 +217,11 @@ void main() {
   test('a new name reaches the reminder without a second one', () async {
     final (m, _) = await store.create(draft(['09:00']));
     await sync();
-    final id = phone.alarms.keys.single;
+    final ids = [...phone.alarms.keys];
     await store.update(m, draft(['09:00'], name: 'Iron plus'));
     await sync();
-    expect(phone.alarms.keys, [id]);
-    expect(phone.alarms[id]!.name, 'Iron plus');
+    expect(phone.alarms.keys, ids);
+    expect({for (final a in phone.alarms.values) a.name}, {'Iron plus'});
   });
 
   test('another time zone or exactness sets them all again', () async {
@@ -224,10 +230,10 @@ void main() {
     var changes = phone.changes;
     phone.zone = 'Europe/Lisbon';
     await sync();
-    expect(phone.changes, changes += 2);
+    expect(phone.changes, changes += 14);
     phone.exact = false;
     await sync();
-    expect(phone.changes, changes += 2);
+    expect(phone.changes, changes += 14);
     for (final MapEntry(key: id, value: a) in phone.alarms.entries) {
       final r = readReminder(a.payload, id: id);
       expect((r.zone, r.exact), ('Europe/Lisbon', false));
@@ -242,7 +248,7 @@ void main() {
     await sync();
     expect(phone.changes, changes);
     await sync(all: true);
-    expect(phone.changes, changes + 2);
+    expect(phone.changes, changes + 14);
   });
 
   test('unreadable and doubled reminders are cleared', () {
@@ -251,6 +257,7 @@ void main() {
       due: ClockTime(9, 0),
       name: 'Iron',
       dose: '1',
+      weekday: 6,
     );
     ScheduledReminder had(int id, Reminder? r) =>
         ScheduledReminder(id: id, reminder: r, zone: 'z', exact: true);
@@ -260,10 +267,23 @@ void main() {
       shown: const [],
       zone: 'z',
       exact: true,
+      now: wall(),
     );
     expect(c.cancel, [3, 5]);
     expect(c.schedule, isEmpty);
-    for (final bad in [null, '', 'x', '[]', '{"slot":3}', '{"slot":"{}"}']) {
+    // From before every reminder had its weekday.
+    final daily = jsonEncode({
+      'slot': jsonEncode({'medicine': 'a', 'due': '09:00'}),
+    });
+    for (final bad in [
+      null,
+      '',
+      'x',
+      '[]',
+      '{"slot":3}',
+      '{"slot":"{}"}',
+      daily,
+    ]) {
       expect(readReminder(bad, id: 1).reminder, null);
     }
   });
@@ -279,6 +299,8 @@ void main() {
       final MapEntry(key: (id, slot), value: r) = phone.screen.entries
           .elementAt(which);
       expect(slot, r.slot);
+      phone.knowsDates = false;
+      addTearDown(() => phone.knowsDates = true);
       await saveReminderButton(
         store,
         phone,
@@ -330,7 +352,9 @@ void main() {
     test('pressed twice, and in the app too, is one answer', () async {
       wait(const Duration(hours: 15, minutes: 3));
       final payload = phone.alarms.values
-          .singleWhere((a) => a.reminder.due == t('21:00'))
+          .firstWhere(
+            (a) => a.reminder.due == t('21:00') && a.reminder.weekday == 6,
+          )
           .payload;
       await store.answer(m.id, today, t('21:00'), DoseStatus.taken);
       final first = (await store.doses(today, today)).single;
@@ -346,7 +370,7 @@ void main() {
       }
       expect((await store.doses(today, today)).single, first);
       expect(screen(), isEmpty);
-      expect(phone.alarms, hasLength(2));
+      expect(phone.alarms, hasLength(14));
     });
 
     test('for a medicine that is gone clears the reminder', () async {
@@ -392,12 +416,283 @@ void main() {
     // Off from Saturday to Friday, on at ten. Android then shows at once
     // everything whose moment has passed.
     now = DateTime(2027, 1, 1, 10);
-    for (final MapEntry(key: id, value: a) in phone.alarms.entries) {
-      phone.screen[(id, a.reminder.slot)] = a.reminder;
-    }
+    phone.passTo(wall());
+    expect(phone.screen, hasLength(8));
     await sync();
     expect(screen(), ['09:00 Daily']);
-    expect(phone.alarms, hasLength(2));
+    expect(phone.alarms, hasLength(8));
+  });
+
+  group('one that did not come in time', () {
+    /// Runs [scene], then a sync, and has Android deliver what is overdue at
+    /// each possible point: before the sync, before any step of it, or after.
+    Future<void> inEveryOrder(
+      Future<void> Function() scene,
+      Future<void> Function(bool afterRestart) check,
+    ) async {
+      for (final all in [true, false]) {
+        var steps = 1;
+        for (var k = -1; k <= steps; k++) {
+          await db.close();
+          now = DateTime(2026, 12, 25, 6); // Friday.
+          db = EverybitDatabase(NativeDatabase.memory());
+          store = MedicineStore(db, now: () => now);
+          phone = FakePhone(wall);
+          await scene();
+          if (k == -1) phone.passTo(wall());
+          var step = 0;
+          phone.meanwhile = () async {
+            if (step++ == k) phone.passTo(wall());
+          };
+          await sync(all: all);
+          steps = max(steps, step);
+          phone
+            ..meanwhile = null
+            ..passTo(wall().add(const Duration(seconds: 10)));
+          now = now.add(const Duration(seconds: 10));
+          await check(all);
+          // Opening the app changes nothing more.
+          final rang = phone.came.length, shown = screen();
+          await sync(all: true);
+          expect(phone.came, hasLength(rang));
+          expect(screen(), shown);
+        }
+        expect(steps, greaterThan(5));
+      }
+    }
+
+    test('as the phone was off for the first evening', () async {
+      await inEveryOrder(
+        () async {
+          now = DateTime(2026, 12, 25, 10);
+          await store.create(draft(['09:00', '21:00']));
+          await sync();
+          now = DateTime(2026, 12, 25, 21, 10);
+        },
+        (_) async {
+          expect(cameFor(phone), ['25 21:00 Iron']);
+          expect(screen(), ['21:00 Iron']);
+          wait(const Duration(hours: 12));
+          expect(cameFor(phone), ['25 21:00 Iron', '26 09:00 Iron']);
+        },
+      );
+    });
+
+    test('leaves the screen when its day ends, not later', () async {
+      await inEveryOrder(
+        () async {
+          await store.create(draft(['21:00']));
+          await sync();
+          now = DateTime(2026, 12, 25, 23, 30);
+        },
+        (afterRestart) async {
+          expect(screen(), ['21:00 Iron']);
+          if (!afterRestart) return;
+          final gone = phone.goesAt.values.single;
+          final end = DateTime.utc(2026, 12, 26, 4);
+          expect(gone.difference(end).inMinutes.abs(), 0);
+        },
+      );
+    });
+
+    test('and is of yesterday is gone, and today’s still comes', () async {
+      await inEveryOrder(
+        () async {
+          await store.create(draft(['09:00']));
+          await sync();
+          now = DateTime(2026, 12, 26, 8, 30);
+        },
+        (_) async {
+          await sync();
+          expect(screen(), isEmpty);
+          // If Android was first, it said which day it was for.
+          for (final (_, r) in phone.came) {
+            expect(r.text, 'Due Friday at 09:00. 1 tablet');
+          }
+          phone.came.clear();
+          wait(const Duration(hours: 1));
+          expect(cameFor(phone), ['26 09:00 Iron']);
+          expect(phone.came.single.$2.text, 'Due Saturday at 09:00. 1 tablet');
+        },
+      );
+    });
+
+    test('and whose day has just ended is let go', () async {
+      await store.create(draft(['03:30']));
+      await sync();
+      now = DateTime(2026, 12, 27, 4, 10);
+      await sync(all: true);
+      expect(phone.came, isEmpty);
+      phone.passTo(wall());
+      expect(phone.came, isEmpty);
+    });
+
+    test('as you flew east over it', () async {
+      await inEveryOrder(
+        () async {
+          now = DateTime(2026, 12, 25, 10);
+          await store.create(draft(['09:00', '20:00']));
+          await sync();
+          wait(const Duration(hours: 16)); // 02:00 in London, on the 26th.
+          phone.came.clear();
+          phone.screen.clear();
+          // Sleeps from then to a 09:00 dose of the new day, in Tokyo.
+          now = DateTime(2026, 12, 26, 11);
+          phone
+            ..travel(const Duration(hours: 9))
+            ..zone = 'Asia/Tokyo';
+        },
+        (_) async {
+          expect(cameFor(phone), ['26 09:00 Iron']);
+          expect(phone.came.single.$1.hour, 11);
+          wait(const Duration(hours: 24));
+          expect(cameFor(phone), [
+            '26 09:00 Iron',
+            '26 20:00 Iron',
+            '27 09:00 Iron',
+          ]);
+        },
+      );
+    });
+
+    test('is not shown when answered, or never asked for', () async {
+      await inEveryOrder(
+        () async {
+          final (m, _) = await store.create(draft(['09:00', '12:00']));
+          await store.create(draft(['09:00'], name: 'Quiet', remind: false));
+          await sync();
+          now = DateTime(2026, 12, 25, 8);
+          await store.answer(
+            m.id,
+            LocalDay.ofWall(wall()),
+            t('09:00'),
+            DoseStatus.taken,
+          );
+          await sync();
+          now = DateTime(2026, 12, 25, 11);
+          // Its 09:00 and 10:00 had passed before it began.
+          await store.create(draft(['09:00', '10:00'], name: 'New'));
+        },
+        (_) async {
+          expect(phone.came, isEmpty);
+          expect(screen(), isEmpty);
+        },
+      );
+    });
+
+    test('and has been swiped away stays away', () async {
+      await store.create(draft(['09:00']));
+      await sync();
+      wait(const Duration(hours: 4));
+      expect(cameFor(phone), ['26 09:00 Iron']);
+      phone.screen.clear();
+      // A restart, an hour of summer time or a flight to Paris, and the app.
+      await sync(all: true);
+      now = now.add(const Duration(hours: 1));
+      phone
+        ..travel(const Duration(hours: 1))
+        ..zone = 'Europe/Paris';
+      await sync(all: true);
+      await sync();
+      expect(cameFor(phone), ['26 09:00 Iron']);
+      expect(screen(), isEmpty);
+    });
+
+    test('also when its time passes while the app is busy', () async {
+      for (final late in [false, true]) {
+        for (var k = 0; k < 12; k++) {
+          await db.close();
+          now = DateTime(2026, 12, 25, 8, 59);
+          db = EverybitDatabase(NativeDatabase.memory());
+          store = MedicineStore(db, now: () => now);
+          phone = FakePhone(wall);
+          await store.create(draft(['09:00']));
+          await sync();
+          var step = 0;
+          phone.meanwhile = () async {
+            if (step++ != k) return;
+            now = DateTime(2026, 12, 25, 9, 0, 2);
+            if (!late) phone.passTo(wall());
+          };
+          await sync(all: true);
+          phone.meanwhile = null;
+          now = DateTime(2026, 12, 25, 9, 1);
+          phone.passTo(wall());
+          expect(cameFor(phone), ['25 09:00 Iron'], reason: 'step $k, $late');
+          expect(screen(), ['09:00 Iron']);
+        }
+      }
+    });
+
+    test('is not lost to a button pressed first', () async {
+      final (m, _) = await store.create(draft(['09:00', '21:00']));
+      await sync();
+      wait(const Duration(hours: 4));
+      final id = phone.screen.keys.single.$1;
+      final payload = phone.alarms[id]!.payload;
+      // The clock jumps over 21:00, and the zone changes. The button's own
+      // sync can't tell what is overdue, and comes before the one that can.
+      now = DateTime(2026, 12, 26, 22);
+      phone
+        ..travel(const Duration(hours: 12))
+        ..zone = 'Asia/Tokyo'
+        ..knowsDates = false;
+      await saveReminderButton(
+        store,
+        phone,
+        payload: payload,
+        button: takenButton,
+        now: () => now,
+      );
+      phone.knowsDates = true;
+      await sync(all: true);
+      expect(cameFor(phone), ['26 09:00 Iron', '26 21:00 Iron']);
+      expect(screen(), ['21:00 Iron']);
+      expect((await store.doses(today, today)).single.medicineId, m.id);
+    });
+  });
+
+  test('after a flight west, the same dose is still meant', () async {
+    await store.create(draft(['09:00']));
+    await sync();
+    wait(const Duration(hours: 4)); // 10:00 in Tokyo.
+    expect(screen(), ['09:00 Iron']);
+    final (id, _) = phone.screen.keys.single;
+    final payload = phone.alarms[id]!.payload;
+    now = DateTime(2026, 12, 26, 5);
+    phone
+      ..travel(const Duration(hours: -5))
+      ..zone = 'Asia/Kolkata';
+    // Its time is still to come here, so it waits for that.
+    await sync(all: true);
+    expect(screen(), isEmpty);
+    // Pressed just before it went.
+    await saveReminderButton(
+      store,
+      phone,
+      payload: payload,
+      button: takenButton,
+      now: () => now,
+    );
+    expect((await store.doses(today.addDays(-9), today)).single.day, today);
+    phone.came.clear();
+    wait(const Duration(days: 1, hours: 5));
+    expect(cameFor(phone), ['27 09:00 Iron']);
+  });
+
+  test('the words name the day on the calendar', () {
+    Reminder r(String due, {int? weekday, LocalDay? day}) => Reminder(
+      medicineId: 'a',
+      due: t(due),
+      name: 'Iron',
+      dose: '2 drops',
+      weekday: weekday,
+      day: day,
+    );
+    expect(r('21:00', weekday: 5).text, 'Due Friday at 21:00. 2 drops');
+    expect(r('01:00', weekday: 5).text, 'Due Saturday at 01:00. 2 drops');
+    expect(r('01:00', weekday: 7).text, 'Due Monday at 01:00. 2 drops');
+    expect(r('04:00', day: today).text, 'Due Saturday at 04:00. 2 drops');
   });
 
   test('a number on the screen is not given to another reminder', () async {
@@ -414,7 +709,7 @@ void main() {
     await sync();
     wait(const Duration(days: 9));
     await sync();
-    expect(phone.alarms, hasLength(4));
+    expect(phone.alarms, hasLength(1 + 3 * 7));
   });
 
   test('two syncs at once still end up right', () async {
@@ -434,7 +729,7 @@ void main() {
       '21:00 Iron',
       '10:00 b',
     });
-    expect(phone.alarms, hasLength(3));
+    expect(phone.alarms, hasLength(21));
   });
 
   test('stays under Android’s limit with as many as you can add', () async {
@@ -446,7 +741,7 @@ void main() {
       ids.add(m.id);
     }
     await sync();
-    expect(phone.alarms, hasLength(maxTimesADay));
+    expect(phone.alarms, hasLength(maxTimesADay * 7));
     // The most that is ever needed: every dose of the day taken early.
     for (final d in await doses(today, today)) {
       await store.answer(d.medicine.id, d.day, d.due, DoseStatus.taken);
@@ -456,7 +751,7 @@ void main() {
     wait(const Duration(days: 6, hours: 20));
     expect(phone.came, hasLength(maxTimesADay * 6));
     await sync();
-    expect(phone.alarms, hasLength(maxTimesADay));
+    expect(phone.alarms, hasLength(maxTimesADay * 7));
   });
 
   test('a list beyond the limit keeps the soonest', () {
@@ -505,13 +800,15 @@ void main() {
     final service = BackupService(Repository(db, now: () => now), cost: quick);
     await service.restore(await service.open(file, 'password'));
     await sync();
-    expect(reminders().map((r) => '${r.due} ${r.name}'), ['08:00 Restored']);
+    expect(reminders().map((r) => '${r.due} ${r.name}').toSet(), {
+      '08:00 Restored',
+    });
     expect(screen(), isEmpty);
     await source.db.close();
   });
 
   test('any mix of use: a reminder for each open dose, and no other', () async {
-    for (var seed = 0; seed < 6; seed++) {
+    for (var seed = 0; seed < 12; seed++) {
       final random = Random(seed);
       await db.close();
       now = DateTime(2026, 3, 1, 6, seed);
@@ -578,18 +875,41 @@ void main() {
             reason: 'seed $seed, step $step: $r on the screen, open: $open',
           );
         }
-        // Now and then a long time without the app.
+        // Now and then a long time without the app, or with the phone off, or
+        // a flight east.
         final from = wall();
-        wait(
-          Duration(
-            minutes: random.nextInt(random.nextInt(8) == 0 ? 60000 : 900),
-          ),
-        );
+        final minutes = random.nextInt(random.nextInt(8) == 0 ? 60000 : 900);
+        final off = random.nextInt(4) == 0;
+        final fly = !off && random.nextInt(8) == 0;
+        if (off || fly) {
+          final jump = Duration(minutes: fly ? minutes % 840 : minutes);
+          if (fly) {
+            phone
+              ..travel(jump)
+              ..zone = 'Zone/$step';
+          }
+          now = now.add(jump);
+          // Android delivers what is overdue at any point of the sync, or
+          // after it.
+          var left = random.nextInt(12);
+          phone.meanwhile = () async {
+            if (left-- == 0) phone.passTo(wall());
+          };
+          await sync(all: random.nextBool());
+          phone
+            ..meanwhile = null
+            ..passTo(wall());
+          await sync();
+        } else {
+          wait(Duration(minutes: minutes));
+        }
         for (final d in await doses(
           LocalDay.ofWall(from),
           LocalDay.ofWall(wall()),
         )) {
+          final kept = !(off || fly) || d.day == LocalDay.ofWall(wall());
           if (d.answer == null &&
+              kept &&
               d.medicine.remind &&
               d.wall.isAfter(from) &&
               !d.wall.isAfter(wall())) {
@@ -598,7 +918,15 @@ void main() {
         }
       }
       expect(
-        [for (final (w, r) in phone.came) '$w ${r.name}']..sort(),
+        [
+          for (final (at, r) in phone.came)
+            // One of a day gone by may come if Android is first. It says so,
+            // and goes with the sync. After a week it names the same weekday
+            // as one that is still to come.
+            if (r.dayShownAt(at) == LocalDay.ofWall(at) &&
+                !dueWall(r.dayShownAt(at), r.due).isAfter(at))
+              '${dueWall(r.dayShownAt(at), r.due)} ${r.name}',
+        ]..sort(),
         expected..sort(),
         reason: 'seed $seed',
       );
@@ -620,12 +948,15 @@ void main() {
       kotlin,
       contains('"package:everybit/platform/reminder_background.dart"'),
     );
-    for (final name in [
-      'rebuildReminders',
-      'com.sapieonic.everybit/reminders',
-    ]) {
-      expect(kotlin, contains(name));
-      expect(dart, contains(name));
+    expect(kotlin, contains('"rebuildReminders"'));
+    expect(dart, contains('rebuildReminders()'));
+    final alarms = read(
+      'android/app/src/main/kotlin/com/sapieonic/everybit/ReminderAlarms.kt',
+    );
+    final phone = read('lib/platform/reminders.dart');
+    for (final name in ['com.sapieonic.everybit/reminders', 'done', 'setFor']) {
+      expect(alarms, contains('"$name"'));
+      expect(dart + phone, contains("'$name'"));
     }
     expect('@pragma(\'vm:entry-point\')'.allMatches(dart), hasLength(2));
   });
