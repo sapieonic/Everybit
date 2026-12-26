@@ -377,6 +377,9 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
             Uncovered.doses =>
               'Explain can’t count doses for that time. It can for today, '
                   'yesterday, the last 7 days and the last 28 days.',
+            Uncovered.oxygen =>
+              'Google doesn’t share blood oxygen, so Everybit has none. The '
+                  'Fitbit app may show it.',
           }),
           if (why == Uncovered.doses)
             _action('Open Medicines', () => context.push('/medicines'))

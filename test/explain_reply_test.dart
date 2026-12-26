@@ -249,6 +249,10 @@ void main() {
         'How was my mood in May?',
         'Did I walk more in summer?',
       ],
+      'not covered: oxygen': [
+        'What was my oxygen last night?',
+        'spo2 this week',
+      ],
       'not covered: search': [
         'Which day did I walk the most?',
         'What was my best night?',

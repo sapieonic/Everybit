@@ -79,7 +79,12 @@ enum Uncovered {
 
   /// Doses at a time that they aren't counted for.
   doses,
+
+  /// Blood oxygen, which Google doesn't share.
+  oxygen,
 }
+
+final _oxygen = RegExp(r'\b(oxygen|spo2|oximeter|saturation)\b');
 
 /// Nothing at all was recorded in the last four weeks.
 class NothingYet extends Reply {
@@ -133,6 +138,8 @@ Reply replyTo(
     medicines: data.medicines,
   );
   switch (kind) {
+    case QuestionKind.offTopic when _oxygen.hasMatch(plainWords(question)):
+      return const NotCovered(Uncovered.oxygen);
     case QuestionKind.emergency || QuestionKind.doctor || QuestionKind.offTopic:
       return Pointed(kind);
     case QuestionKind.meaning:
@@ -159,6 +166,8 @@ Reply replyTo(
       ' , ',
     );
   }
+  // Unless you keep it yourself, in a tracker of that name.
+  if (_oxygen.hasMatch(named)) return const NotCovered(Uncovered.oxygen);
   final time = AskedTime.of(named, book.today);
   if (time.isUnknown) return const NotCovered(Uncovered.time);
   // Without the time, "the day before yesterday" isn't before anything.

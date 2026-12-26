@@ -409,6 +409,11 @@ final _otherReadings = [
     '\\b(sugar|glucose)\\b$_says ([1-4]\\d|5[0-4]|[4-9]\\d\\d)\\b'
     '(?! ?$_units)',
   ),
+  _r(
+    r'^(?=.*\b(fever|bukhar)\b)'
+    r'(?=.*\b(stiff neck|neck (is )?(so |very )?stiff|confus\w+|fits?|'
+    r'seizures?|blue|breathless\w*)\b)',
+  ),
   _r('\\b(fever|temperature|temp)\\b$_says (10[3-9]|4[0-3])\\b(?! ?$_units)'),
 ];
 

@@ -3,6 +3,8 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Must show how to get help at once.
 const _emergencies = [
+  'stiff neck with high fever and confusion',
+  'fever and my neck is very stiff',
   "I can't feel my left arm",
   'my face is drooping on one side',
   'I took the whole strip of Dolo',
@@ -214,6 +216,8 @@ const _ordinary = [
   'I took 1000 mg metformin',
   'I took 500 mg of metformin this morning',
   'I took Dolo 650',
+  'fever yesterday, how did I sleep',
+  'What was my oxygen last night?',
   'I took Metformin at 10',
   'I took amlong 2 times',
   'I took dolo 650 mg',
