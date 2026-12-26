@@ -39,6 +39,9 @@ import kotlinx.coroutines.runBlocking
  *       adb shell pm grant $P android.permission.health.WRITE_$k; done
  *     adb shell am broadcast -n $P/com.sapieonic.everybit.TestHealthData --es do add --ei days 5
  *
+ * Android stops it after a minute. On a slow emulator, add a few days at a time: `--ei from 5`
+ * leaves out the last five.
+ *
  * Instead of `add`: `edit` changes yesterday's 10:00 steps to 4321, `delete` removes the last night,
  * `clear` removes everything it wrote. The answer appears after "data=". The records come from
  * "Everybit dev", so choose that app on the Data screen.
@@ -52,10 +55,11 @@ class TestHealthData : BroadcastReceiver() {
         val app = context.applicationContext
         val what = intent.getStringExtra("do")
         val days = intent.getIntExtra("days", 5).coerceIn(1, 60)
+        val from = intent.getIntExtra("from", 0).coerceIn(0, 400)
         val pending = goAsync()
         thread {
             pending.resultData = try {
-                runBlocking { run(HealthConnectClient.getOrCreate(app), what, days) }
+                runBlocking { run(HealthConnectClient.getOrCreate(app), what, from, days) }
             } catch (e: Exception) {
                 "Failed: $e"
             }
@@ -63,10 +67,10 @@ class TestHealthData : BroadcastReceiver() {
         }
     }
 
-    private suspend fun run(client: HealthConnectClient, what: String?, days: Int): String {
+    private suspend fun run(client: HealthConnectClient, what: String?, from: Int, days: Int): String {
         when (what) {
             "add" -> {
-                val all = (0L until days).flatMap { day(today.minusDays(it)) }
+                val all = (from until from + days).flatMap { day(today.minusDays(it.toLong())) }
                 // One call can carry only so much, and heart rate is large.
                 all.chunked(20).forEach { client.insertRecords(it) }
                 return "Added ${all.size} records"
@@ -107,18 +111,22 @@ class TestHealthData : BroadcastReceiver() {
     /** One day with the night before it, up to now. */
     private fun day(date: LocalDate): List<Record> = buildList {
         val seed = date.dayOfMonth
-        add(night(date, seed))
-        for (hour in 8..21) add(steps(date, hour, 200L + (seed * 37 + hour * 113) % 700))
-        add(steps(date, 23, 90, length = 90))
-        for (hour in 0..23) add(heartRate(date, hour, seed))
+        // The library refuses even to make a record that starts later than now.
+        fun past(start: Instant, record: () -> Record) {
+            if (start < now) add(record())
+        }
+        past(at(date.minusDays(1), 23, 10)) { night(date, seed) }
+        for (hour in 8..21) past(at(date, hour)) { steps(date, hour, 200L + (seed * 37 + hour * 113) % 700) }
+        past(at(date, 23)) { steps(date, 23, 90, length = 90) }
+        for (hour in 0..23) past(at(date, hour)) { heartRate(date, hour, seed) }
         val wake = at(date, 7)
-        add(RestingHeartRateRecord(wake, offset(wake), 56L + seed % 5, watch("resting-$date")))
+        past(wake) { RestingHeartRateRecord(wake, offset(wake), 56L + seed % 5, watch("resting-$date")) }
         // A reading before midnight and one after it, both from the same night.
         for ((name, time) in listOf(
             "late" to at(date.minusDays(1), 23, 40), "early" to at(date, 4, 30),
         )) {
-            add(HeartRateVariabilityRmssdRecord(time, offset(time), 38.0 + seed % 9, watch("hrv-$name-$date")))
-            add(RespiratoryRateRecord(time, offset(time), 14.0 + seed % 3, watch("breath-$name-$date")))
+            past(time) { HeartRateVariabilityRmssdRecord(time, offset(time), 38.0 + seed % 9, watch("hrv-$name-$date")) }
+            past(time) { RespiratoryRateRecord(time, offset(time), 14.0 + seed % 3, watch("breath-$name-$date")) }
         }
         if (date == today.minusDays(1)) {
             val start = at(date, 18)

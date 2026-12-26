@@ -90,6 +90,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
       remind: _remind,
     );
     final old = _old;
+    final phone = ref.read(remindersProvider);
     setState(() => _busy = true);
     LocalDay? from;
     final undo = await trySaving(messenger, () async {
@@ -98,7 +99,11 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
       from = first;
       return undo;
     });
-    if (undo != null && _remind && !(old?.remind ?? false)) await _askToShow();
+    if (undo != null && _remind && !(old?.remind ?? false)) {
+      // Only now is it clear what the permission is for.
+      await askToShowReminders(phone);
+      if (mounted) ref.invalidate(reminderAccessProvider);
+    }
     if (!mounted) return;
     setState(() => _busy = false);
     if (undo == null) return;
@@ -114,18 +119,6 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
           : '$name saved',
       undo: undo,
     );
-  }
-
-  /// Only now is it clear what the permission is for. A refusal shows on
-  /// Medicines, with the way to change it.
-  Future<void> _askToShow() async {
-    try {
-      final phone = ref.read(remindersProvider);
-      if (!(await phone.access()).allowed) await phone.askToShow();
-    } catch (_) {
-      // The medicine is saved. Medicines shows what the phone allows.
-    }
-    if (mounted) ref.invalidate(reminderAccessProvider);
   }
 
   Future<void> _stopOrStart() async {

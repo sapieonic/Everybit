@@ -375,17 +375,22 @@ class Repository {
           .map((s) => s == null ? null : DateTime.parse(s.value));
 
   /// When the oldest entry still here was saved, or null with no entries.
-  Stream<DateTime?> watchFirstEntrySaved() {
-    final first = db.entries.createdAt.min();
-    return (db.selectOnly(db.entries)..addColumns([first])).watchSingle().map((
-      r,
-    ) {
-      final ms = r.read(first);
-      return ms == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
-    });
-  }
+  /// When you first saved something that only a backup can bring back.
+  Stream<DateTime?> watchFirstSaved() => db
+      .customSelect(
+        'SELECT min(at) AS first FROM ('
+        'SELECT min(created_at) AS at FROM entries UNION ALL '
+        'SELECT min(created_at) FROM medicines UNION ALL '
+        'SELECT min(created_at) FROM doses)',
+        readsFrom: {db.entries, db.medicines, db.doses},
+      )
+      .watchSingle()
+      .map((r) {
+        final ms = r.read<int?>('first');
+        return ms == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+      });
 
   Future<void> setLastBackup(DateTime at) =>
       _set(_lastBackup, at.toUtc().toIso8601String());

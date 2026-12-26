@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import 'retry_busy.dart';
 import '../domain/day.dart';
 import '../domain/health.dart';
 import '../domain/medicine.dart';
@@ -307,6 +308,13 @@ class Explanations extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// The data was saved by a newer version of the app than this one.
+class NewerData implements Exception {
+  const NewerData();
+  @override
+  String toString() => 'This data was saved by a newer version of Everybit.';
+}
+
 @DriftDatabase(
   tables: [
     Trackers,
@@ -328,6 +336,14 @@ class EverybitDatabase extends _$EverybitDatabase {
   @override
   int get schemaVersion => 2;
 
+  /// Runs again when the widget or a reminder was saving at the same moment, so
+  /// [action] must only touch the database.
+  @override
+  Future<T> transaction<T>(
+    Future<T> Function() action, {
+    bool requireNew = false,
+  }) => retryBusy(() => super.transaction(action, requireNew: requireNew));
+
   @override
   MigrationStrategy get migration => MigrationStrategy(
     // In a transaction with the version number, so that a phone that dies
@@ -339,10 +355,7 @@ class EverybitDatabase extends _$EverybitDatabase {
     onUpgrade: (m, from, to) async {
       if (from > to) {
         // An older app must never "upgrade" a newer database.
-        throw StateError(
-          'This data was saved by a newer version of Everybit. '
-          'Install the newer version to open it.',
-        );
+        throw const NewerData();
       }
       // One step per version, all in a transaction with the version number, as
       // in onCreate.

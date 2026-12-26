@@ -44,10 +44,7 @@ void main() {
     final newer = await verifier.schemaAt(2);
     newer.rawDatabase.execute('PRAGMA user_version = 99');
     final db = EverybitDatabase(newer.newConnection());
-    await expectLater(
-      db.select(db.entries).get(),
-      throwsA(predicate((e) => '$e'.contains('newer version of Everybit'))),
-    );
+    await expectLater(db.select(db.entries).get(), throwsA(isA<NewerData>()));
     await db.close();
     final version = newer.rawDatabase.select('PRAGMA user_version');
     expect(version.single.values.single, 99);

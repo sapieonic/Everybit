@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import '../data/database.dart';
 import 'daily.dart';
@@ -19,6 +20,19 @@ import 'tracker_type.dart';
 // * The night you wake up from on D itself was over before most of D began. It
 //   can't be an effect of what you did on D, so it is never used for D.
 // * The current day has no such night yet, so the last habit day is yesterday.
+//
+// With night shifts this can skip a sleep: after a drink at 05:30, the sleep
+// from 08:00 to 15:00 ends on D itself. A daily summary knows only the day you
+// woke up, so the screen states the rule in place of guessing.
+//
+// Which nights are compared with which?
+//
+// Many habits start at some point, or belong to weekends. Your numbers also
+// drift over months and differ at weekends, without any help from the habit.
+// So a night is only compared with nights from the same two weeks, and weekday
+// nights only with weekday nights. Each such set gives one gap. Together they
+// are averaged, and a set counts for more when it has more nights on both
+// sides. A set with nights on one side only says nothing, and is left out.
 
 /// What to look for in a day. The [code] is stored in the database and in
 /// backups, so never change an existing one.
@@ -193,17 +207,91 @@ const linkOutcomes = [
   DayMetric.breathing,
 ];
 
-enum LinkState { tooEarly, noClearGap, clear }
+enum LinkState {
+  tooEarly,
+
+  /// The days with and without it are too different in other ways.
+  notComparable,
+  noClearGap,
+  clear,
+}
+
+/// The days with a habit, or those without it.
+class LinkSide {
+  LinkSide._(this.name, this.values, this.count, this.average);
+
+  final String name;
+
+  /// The number after each of these days, in order.
+  final List<double> values;
+
+  /// How many of them are in the [average]. As soon as there are enough days
+  /// to compare, only those with a match on the other side are.
+  final int count;
+
+  /// Null when there is no fair number to show.
+  final double? average;
+}
+
+typedef _Night = ({int day, double value, bool happened, bool weekend});
 
 /// Nights after days with a habit, next to nights after days without it.
 class LinkResult {
-  LinkResult._(
-    this.withName,
-    this.withoutName,
+  LinkResult._(this.outcome, this.withHabit, this.withoutHabit, this.state)
+    : _whyNot = null;
+  LinkResult._notComparable(
     this.outcome,
-    List<double> withValues,
-    List<double> withoutValues,
-  ) : comparison = Comparison(withoutValues, withValues);
+    this.withHabit,
+    this.withoutHabit,
+    this._whyNot,
+  ) : state = LinkState.notComparable;
+
+  factory LinkResult._of(
+    (String, String) names,
+    DayMetric outcome,
+    List<_Night> nights,
+  ) {
+    List<double> values(bool happened) => [
+      for (final n in nights)
+        if (n.happened == happened) n.value,
+    ];
+    final (yes, no) = (Group(values(true)), Group(values(false)));
+    LinkResult result(LinkState state, _Matched? m) => LinkResult._(
+      outcome,
+      LinkSide._(
+        names.$1,
+        yes.values,
+        m?.countWith ?? yes.count,
+        m == null ? yes.average : m.averageWith,
+      ),
+      LinkSide._(
+        names.$2,
+        no.values,
+        m?.countWithout ?? no.count,
+        m == null ? no.average : m.averageWithout,
+      ),
+      state,
+    );
+    if (yes.count < needed || no.count < needed) {
+      return result(LinkState.tooEarly, null);
+    }
+    final matched = _Matched(nights, (n) => (_stretch(n), n.weekend));
+    if (matched.strength < _strengthNeeded) {
+      return LinkResult._notComparable(
+        outcome,
+        LinkSide._(names.$1, yes.values, yes.count, null),
+        LinkSide._(names.$2, no.values, no.count, null),
+        _explainMismatch(nights),
+      );
+    }
+    final gap = shownGap(outcome, matched.averageWithout, matched.averageWith);
+    return result(
+      gap != 0 && matched.gap.isBeyond(errorsNeeded)
+          ? LinkState.clear
+          : LinkState.noClearGap,
+      matched,
+    );
+  }
 
   /// Days each side needs before the app says anything about a gap.
   static const needed = 10;
@@ -211,62 +299,161 @@ class LinkResult {
   /// How far back it looks.
   static const nights = 90;
 
-  final String withName;
-  final String withoutName;
-  final DayMetric outcome;
-  final Comparison comparison;
+  /// How long a stretch is, inside which nights are compared.
+  static const stretch = 14;
 
-  Group get withHabit => comparison.after;
-  Group get withoutHabit => comparison.before;
+  /// How many times its expected error a gap must be. A little less than for
+  /// trends, because matching the nights already takes away what misleads
+  /// most. In made-up days without any link, one to three in a hundred
+  /// comparisons still show one (test/false_claims_test.dart).
+  static const errorsNeeded = 2.5;
 
-  int get stillNeededWith => _toGo(withHabit);
-  int get stillNeededWithout => _toGo(withoutHabit);
-  static int _toGo(Group g) => g.count >= needed ? 0 : needed - g.count;
+  /// Eight matched nights on each side, or more of one and fewer of the other.
+  static const _strengthNeeded = 4.0;
 
-  LinkState get state {
-    if (stillNeededWith > 0 || stillNeededWithout > 0) {
-      return LinkState.tooEarly;
+  static int _stretch(_Night n) => (nights - 1 - n.day) ~/ stretch;
+
+  static String _explainMismatch(List<_Night> nights) {
+    if (_Matched(nights, (n) => n.weekend).strength >= _strengthNeeded) {
+      return 'The days with it and the days without it are mostly in '
+          'different weeks. So this can’t tell the habit from anything else '
+          'that changed over that time.';
     }
-    return comparison.isClear(atLeast: needed) &&
-            formatMetric(outcome, withHabit.average!) !=
-                formatMetric(outcome, withoutHabit.average!)
-        ? LinkState.clear
-        : LinkState.noClearGap;
+    double share(bool weekend) {
+      final some = nights.where((n) => n.weekend == weekend);
+      return some.isEmpty
+          ? 0
+          : some.where((n) => n.happened).length / some.length;
+    }
+
+    return share(true) > share(false)
+        ? 'This was mostly at weekends, so the app can’t tell the habit and '
+              'the weekend apart.'
+        : 'This was mostly on weekdays, so the app can’t tell the habit and '
+              'the working week apart.';
   }
+
+  final DayMetric outcome;
+  final LinkSide withHabit;
+  final LinkSide withoutHabit;
+  final LinkState state;
+  final String? _whyNot;
+
+  String get withName => withHabit.name;
+  String get withoutName => withoutHabit.name;
+
+  int get stillNeededWith => max(0, needed - withHabit.values.length);
+  int get stillNeededWithout => max(0, needed - withoutHabit.values.length);
+
+  /// Whether there are two averages that may be put side by side.
+  bool get isCompared =>
+      state == LinkState.clear || state == LinkState.noClearGap;
 
   String get headline => switch (state) {
     LinkState.tooEarly => 'Too early to say',
+    LinkState.notComparable => 'Can’t be compared fairly',
     LinkState.noClearGap => 'No clear difference',
     LinkState.clear =>
       outcome == DayMetric.asleepMinutes
-          ? 'You slept $_gap ${_up ? 'longer' : 'less'} the night after'
-          : '${healthLabel(outcome)} was $_gap ${_word()}',
+          ? 'You slept ${formatGap(outcome, _gap)} '
+                '${_gap > 0 ? 'longer' : 'less'} the night after'
+          : '${healthLabel(outcome)} was $difference the $_when after',
   };
 
-  String _word() => switch (outcome) {
-    DayMetric.deepMinutes ||
-    DayMetric.remMinutes ||
-    DayMetric.awakeMinutes => '${_up ? 'longer' : 'shorter'} the night after',
-    DayMetric.breathing => '${_up ? 'higher' : 'lower'} the night after',
-    _ => '${_up ? 'higher' : 'lower'} the day after',
+  String get _when => switch (outcome) {
+    DayMetric.restingHeartRate || DayMetric.variability => 'day',
+    _ => 'night',
   };
 
-  bool get _up => comparison.change > 0;
-  String get _gap => formatGap(outcome, comparison.change);
+  /// From the two averages on screen, so that all three agree.
+  double get _gap =>
+      shownGap(outcome, withoutHabit.average!, withHabit.average!);
+
+  /// How the days with it differ, such as "3 bpm lower". Null when nothing is
+  /// compared, or when both averages look the same.
+  String? get difference => isCompared
+      ? describeGap(outcome, withoutHabit.average!, withHabit.average!)
+      : null;
 
   String get detail => switch (state) {
     LinkState.tooEarly =>
       'A fair comparison needs $needed days on each side. Still needed: '
           '${[if (stillNeededWith > 0) '$stillNeededWith more for “$withName”', if (stillNeededWithout > 0) '$stillNeededWithout more for “$withoutName”'].join(', and ')}.',
+    LinkState.notComparable => _whyNot!,
+    LinkState.noClearGap when _gap == 0 =>
+      'Both averages are the same on these days.',
     LinkState.noClearGap =>
-      'The averages are $_gap apart. That is within your usual ups and downs '
-          'from day to day.',
+      'The averages are ${formatGap(outcome, _gap)} apart. That is within '
+          'your usual ups and downs from day to day.',
     LinkState.clear =>
       'The gap is bigger than your usual ups and downs. Something else that '
           'differed on those days could still be behind it.',
   };
 
   static const caution = 'A link, not proof';
+
+  /// The whole rule in one sentence.
+  static const rule =
+      'Each night is compared only with nights from the same two weeks, '
+      'weekdays with weekdays and weekends with weekends.';
+}
+
+/// Nights in sets that are alike apart from the habit. [setOf] names the set.
+class _Matched {
+  _Matched(List<_Night> nights, Object Function(_Night) setOf) {
+    final sets = <Object, List<_Night>>{};
+    for (final n in nights) {
+      (sets[setOf(n)] ??= []).add(n);
+    }
+    var (sumWith, sumWithout) = (0.0, 0.0);
+    final shares = <_Night, double>{};
+    for (final set in sets.values) {
+      final yes = [
+        for (final n in set)
+          if (n.happened) n,
+      ];
+      final no = [
+        for (final n in set)
+          if (!n.happened) n,
+      ];
+      if (yes.isEmpty || no.isEmpty) continue;
+      // Ten against ten tells much, nineteen against one hardly anything.
+      final weight = yes.length * no.length / set.length;
+      strength += weight;
+      countWith += yes.length;
+      countWithout += no.length;
+      for (final n in yes) {
+        shares[n] = weight / yes.length;
+        sumWith += n.value * weight / yes.length;
+      }
+      for (final n in no) {
+        shares[n] = -weight / no.length;
+        sumWithout += n.value * weight / no.length;
+      }
+    }
+    averageWith = sumWith / strength;
+    averageWithout = sumWithout / strength;
+    // Nights without a match don't move the gap, but they do tell how much
+    // nights vary.
+    gap = Gap.of([
+      for (final n in nights)
+        (
+          day: n.day,
+          value: n.value,
+          weight: (shares[n] ?? 0) / strength,
+          group: (n.happened ? 1 : 0) + (n.weekend ? 2 : 0),
+        ),
+    ]);
+  }
+
+  double strength = 0;
+  int countWith = 0;
+  int countWithout = 0;
+
+  /// These mean nothing while [strength] is 0.
+  late final double averageWith;
+  late final double averageWithout;
+  late final Gap gap;
 }
 
 /// Compares the nights after days with [habit] to the nights after days
@@ -279,8 +466,8 @@ LinkResult findLink(
   List<Tracker> trackers, {
   ClockFormat clock = clock24,
 }) {
-  final known = _askable(habit, days, trackers);
-  final yes = <double>[], no = <double>[];
+  final known = knownDays(habit, days, trackers);
+  final nights = <_Night>[];
   final first = days.length - LinkResult.nights;
   for (var i = first < 1 ? 1 : first; i < days.length; i++) {
     final evening = days[i - 1];
@@ -288,15 +475,21 @@ LinkResult findLink(
     if (value == null || !known(evening.day)) continue;
     final happened = habit.happenedOn(evening);
     if (happened == null) continue;
-    (happened ? yes : no).add(value);
+    nights.add((
+      // Stretches are counted back from the current day.
+      day: LinkResult.nights - days.length + i,
+      value: value,
+      happened: happened,
+      // The night before a free morning.
+      weekend: days[i].day.date.weekday >= DateTime.saturday,
+    ));
   }
-  final (withName, withoutName) = habit.names(trackers, clock);
-  return LinkResult._(withName, withoutName, outcome, yes, no);
+  return LinkResult._of(habit.names(trackers, clock), outcome, nights);
 }
 
 /// Before you had a tracker or used a tag, and after you hid the tracker, its
 /// absence says nothing. Those days are neither "with" nor "without".
-bool Function(LocalDay) _askable(
+bool Function(LocalDay) knownDays(
   Habit habit,
   List<DailySummary> days,
   List<Tracker> trackers,

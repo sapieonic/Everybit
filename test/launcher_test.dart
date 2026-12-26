@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' show DatabaseConnection;
 import 'package:drift/native.dart';
 import 'package:everybit/data/database.dart';
+import 'package:everybit/data/open_database.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/main.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,5 +63,19 @@ void main() {
     await tester.tap(find.text('Try again'));
     await tester.pumpAndSettle();
     expect(find.text('Water'), findsOneWidget);
+  });
+
+  testWidgets('an app that is too old never offers to start empty', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      Launcher(
+        open: ({bool fresh = false}) async =>
+            throw CannotOpenData(const NewerData()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('This version of Everybit is too old'), findsOneWidget);
+    expect(find.text('Start with an empty app'), findsNothing);
   });
 }

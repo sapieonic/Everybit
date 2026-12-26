@@ -43,10 +43,46 @@ String formatMetric(DayMetric m, double v) => switch (m) {
     '${_round(v, 1) > 0 ? '+' : ''}${formatNumber(_round(v, 1))} ${m.unit}',
 };
 
+/// The value that [formatMetric] shows, as a number.
+double shownValue(DayMetric m, double v) => switch (m) {
+  DayMetric.distance =>
+    v.round() >= 1000 ? _round(v / 1000, 1) * 1000 : _round(v, 0),
+  DayMetric.breathing ||
+  DayMetric.vo2max ||
+  DayMetric.weight ||
+  DayMetric.bodyFat ||
+  DayMetric.skinTemperature => _round(v, 1),
+  _ => _round(v, 0),
+};
+
+/// How far [to] is above [from], going by the values on screen. Worked out from
+/// the exact ones, "3 bpm" could stand next to 60 and 58.
+double shownGap(DayMetric m, double from, double to) =>
+    _round(shownValue(m, to) - shownValue(m, from), 1);
+
 /// The size of a gap between two values, without a sign: "38 min", "3 bpm".
 String formatGap(DayMetric m, double gap) {
   final text = formatMetric(m, gap.abs());
   return text.startsWith('+') ? text.substring(1) : text;
+}
+
+/// "3 bpm lower", "38 min longer", or null when both look the same.
+String? describeGap(DayMetric m, double from, double to) {
+  final gap = shownGap(m, from, to);
+  if (gap == 0) return null;
+  final word = m.unit == 'min'
+      ? (gap > 0 ? 'longer' : 'shorter')
+      : (gap > 0 ? 'higher' : 'lower');
+  return '${formatGap(m, gap)} $word';
+}
+
+/// "28 days (4 weeks)", "90 days (about 3 months)".
+String formatPeriod(int days) {
+  final weeks = days ~/ 7;
+  if (days % 7 == 0 && weeks > 0) {
+    return '$days days ($weeks ${weeks == 1 ? 'week' : 'weeks'})';
+  }
+  return days < 60 ? '$days days' : '$days days (about ${days ~/ 30} months)';
 }
 
 /// True for numbers that keep growing until midnight. The current day has only

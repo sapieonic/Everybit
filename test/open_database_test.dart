@@ -28,6 +28,25 @@ void main() {
     await repo.db.close();
   }
 
+  test('data from a newer version is told apart from broken data', () async {
+    await logWater();
+    final db = await openEverybit(dir, keys);
+    await db.customStatement('PRAGMA user_version = 99');
+    await db.close();
+    Future<bool> needsNewer() async {
+      try {
+        await openEverybit(dir, keys);
+      } on CannotOpenData catch (e) {
+        return e.needsNewerApp;
+      }
+      fail('opened');
+    }
+
+    expect(await needsNewer(), isTrue);
+    keys.keys.updateAll((_, _) => '0' * 64);
+    expect(await needsNewer(), isFalse);
+  });
+
   test('the file is encrypted and opens again with its key', () async {
     await logWater();
     for (final f in dir.listSync().whereType<File>()) {

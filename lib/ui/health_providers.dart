@@ -47,11 +47,14 @@ enum SyncStage {
 }
 
 class SyncState {
-  const SyncState(this.stage, [this.problem]);
+  const SyncState(this.stage, {this.problem, this.failed = const {}});
   final SyncStage stage;
 
   /// What went wrong the last time, or null.
   final HealthProblem? problem;
+
+  /// The kinds that could not be read, when the others could.
+  final Set<HealthKind> failed;
 }
 
 /// Keeps the saved copy fresh: when the app opens, and each time you come back
@@ -84,6 +87,16 @@ class HealthSyncNotifier extends Notifier<SyncState> {
     if (!ref.mounted) return null;
     if (await ref.read(healthStoreProvider).connection() == null) return null;
     return _follow((onOlder) => _sync.run(force: force, onOlder: onOlder));
+  }
+
+  /// Asks Android for data from before the last 30 days, and reads it if you
+  /// allow that. False if you didn't.
+  Future<bool> addOlder() async {
+    final source = ref.read(healthSourceProvider);
+    await source.requestHistory();
+    final allowed = (await source.access()).history == HistoryAccess.on;
+    if (allowed) sync(force: true).ignore();
+    return allowed;
   }
 
   /// Uses the data of another app from now on. Done as soon as the recent days
@@ -119,24 +132,40 @@ class HealthSyncNotifier extends Notifier<SyncState> {
     sync(force: true).ignore();
   }
 
-  int _active = 0;
+  /// How many calls wait for new data, and how many only for older days.
+  int _new = 0, _older = 0;
+
+  void _show() {
+    if (!ref.mounted) return;
+    state = SyncState(
+      _new > 0
+          ? SyncStage.reading
+          : _older > 0
+          ? SyncStage.readingOlder
+          : SyncStage.idle,
+      // The last problem stays on screen until this try has an answer.
+      problem: _new > 0 ? state.problem : _sync.problem,
+      failed: _new > 0 ? state.failed : _sync.failed,
+    );
+  }
 
   Future<HealthProblem?> _follow(
     Future<HealthProblem?> Function(void Function() onOlder) work,
   ) async {
     if (!ref.mounted) return null;
-    _active++;
-    // The last problem stays on screen until this try has an answer.
-    if (state.stage == SyncStage.idle) {
-      state = SyncState(SyncStage.reading, state.problem);
+    var older = false;
+    _new++;
+    _show();
+    try {
+      return await work(() {
+        older = true;
+        _new--;
+        _older++;
+        _show();
+      });
+    } finally {
+      older ? _older-- : _new--;
+      _show();
     }
-    final problem = await work(() {
-      if (ref.mounted) state = const SyncState(SyncStage.readingOlder);
-    });
-    _active--;
-    if (ref.mounted && _active == 0) {
-      state = SyncState(SyncStage.idle, problem);
-    }
-    return problem;
   }
 }

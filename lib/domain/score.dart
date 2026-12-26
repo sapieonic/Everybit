@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../data/health_store.dart' show DayNumbers;
 import 'daily.dart';
 import 'day.dart';
 import 'health.dart';
@@ -268,7 +269,10 @@ class Score {
   factory Score.of(ScoreRules rules, List<DailySummary> days, LocalDay day) {
     double? read(ScoreMeasure m) {
       final wanted = m.fromDayBefore ? day.addDays(-1) : day;
-      return days.where((d) => d.day == wanted).firstOrNull?.health[m.metric];
+      final health = days.where((d) => d.day == wanted).firstOrNull?.health;
+      if (health == null) return null;
+      return health[m.metric] ??
+          (m == ScoreMeasure.exercise && _wasRestDay(health, days) ? 0 : null);
     }
 
     final found = [
@@ -309,6 +313,17 @@ class Score {
     }
     return Score._(known > 0 && known * 2 >= asked ? total : null, parts);
   }
+
+  /// A day without a workout has no exercise number at all. It was a rest day
+  /// if the Fitbit measured something else that day, and workouts do reach the
+  /// app. Without that, the workout may only be missing.
+  static bool _wasRestDay(DayNumbers health, List<DailySummary> days) =>
+      health.keys.any(_isWorn) &&
+      days.any((d) => d.health.containsKey(DayMetric.exerciseMinutes));
+
+  /// Weight and body fat come from a scale or are typed in.
+  static bool _isWorn(DayMetric m) =>
+      m != DayMetric.weight && m != DayMetric.bodyFat;
 
   /// Splits [whole] by [weights] into whole numbers that add up to it.
   static List<int> _shareOut(int whole, List<int> weights) {

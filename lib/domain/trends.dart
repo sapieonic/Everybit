@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import '../data/database.dart';
 import 'daily.dart';
 import 'day.dart';
 import 'health.dart';
+import 'links.dart';
 import 'metrics.dart';
 import 'noise.dart';
 import 'summary.dart';
@@ -27,6 +30,10 @@ sealed class TrendMetric {
 
   /// A short form for the side of the chart.
   String formatAxis(double v) => format(v);
+
+  /// "3 bpm lower", or null when both look the same. Goes by the values on
+  /// screen, so that it always agrees with them.
+  String? describeChange(double from, double to);
 }
 
 class HealthTrend extends TrendMetric {
@@ -50,6 +57,9 @@ class HealthTrend extends TrendMetric {
     _ when metric.unit == 'min' => '${formatNumber(v)} min',
     _ => formatNumber(v),
   };
+  @override
+  String? describeChange(double from, double to) =>
+      describeGap(metric, from, to);
 }
 
 class TrackerTrend extends TrendMetric {
@@ -87,11 +97,24 @@ class TrackerTrend extends TrendMetric {
     TrackerType.yesNo => v == 1 ? 'Yes' : (v == 0 ? 'No' : ''),
     _ => formatNumber(v),
   };
+  @override
+  String? describeChange(double from, double to) {
+    double shown(double v) =>
+        isYesNo ? (v * 100).roundToDouble() : roundForReading(v);
+    final gap = roundForReading(shown(to) - shown(from));
+    if (gap == 0) return null;
+    final size = switch (tracker.type) {
+      TrackerType.yesNo => '${formatNumber(gap.abs())} percentage points',
+      TrackerType.rating => formatNumber(gap.abs()),
+      _ => formatAmount(gap.abs(), tracker.unit),
+    };
+    return '$size ${gap > 0 ? 'higher' : 'lower'}';
+  }
 }
 
 /// One metric over some days, with what can honestly be said about it.
 class Trend {
-  Trend._(this.metric, this.length, this.days, this.values);
+  Trend._(this.metric, this.length, this.days, this.values, this._logged);
 
   /// [days] must be in order without holes, and end on the current day.
   factory Trend.of(
@@ -103,9 +126,31 @@ class Trend {
     final end = metric.growsDuringDay ? days.length - 1 : days.length;
     final start = end - length < 0 ? 0 : end - length;
     final shown = days.sublist(start, end < 0 ? 0 : end);
-    return Trend._(metric, length, shown, [
-      for (final d in shown) metric.valueOn(d),
-    ]);
+    return Trend._(
+      metric,
+      length,
+      shown,
+      [for (final d in shown) metric.valueOn(d)],
+      switch (metric) {
+        TrackerTrend(:final tracker) when tracker.type == TrackerType.amount =>
+          _loggedOn(tracker, days, shown),
+        _ => null,
+      },
+    );
+  }
+
+  /// 1 for a day with an entry and 0 for a day without, or null before the
+  /// tracker was there.
+  static List<double?> _loggedOn(
+    Tracker t,
+    List<DailySummary> all,
+    List<DailySummary> shown,
+  ) {
+    final known = knownDays(Habit.logged(t.id), all, [t]);
+    return [
+      for (final d in shown)
+        if (!known(d.day)) null else d.trackers.containsKey(t.id) ? 1 : 0,
+    ];
   }
 
   /// Days with a value that the start and the end must each have before the
@@ -119,47 +164,96 @@ class Trend {
   /// One for each day, or null where it is missing.
   final List<double?> values;
 
+  /// Only for amounts. Going from a beer each day to one every other day
+  /// leaves the average of the days with a beer as it was.
+  final List<double?>? _logged;
+
   late final Group all = Group(values.nonNulls);
   double? get average => all.average;
 
-  /// The first and the last third of the period.
-  int get _part => length ~/ 3;
-  bool get longEnough => _part >= needed;
-  late final Comparison comparison = Comparison(
-    values.take(_part).nonNulls,
-    values.skip(values.length < _part ? 0 : values.length - _part).nonNulls,
-  );
+  /// How many days the start and the end of the period have: whole weeks, so
+  /// that both have the same number of weekends, and four of them at most.
+  late final int part = min(4, length ~/ 14) * 7;
+  bool get longEnough => part >= needed;
 
-  bool get enoughToCompare =>
+  Comparison _compare(List<double?>? v) {
+    Iterable<DayValue> some(bool Function(int) isIn) => [
+      if (v != null)
+        for (final (i, x) in v.indexed)
+          if (x != null && isIn(i)) (day: i, value: x),
+    ];
+    return Comparison(
+      some((i) => i < part),
+      some((i) => i >= days.length - part),
+    );
+  }
+
+  bool _isEnough(Comparison c) =>
       longEnough &&
-      values.length >= 2 * _part &&
-      comparison.before.count >= needed &&
-      comparison.after.count >= needed;
+      days.length >= 2 * part &&
+      c.before.count >= needed &&
+      c.after.count >= needed;
+
+  /// The averages at the start and at the end.
+  late final Comparison comparison = _compare(values);
+
+  /// The share of days it was logged on, at the start and at the end.
+  late final Comparison _daysLogged = _compare(_logged);
+
+  bool get hasAverages => _isEnough(comparison);
+  bool get _hasDaysLogged => _isEnough(_daysLogged);
+  bool get enoughToCompare => hasAverages || _hasDaysLogged;
+
+  /// "3 bpm lower" at the end than at the start, by the values on screen. Null
+  /// when they look the same or there are too few days.
+  String? get difference => hasAverages
+      ? metric.describeChange(
+          comparison.before.average!,
+          comparison.after.average!,
+        )
+      : null;
 
   /// Whether it went up or down by more than its usual ups and downs. A change
   /// too small to see in the numbers on screen is not worth a word either.
-  bool get hasChanged =>
-      enoughToCompare &&
-      comparison.isClear(atLeast: needed) &&
-      metric.format(comparison.before.average!) !=
-          metric.format(comparison.after.average!);
+  late final bool averageChanged =
+      difference != null && comparison.isClear(atLeast: needed);
+
+  /// Whether it was logged on clearly more or fewer days than before.
+  late final bool daysChanged =
+      _hasDaysLogged && _daysLogged.isClear(atLeast: needed);
+
+  bool get hasChanged => averageChanged || daysChanged;
 
   /// "Resting heart rate fell from 61 bpm to 58 bpm".
   String get headline {
     if (all.count == 0) return '${metric.label}: nothing in this time';
-    if (!hasChanged) {
-      return enoughToCompare
-          ? '${metric.label}: no clear change'
-          : metric.label;
+    if (averageChanged) {
+      final (from, to) = (
+        metric.format(comparison.before.average!),
+        metric.format(comparison.after.average!),
+      );
+      if (metric.isYesNo) {
+        return '${metric.label}: yes on $from of days, then on $to';
+      }
+      final up = comparison.after.average! > comparison.before.average!;
+      return '${metric.label} ${up ? 'rose' : 'fell'} from $from to $to'
+          '${_logged == null ? '' : ' on days you logged it'}';
     }
-    final word = comparison.change > 0 ? 'rose' : 'fell';
-    final (from, to) = (
-      metric.format(comparison.before.average!),
-      metric.format(comparison.after.average!),
-    );
-    return metric.isYesNo
-        ? '${metric.label}: yes on $from of days, then on $to'
-        : '${metric.label} $word from $from to $to';
+    if (daysChanged) {
+      final up = _daysLogged.after.average! > _daysLogged.before.average!;
+      return '${metric.label}: logged on ${up ? 'more' : 'fewer'} days';
+    }
+    return enoughToCompare ? '${metric.label}: no clear change' : metric.label;
+  }
+
+  /// "Logged on 14 of 14 days at the start, and on 7 of 14 at the end", or
+  /// null when that says nothing.
+  String? get daysText {
+    if (!_hasDaysLogged) return null;
+    String on(Group g) => '${g.values.where((v) => v == 1).length} of';
+    final (a, b) = (_daysLogged.before, _daysLogged.after);
+    return 'Logged on ${on(a)} ${a.count} days at the start, and on '
+        '${on(b)} ${b.count} at the end';
   }
 
   /// Says how sure the headline is, and why.
@@ -172,21 +266,35 @@ class Trend {
       return 'There are too few days yet to say whether it is changing. The '
           'start and the end of this time each need $needed.';
     }
-    return hasChanged
-        ? 'This compares the average of the first $_part days with the last '
-              '$_part. The gap is bigger than your usual ups and downs.'
-        : 'The first $_part days and the last $_part differ by no more than '
-              'your usual ups and downs.';
+    if (!hasChanged) {
+      return 'The first $part days and the last $part differ by no more than '
+          'your usual ups and downs.';
+    }
+    return [
+      if (averageChanged)
+        'This compares the average of the first $part days with the last '
+            '$part. The gap is bigger than your usual ups and downs.',
+      if (daysChanged) ...[
+        '$daysText.',
+        if (!averageChanged)
+          'That is more than your usual ups and downs. '
+              '${hasAverages ? 'The average on days you logged it shows no clear change.' : 'There are too few of those days to compare the averages.'}',
+      ],
+    ].join(' ');
   }
 
   /// "Average 7 h 2 min, from 26 of 28 days".
-  String get averageText => all.count == 0
-      ? ''
-      : metric.isYesNo
-      ? 'Yes on ${values.where((v) => v == 1).length} of the ${all.count} days '
-            'you answered'
-      : 'Average ${metric.format(average!)}, from ${all.count} of '
-            '${days.length} days';
+  String get averageText {
+    if (all.count == 0) return '';
+    if (metric.isYesNo) {
+      return 'Yes on ${values.where((v) => v == 1).length} of the '
+          '${all.count} days you answered';
+    }
+    final average = 'Average ${metric.format(this.average!)}';
+    return _logged == null
+        ? '$average, from ${all.count} of ${days.length} days'
+        : '$average on days you logged it (${all.count} of ${days.length})';
+  }
 }
 
 /// The range you are in on most days: the middle eight out of ten days.

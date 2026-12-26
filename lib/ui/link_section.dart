@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../domain/daily.dart';
+import '../domain/day.dart';
 import '../domain/explain_topics.dart';
 import '../domain/health.dart';
 import '../domain/links.dart';
@@ -309,39 +310,44 @@ class _Result extends StatelessWidget {
     final p = Palette.of(context);
     final averages = [r.withHabit.average, r.withoutHabit.average];
     final most = averages.nonNulls.fold(0.0, (a, b) => b > a ? b : a);
-    Widget side(String name, double? average, int count, Color colour) =>
-        LabelledBar(
-          name: name,
-          below: count == 1 ? '1 day' : '$count days',
-          value: average == null ? '–' : formatMetric(r.outcome, average),
-          fraction: average == null || most <= 0 ? null : average / most,
-          colour: colour,
-        );
+    Widget side(LinkSide s, Color colour) => LabelledBar(
+      name: s.name,
+      below: s.count == 1 ? '1 day' : '${s.count} days',
+      value: s.average == null ? '–' : formatMetric(r.outcome, s.average!),
+      fraction: s.average == null || most <= 0 ? null : s.average! / most,
+      colour: colour,
+    );
+    final dayStart = formatTime(
+      context,
+      DateTime.utc(2000, 1, 1, dayStartHour),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(r.headline, style: text.titleLarge),
         const SizedBox(height: 8),
-        side(r.withName, r.withHabit.average, r.withHabit.count, p.apricot),
-        side(
-          r.withoutName,
-          r.withoutHabit.average,
-          r.withoutHabit.count,
-          p.violet,
-        ),
-        const SizedBox(height: 8),
+        // Averages next to each other would look like an answer.
+        if (r.state != LinkState.notComparable) ...[
+          side(r.withHabit, p.apricot),
+          side(r.withoutHabit, p.violet),
+          const SizedBox(height: 8),
+        ],
         Text(r.detail),
         const SizedBox(height: 6),
-        const Text('${LinkResult.caution}.'),
-        const SizedBox(height: 6),
+        if (r.isCompared) ...[
+          const Text('${LinkResult.caution}.'),
+          const SizedBox(height: 6),
+        ],
         Text(
-          'Averages from the last '
-          '${LinkResult.nights} days. Days you logged nothing are left out.',
+          'From the last ${LinkResult.nights} days. ${LinkResult.rule} Nights '
+          'without a match and days you logged nothing are left out.\n\n'
+          'A day runs from $dayStart to $dayStart. It goes with the sleep you '
+          'wake up from on the next date. If you sleep by day, that may not be '
+          'the first sleep after it.',
           style: text.bodySmall,
         ),
-        // With too few days there is nothing to explain yet.
-        if (r.stillNeededWith == 0 && r.stillNeededWithout == 0)
-          ExplainButton(() => topicFromLink(r)),
+        // Without a comparison there is nothing to explain yet.
+        if (r.isCompared) ExplainButton(() => topicFromLink(r)),
       ],
     );
   }

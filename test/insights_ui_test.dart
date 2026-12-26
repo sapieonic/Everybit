@@ -323,7 +323,7 @@ void main() {
     testWidgets('the number and the time you choose are remembered', (
       tester,
     ) async {
-      await open(tester, pulse: -8);
+      await open(tester, pulse: -14);
       expect(find.textContaining('Time asleep'), findsWidgets);
       await choose(tester, 'What to show', 'Resting heart rate');
       expect(
@@ -411,6 +411,35 @@ void main() {
       await tester.pumpAndSettle();
       await tap(tester, find.text('Ask about your numbers'));
       expect(find.text('What changed this week?'), findsOneWidget);
+    });
+
+    testWidgets('a habit of weekends gets a reason in place of averages', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        also: (s) async {
+          final saved = s.entries.length;
+          for (var d = s.first; d.compareTo(today) < 0; d = d.addDays(1)) {
+            final free = const [5, 6].contains(d.date.weekday);
+            s.add(s.ateOut, d, 21, number: free ? 1 : 0);
+          }
+          await repo.db.batch(
+            (b) => b.insertAll(repo.db.entries, s.entries.skip(saved)),
+          );
+          await store.setPreference(
+            LinkChoice.key,
+            const LinkChoice(habit: Habit.yes('ate_out')).encode(),
+          );
+        },
+      );
+      expect(find.text('Can’t be compared fairly'), findsOneWidget);
+      expect(find.textContaining('mostly at weekends'), findsOneWidget);
+      expect(find.text('Ate out: yes'), findsNothing);
+      expect(find.text('A link, not proof.'), findsNothing);
+      // For anyone who sleeps by day.
+      expect(find.textContaining('A day runs from 04:00 to'), findsOneWidget);
+      expect(find.text('Explain'), findsOneWidget);
     });
 
     testWidgets('random days make no claim', (tester) async {
@@ -511,7 +540,7 @@ void main() {
   ) async {
     await start(
       tester,
-      size: const Size(320, 6000),
+      size: const Size(320, 8000),
       textScale: 2,
       before: () async {
         final s = SampleDays(last: today);
