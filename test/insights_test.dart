@@ -1065,4 +1065,24 @@ void main() {
       );
     },
   );
+
+  test('a change in litres fits the two numbers beside it', () {
+    final water = TrackerTrend(
+      Tracker(
+        id: 'w',
+        name: 'Water',
+        type: TrackerType.amount,
+        unit: 'ml',
+        sortOrder: 0,
+        showOnToday: true,
+        hidden: false,
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    expect(water.format(1216), '1.22 L');
+    expect(water.format(1234), '1.23 L');
+    expect(water.describeChange(1216, 1234), '10 ml higher');
+    expect(water.describeChange(996, 1004), isNotNull);
+    expect(water.describeChange(1001, 1003), isNull);
+  });
 }

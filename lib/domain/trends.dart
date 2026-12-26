@@ -93,8 +93,16 @@ class TrackerTrend extends TrendMetric {
   String format(double v) => switch (tracker.type) {
     TrackerType.yesNo => '${(v * 100).round()}%',
     TrackerType.rating => '${formatNumber(roundForReading(v))} of 5',
-    _ => formatAmount(roundForReading(v), tracker.unit),
+    _ => formatAmount(_asRead(v), tracker.unit),
   };
+
+  /// As exact as [format] shows it. Large volumes are shown in litres with two
+  /// decimals, so they are rounded to 10 ml.
+  double _asRead(double v) =>
+      v >= 1000 && tracker.unit?.trim().toLowerCase() == 'ml'
+      ? (v / 10).roundToDouble() * 10
+      : roundForReading(v);
+
   @override
   String formatAxis(double v) => switch (tracker.type) {
     TrackerType.yesNo => v == 1 ? 'Yes' : (v == 0 ? 'No' : ''),
@@ -102,8 +110,7 @@ class TrackerTrend extends TrendMetric {
   };
   @override
   String? describeChange(double from, double to) {
-    double shown(double v) =>
-        isYesNo ? (v * 100).roundToDouble() : roundForReading(v);
+    double shown(double v) => isYesNo ? (v * 100).roundToDouble() : _asRead(v);
     final gap = roundForReading(shown(to) - shown(from));
     if (gap == 0) return null;
     final size = switch (tracker.type) {
