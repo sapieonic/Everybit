@@ -1,10 +1,11 @@
 import 'dart:io';
 import 'dart:math';
 
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show ApplyInterceptor, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/medicine_store.dart';
+import 'package:everybit/data/retry_busy.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/doses.dart';
 import 'package:everybit/domain/medicine.dart';
@@ -333,7 +334,7 @@ void main() {
         NativeDatabase.createInBackground(
           File('${folder.path}/x.db'),
           setup: (db) => db.execute('PRAGMA busy_timeout = 5000'),
-        ),
+        ).interceptWith(RetryWhenBusy()),
       );
       final app = open(), reminder = open();
       final a = MedicineStore(app, now: () => now);
@@ -362,7 +363,7 @@ void main() {
         NativeDatabase.createInBackground(
           file,
           setup: (db) => db.execute('PRAGMA busy_timeout = 0'),
-        ),
+        ).interceptWith(RetryWhenBusy()),
       );
       final a = MedicineStore(app, now: () => now);
       final (m, _) = await a.create(draft(['21:00']));

@@ -55,23 +55,20 @@ Future<void> saveReminderButton(
       status,
     );
   }
-  await syncReminders(store, phone, now: now);
+  // Which others are overdue can't be told from here. ReminderReceiver.kt or
+  // the app will see to those.
+  await syncReminders(store, phone, now: now, careful: true);
 }
 
 /// Started by ReminderReceiver.kt after a restart, an update, or a change of
-/// the clock, the time zone or the exact time setting. With "all" in [args],
-/// it sets every reminder again.
+/// the clock, the time zone or the exact time setting.
 @pragma('vm:entry-point')
-Future<void> rebuildReminders(List<String> args) async {
+Future<void> rebuildReminders() async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   try {
     await withSavedData(
-      (db) => syncReminders(
-        MedicineStore(db),
-        PhoneReminders(),
-        all: args.contains('all'),
-      ),
+      (db) => syncReminders(MedicineStore(db), PhoneReminders(), all: true),
     );
   } finally {
     // Lets Android put the app back to sleep.

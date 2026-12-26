@@ -324,6 +324,58 @@ void main() {
     });
   });
 
+  test('after a pause, heart rate is read by the day and not as one batch of '
+      'changes', () async {
+    const heart = HealthKind.heartRate;
+    SourceRecord pulse(String id, int back, double bpm) => SourceRecord(
+      app: googleHealthApp,
+      id: id,
+      kind: heart,
+      start: t(back, 10),
+      end: t(back, 11),
+      detail: HeartDetail([(second: 0, bpm: bpm)]).encode(),
+    );
+    final calls = <String>[];
+    source.before = (call) async => calls.add(call);
+    Future<List<LocalDay>> days() async =>
+        (await store.days(today.addDays(-40), today.addDays(40))).entries
+            .where((e) => e.value[DayMetric.averageHeartRate] != null)
+            .map((e) => e.key)
+            .toList();
+
+    source.put(pulse('old', 20, 60));
+    await connect();
+    await sync.run();
+    calls.clear();
+    later(const Duration(hours: 5));
+    source.put(pulse('a', 0, 70));
+    await sync.run();
+    expect(calls, contains('changes heart_rate'));
+
+    later(const Duration(days: 9));
+    source.put(pulse('b', -1, 80));
+    source.put(pulse('c', -9, 90));
+    calls.clear();
+    source.reads.clear();
+    expect(await sync.run(), isNull);
+    expect(calls, isNot(contains('changes heart_rate')));
+    expect(calls, contains('changes steps'));
+    // Every day is there, and the old ones weren't read again.
+    expect(await days(), [
+      today.addDays(-20),
+      today,
+      today.addDays(1),
+      today.addDays(9),
+    ]);
+    expect(source.reads.where((r) => r.kind == heart), hasLength(1));
+
+    // After more than two weeks, the older days follow in pieces.
+    later(const Duration(days: 20));
+    source.put(pulse('d', -12, 95));
+    expect(await sync.run(), isNull);
+    expect(await days(), contains(today.addDays(12)));
+  });
+
   test('months of data that arrive at once are all read', () async {
     // Connected before Google Health was allowed to share.
     await connect();

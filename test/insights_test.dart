@@ -1045,4 +1045,17 @@ void main() {
       await repo.db.close();
     });
   });
+
+  test(
+    'numbers beside a chart are hours and minutes, not parts of an hour',
+    () {
+      const asleep = HealthTrend(DayMetric.asleepMinutes);
+      expect(
+        [
+          for (final v in [0.0, 45.0, 360.0, 410.0]) asleep.formatAxis(v),
+        ],
+        ['0 min', '45 min', '6 h', '6 h 50'],
+      );
+    },
+  );
 }

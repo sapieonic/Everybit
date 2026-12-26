@@ -63,6 +63,9 @@ class HealthSync {
   static const _daysBack = 30;
   static const _historyDaysBack = 365;
 
+  /// After a longer pause, heart rate is read by the day instead.
+  static const _changesOfHeartRate = Duration(days: 2);
+
   /// What went wrong the last time, or null.
   HealthProblem? get problem =>
       _failed.isEmpty ? _problem : _problem ?? HealthProblem.failed;
@@ -278,12 +281,24 @@ class HealthSync {
   ];
 
   Future<void> _syncKind(HealthKind kind, KindSync? sync) async {
-    if (sync != null && !sync.lapsed && await _readChanges(kind, sync)) return;
+    final away = sync == null ? Duration.zero : _now().difference(sync.at);
+    // Changes come in one batch with every single sample, so a week of heart
+    // rate would fill the phone's memory. Days are read page by page.
+    final tooMuch = kind == HealthKind.heartRate && away > _changesOfHeartRate;
+    if (sync != null && !sync.lapsed && !tooMuch) {
+      if (await _readChanges(kind, sync)) return;
+    }
 
     // Without a bookmark that works, start again with the last week. What is
     // older follows in pieces.
     final week = _today().addDays(1 - _firstDays);
-    final from = sync == null ? week : _later(week, sync.first);
+    // Only a pause: read from a little before it, and the rest is still good.
+    final paused =
+        tooMuch && !sync!.lapsed && away < const Duration(days: _pieceDays);
+    final start = paused
+        ? _earlier(week, _store.zone.dayOf(sync.at).addDays(-2))
+        : week;
+    final from = sync == null ? start : _later(start, sync.first);
     final read = await _read(kind, from);
     final KindSync after;
     if (sync == null) {
@@ -296,7 +311,7 @@ class HealthSync {
             // Anything older may have changed too. A bookmark lasts a month, so
             // one that fails sooner didn't expire: often there was simply too
             // much new data, such as months that Google Health added at once.
-            checked: from,
+            checked: paused ? null : from,
             lapsed: false,
           )
           // The day it stopped was read only in part, and those after it not
@@ -326,6 +341,8 @@ class HealthSync {
 
   LocalDay _today() => _store.zone.dayOf(_now());
   static LocalDay _later(LocalDay a, LocalDay b) => a.compareTo(b) > 0 ? a : b;
+  static LocalDay _earlier(LocalDay a, LocalDay b) =>
+      a.compareTo(b) < 0 ? a : b;
 
   /// Follows the bookmark, page by page. Returns false if it is of no use any
   /// more.

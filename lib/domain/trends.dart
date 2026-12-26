@@ -53,8 +53,11 @@ class HealthTrend extends TrendMetric {
   @override
   String formatAxis(double v) => switch (metric) {
     DayMetric.distance => format(v),
-    _ when metric.unit == 'min' && v >= 60 => '${formatNumber(v / 60)} h',
-    _ when metric.unit == 'min' => '${formatNumber(v)} min',
+    // "6 h 50", short enough to stand beside a chart.
+    _ when metric.unit == 'min' && v >= 60 => formatMinutes(
+      v,
+    ).replaceFirst(RegExp(r' min$'), ''),
+    _ when metric.unit == 'min' => formatMinutes(v),
     _ => formatNumber(v),
   };
   @override

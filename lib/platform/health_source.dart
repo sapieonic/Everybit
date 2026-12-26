@@ -113,10 +113,16 @@ abstract interface class HealthSource {
 /// Health Connect, through the `health` package. That package uses a preview
 /// version of Google's library, so nothing outside this file knows about it.
 class PhoneHealthSource implements HealthSource {
-  PhoneHealthSource({Health? health}) : _given = health {
+  PhoneHealthSource({Health? health, this._now = DateTime.now})
+    : _given = health {
     _life = AppLifecycleListener(onHide: () => _left++);
   }
   final Health? _given;
+  final DateTime Function() _now;
+
+  /// Whether days from more than 30 days ago may be asked for. Known after
+  /// [access].
+  bool _history = false;
   late final Health _health = _given ?? Health();
 
   /// Counts how often the app left the screen.
@@ -194,17 +200,19 @@ class PhoneHealthSource implements HealthSource {
     if (!await _health.isSkinTemperatureAvailable()) {
       supported.remove(HealthKind.skinTemperature);
     }
+    final history = !await _health.isHealthDataHistoryAvailable()
+        ? HistoryAccess.unavailable
+        : await _health.isHealthDataHistoryAuthorized()
+        ? HistoryAccess.on
+        : HistoryAccess.off;
+    _history = history == HistoryAccess.on;
     return HealthAccess(
       supported: supported,
       granted: {
         for (final kind in supported)
           if (await _health.hasPermissions([_types[kind]!]) ?? false) kind,
       },
-      history: !await _health.isHealthDataHistoryAvailable()
-          ? HistoryAccess.unavailable
-          : await _health.isHealthDataHistoryAuthorized()
-          ? HistoryAccess.on
-          : HistoryAccess.off,
+      history: history,
     );
   });
 
@@ -253,11 +261,19 @@ class PhoneHealthSource implements HealthSource {
     // both sides, longer than any one record, and the extra records are left
     // out.
     final sampled = _sampled.contains(kind);
+    var first = sampled ? from.subtract(_day) : from;
+    if (!_history) {
+      // Older records are only left out, but counting samples there, which the
+      // package does for heart rate, is refused by Android 14.
+      final oldest = _now().subtract(const Duration(days: 30));
+      if (first.isBefore(oldest)) first = oldest;
+      if (!first.isBefore(to)) return;
+    }
     final pages = kind == HealthKind.sleep
-        ? Stream.fromFuture(_guard(() => _nights(from, to)))
+        ? Stream.fromFuture(_guard(() => _nights(first, to)))
         : _pages(
             _types[kind]!,
-            sampled ? from.subtract(_day) : from,
+            first,
             sampled ? to.add(_day) : to,
           ).map((points) => _recordsFrom(kind, points));
     await for (final records in pages) {

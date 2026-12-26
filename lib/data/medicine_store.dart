@@ -7,7 +7,6 @@ import '../domain/reminder_plan.dart';
 import '../domain/tracker_type.dart' show InvalidValue;
 import 'database.dart';
 import 'repository.dart' show Repository, Undoable;
-import 'retry_busy.dart';
 
 /// What the medicine form hands over.
 class MedicineDraft {
@@ -59,15 +58,15 @@ class MedicineStore {
       ]);
 
   Stream<List<Medicine>> watchMedicines() => _inOrder().watch();
-  Future<List<Medicine>> medicines() => retryBusy(_inOrder().get);
+  Future<List<Medicine>> medicines() => _inOrder().get();
 
   Stream<List<Schedule>> watchSchedules() => db.select(db.schedules).watch();
-  Future<List<Schedule>> schedules() => retryBusy(db.select(db.schedules).get);
+  Future<List<Schedule>> schedules() => db.select(db.schedules).get();
 
   Stream<List<Dose>> watchDoses(LocalDay from, LocalDay to) =>
       _doses(from, to).watch();
   Future<List<Dose>> doses(LocalDay from, LocalDay to) =>
-      retryBusy(_doses(from, to).get);
+      _doses(from, to).get();
 
   SimpleSelectStatement<$DosesTable, Dose> _doses(LocalDay from, LocalDay to) =>
       db.select(db.doses)..where((d) => d.day.isBetweenValues('$from', '$to'));
@@ -77,8 +76,7 @@ class MedicineStore {
   )..where((s) => s.medicineId.equals(medicineId))).get();
 
   /// Saves everything in [work], or nothing.
-  Future<T> _together<T>(Future<T> Function() work) =>
-      retryBusy(() => db.transaction(work));
+  Future<T> _together<T>(Future<T> Function() work) => db.transaction(work);
 
   // Medicines ----------------------------------------------------------------
 
@@ -361,7 +359,7 @@ class MedicineStore {
     if (day.compareTo(_today) > 0) {
       throw InvalidValue('That day hasn’t come yet.');
     }
-    return retryBusy(() => _save(medicineId, day, due, status, when, at));
+    return _save(medicineId, day, due, status, when, at);
   }
 
   Future<Undoable> _save(
@@ -408,7 +406,7 @@ class MedicineStore {
 
   /// Makes a dose unanswered again.
   Future<Undoable> clearAnswer(Dose dose) async {
-    await retryBusy(() => _remove(dose.medicineId, dose.day, dose.due));
+    await _remove(dose.medicineId, dose.day, dose.due);
     return Undoable(() => _putBack(dose.medicineId, dose.day, dose.due, dose));
   }
 
