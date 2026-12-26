@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Personal health app plan</title>
+<meta name="claude:search" content="A plain-English plan for a personal health tracking app built with Flutter. You log food, drinks, medicines and anything else with your own trackers, and Fitbit data arrives through Health Connect. Swipe through nine phone mockups, tap the steps of a data flow diagram, and read the architecture, iPhone notes, AI options, tech stack and build order. Apricot, raspberry and midnight blue. Also known as an app blueprint, architecture explainer or design proposal.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lexend:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b0d14);--ink:light-dark(#2b0f1c,#ffe9de);--soft:light-dark(#6d4a57,#d3aeb0);--sun:light-dark(#ffc3a0,#4a1f2b);--hot:light-dark(#cf1846,#ff7d96);--onhot:light-dark(#fff,#2b0f1c);--line:light-dark(#ecd5cc,#4d2c38);--night:light-dark(#232a63,#20265a);--app:light-dark(#fff,#241119);--sleep:light-dark(#4a55b8,#98a2ff);--step:light-dark(#ffab7d,#c98468)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Lexend,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(36px,5vw,72px) max(16px,calc((100vw - 1240px)/2),4vw)}
+h1,h2,h3,p,ol,ul,dl,dd,figure{margin:0}
+h1{font-size:clamp(32px,4.6vw,52px);line-height:1.05;font-weight:700;letter-spacing:-.02em;max-width:18ch;text-wrap:balance}
+h2{font-size:clamp(26px,3.2vw,38px);line-height:1.12;font-weight:700;letter-spacing:-.015em;max-width:26ch;text-wrap:balance}
+h3{font-size:18px;line-height:1.3;font-weight:600}
+h2+p{margin-top:12px;max-width:66ch;color:var(--soft)}
+a{color:inherit;text-underline-offset:3px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+.sun{background:var(--sun)}.sun h2+p{color:var(--ink)}
+.night{background:var(--night);color:#fff}.night h2+p,.night dd{color:#d5d9ff}
+/* hero */
+#top{padding-bottom:28px}
+.lead{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px 48px;align-items:end}
+.lead p{max-width:60ch}
+.nav{display:flex;gap:8px;margin-top:16px}
+.nav button{width:48px;height:44px;border:2px solid var(--ink);background:none;border-radius:22px;font-size:20px;line-height:1}
+.phones{display:flex;gap:26px;overflow-x:auto;scroll-snap-type:x mandatory;margin:26px calc(-1*max(16px,calc((100vw - 1240px)/2),4vw)) 0;padding:6px max(16px,calc((100vw - 1240px)/2),4vw) 20px;scroll-padding-inline:max(16px,calc((100vw - 1240px)/2),4vw)}
+.phones figure{flex:0 0 272px;scroll-snap-align:start}
+figcaption{margin-top:14px;font-size:15px;line-height:1.45}figcaption b{display:block;font-size:17px}
+.ph{height:592px;border-radius:40px;background:#170910;padding:9px;box-shadow:0 18px 0 -8px rgb(43 15 28/.22)}
+.sc{height:100%;border-radius:32px;background:var(--app);overflow:hidden;display:flex;flex-direction:column;font-size:13px;line-height:1.4}
+.sc header{display:flex;justify-content:space-between;padding:10px 20px 0;font-weight:500}
+.in{flex:1;padding:12px 16px 0;display:flex;flex-direction:column;gap:12px}
+.in h3{font-size:20px;line-height:1.22;letter-spacing:-.01em}
+.in small{font-size:13px;color:var(--soft)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);text-align:center;padding:10px 6px 14px;border-top:1px solid var(--line);color:var(--soft)}
+.tabs b{color:var(--hot);font-weight:600}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+.row b{font-size:19px;font-weight:600;white-space:nowrap}.row b i{font-style:normal;font-size:13px;font-weight:400}
+.row span small{display:block}
+.sc svg{display:block;width:100%;height:auto}
+.dk{background:#1a1f4d;color:#fff}.dk small,.dk .tabs{color:#bcc3f5}.dk .tabs,.dk .row{border-color:#3b4287}.dk .tabs b{color:#ffc3a0}
+.big{font-size:40px;font-weight:700;line-height:1;letter-spacing:-.02em}
+.st{display:grid;grid-template-columns:52px 1fr 62px;gap:8px;align-items:center}.st i{height:10px;border-radius:5px;display:block}.st span:last-child{text-align:right}
+.sw{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-top:1px solid var(--line);font-size:14px}
+.sw i{width:38px;height:22px;border-radius:11px;background:var(--hot);position:relative;flex:none}.sw i::after{content:"";position:absolute;right:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--onhot)}
+.top{display:flex;justify-content:space-between;align-items:baseline}.top b{color:var(--hot);font-weight:600;font-size:14px}
+.say{background:color-mix(in srgb,var(--sun) 50%,transparent);border-radius:18px;padding:14px;font-size:14px;line-height:1.5}
+.btn{background:var(--hot);color:var(--onhot);border-radius:24px;text-align:center;padding:12px;font-weight:600;font-size:15px}
+.note{font-size:14px;margin-top:8px}
+/* diagrams */
+svg text{font-family:Lexend,"Segoe UI",system-ui,sans-serif;fill:currentColor}
+.flow{margin-top:28px}.flow svg{display:block;width:100%;height:auto;margin-inline:auto}
+#fw{display:none}#ft{max-width:400px}
+.steps{list-style:none;padding:0;display:grid;gap:6px}
+.steps button{display:grid;grid-template-columns:34px 1fr;gap:4px 10px;width:100%;height:100%;text-align:left;align-content:start;background:none;border:0;border-top:3px solid var(--line);padding:12px 6px 14px}
+.steps button b{font-size:17px;line-height:1.3}.steps button em{font-style:normal;grid-row:span 2;font-weight:700;font-size:24px;line-height:1.1;color:var(--hot)}
+.steps button span{font-size:15px;color:var(--soft)}
+.steps [aria-pressed=true]{border-color:var(--hot);background:color-mix(in srgb,var(--sun) 45%,transparent)}
+.flow{display:grid;grid-template-columns:minmax(0,1fr);gap:24px}
+@media(min-width:640px){.flow{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}}
+@media(min-width:1060px){#fw{display:block}#ft{display:none!important}.flow{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}}
+.ar{stroke:currentColor;stroke-width:2;fill:none}.on .ar{stroke:var(--hot);stroke-width:4;stroke-dasharray:9 7;animation:d .7s linear infinite}.on text{font-weight:600}
+.bx rect{fill:var(--bg);stroke:currentColor;stroke-width:2}.bx.me rect{fill:var(--hot);stroke:var(--hot)}.bx.me text{fill:var(--onhot)}.bx.on rect{stroke:var(--hot);stroke-width:5}.bx.me.on rect{stroke:currentColor}
+.chips{display:grid;grid-template-columns:1fr 1fr;gap:8px}.chips span{background:color-mix(in srgb,var(--sun) 50%,transparent);border-radius:16px;padding:10px 12px;font-weight:600;font-size:14px}.chips small{display:block;font-weight:400;color:var(--ink)}
+.fld{border-top:1px solid var(--line);padding:8px 0}.fld small{display:block}.fld b{font-size:16px;font-weight:600}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin-top:5px}.seg span{border:1.5px solid var(--line);border-radius:14px;padding:3px 10px}.seg .sel{background:var(--hot);border-color:var(--hot);color:var(--onhot);font-weight:600}
+.bar{display:grid;gap:4px}.bar p{display:flex;justify-content:space-between}.bar p b{font-size:16px}.bar i{display:block;height:18px;border-radius:6px;background:var(--sleep)}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:8px}.btn.alt{background:none;border:2px solid var(--hot);color:var(--hot);padding:10px}.duo .btn{padding:9px}
+#data .three{grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));column-gap:32px}
+.night .four li{border-color:#ffc3a0}.night .four li p{color:#d5d9ff}
+.night .bx rect{fill:#2f388a;stroke:#aab3ff}.night .bx.lt rect{stroke-dasharray:7 6;fill:none}.night .bx.me rect{fill:#ffc3a0;stroke:#ffc3a0}.night .bx.me text{fill:#2b0f1c}
+@keyframes d{to{stroke-dashoffset:-16}}
+.arch{display:grid;gap:28px 56px;margin-top:28px}
+.arch svg{width:100%;max-width:440px;height:auto;margin-inline:auto;display:block}
+@media(min-width:680px){.arch{grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);align-items:center}}
+dl.why{display:grid;gap:18px}dt{font-weight:600;font-size:18px}
+.four{list-style:none;padding:0;margin-top:26px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:22px 28px}
+.four li{border-top:3px solid var(--hot);padding-top:12px}.four li p{font-size:15px;color:var(--soft);margin-top:4px}
+.four strong{font-size:18px;line-height:1.3;display:block}
+.odd{margin-top:34px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:20px 32px}
+.odd p{font-size:15px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:28px 40px;margin-top:26px}
+.three ul{list-style:none;padding:0;margin-top:10px}.three li{padding:7px 0;border-top:1px solid color-mix(in srgb,currentColor 25%,transparent)}
+.three h3{font-size:20px}
+table{width:100%;border-collapse:collapse;margin-top:24px;font-size:15px}
+th{text-align:left;font-weight:600;padding:8px 14px 8px 0;border-bottom:2px solid var(--ink)}
+td{padding:11px 14px 11px 0;border-bottom:1px solid var(--line);vertical-align:top}td:nth-child(2){font-weight:600}td:nth-child(3){white-space:nowrap}
+.pl{list-style:none;padding:0;margin-top:24px}
+.pl li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) minmax(0,1.2fr);gap:6px 32px;padding:16px 0;border-top:1px solid color-mix(in srgb,currentColor 35%,transparent)}
+.pl b{font-size:18px;line-height:1.3}.pl span{font-size:15px}
+footer{font-size:14px;color:var(--soft)}footer p{max-width:90ch}footer p+p{margin-top:10px}
+@media(max-width:760px){.lead{grid-template-columns:minmax(0,1fr)}.pl li{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:5.5em;white-space:normal!important}.stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;font-weight:400;color:var(--soft)}}
+@media(prefers-reduced-motion:reduce){.on .ar{animation:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script></head><body>
+
+<section class="band sun" id="top">
+<div class="lead"><h1>One place to track everything about your health</h1>
+<div><p>Log food, drinks and anything else in a couple of taps, and add new things to track whenever you like. Your Fitbit fills in sleep, heart rate and steps each time you open the app. It all stays on your phone, with no server, no login and no monthly cost. Android comes first, and Flutter keeps an iPhone version possible.</p>
+<div class="nav"><button id="prev" aria-label="Previous screen">←</button><button id="next" aria-label="Next screen">→</button></div></div></div>
+
+<div class="phones" id="phones" tabindex="0" role="region" aria-label="Nine app screens">
+<figure><div class="ph"><div class="sc"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<div class="top"><small>26 Dec, synced 15:40</small><b>Sync</b></div><h3>1 litre of water to go, and dinner to log</h3>
+<svg id="day" viewBox="0 0 224 214" role="img" aria-label="One day on one line: sleep until 06:52, heart rate and hourly steps, with the times of meals, coffee and water below"></svg>
+<div><div class="row"><span>Water</span><b>1.5 <i>of 2.5 L</i></b></div>
+<div class="row"><span>Slept</span><b>7 h 14 <i>min</i></b></div></div>
+<div class="btn" style="margin-top:auto;margin-bottom:12px">Add</div>
+</div><div class="tabs"><b>Today</b><span>Trends</span><span>Trackers</span><span>Data</span></div></div></div>
+<figcaption><b>Today</b>What you logged and what your Fitbit measured, on the same line.</figcaption></figure>
+
+<figure><div class="ph"><div class="sc"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<div class="top"><h3>Add to today</h3><b>Close</b></div>
+<small>Time: 15:40. Tap to change.</small>
+<h3 style="font-size:15px">Your usuals</h3>
+<div class="chips"><span>Water<small>250 ml</small></span><span>Coffee<small>1 cup</small></span><span>Breakfast<small>poha, tea</small></span><span>Curd rice<small>1 bowl</small></span></div>
+<h3 style="font-size:15px">Something else</h3>
+<div class="chips"><span>Meal</span><span>Drink</span><span>Mood</span><span>Stomach</span><span>Note</span><span>New tracker</span></div>
+<div class="say" style="margin-top:auto;margin-bottom:16px;display:flex;justify-content:space-between"><span>Water, 250 ml added</span><b>Undo</b></div>
+</div></div></div>
+<figcaption><b>Add</b>One tap for the things you have often. Undo is right there.</figcaption></figure>
+
+<figure><div class="ph"><div class="sc"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<div class="top"><h3>New tracker</h3><b>Cancel</b></div>
+<div><div class="fld"><small>Name</small><b>Coffee</b></div>
+<div class="fld"><small>What do you record?</small><div class="seg"><span class="sel">Amount</span><span>Yes or no</span><span>Rating 1 to 5</span><span>Words</span></div></div>
+<div class="fld duo"><div><small>Unit</small><b>cup</b></div><div><small>Usual amount</small><b>1</b></div></div>
+<div class="fld"><small>Daily goal, if you want one</small><div class="seg"><span>None</span><span>At least</span><span class="sel">At most 3</span></div></div>
+<div class="sw">Show on Today<i></i></div></div>
+<div class="btn" style="margin-top:auto;margin-bottom:14px">Save tracker</div>
+</div><div class="tabs"><span>Today</span><span>Trends</span><b>Trackers</b><span>Data</span></div></div></div>
+<figcaption><b>New tracker</b>Start tracking something new in under a minute, with no code change.</figcaption></figure>
+
+<figure><div class="ph"><div class="sc dk"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<small>Last night, 23:10 to 06:52</small><div class="big">7 h 14 min</div><small>asleep, out of 7 h 42 min in bed</small>
+<svg id="hyp" viewBox="0 0 224 128" role="img" aria-label="Sleep stages through the night"></svg>
+<div id="stages" style="display:grid;gap:9px"></div>
+<div class="row" style="margin-top:4px"><span>Breathing rate<small>through the night</small></span><b>14.2 <i>/min</i></b></div>
+</div><div class="tabs"><b>Today</b><span>Trends</span><span>Trackers</span><span>Data</span></div></div></div>
+<figcaption><b>Sleep</b>Tap Slept on Today to see the stages and totals from your Fitbit.</figcaption></figure>
+
+<figure><div class="ph"><div class="sc"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<div class="top"><small>Last 28 nights</small><b>Explain</b></div><h3>After a late coffee, you slept 38 min less</h3>
+<div class="bar"><p><span>Last coffee before 15:00</span></p><i style="width:100%"></i><p><small>17 nights</small><b>7 h 20 min</b></p></div>
+<div class="bar"><p><span>Last coffee after 15:00</span></p><i style="width:91.4%;background:var(--hot)"></i><p><small>11 nights</small><b>6 h 42 min</b></p></div>
+<small>A link, not proof.</small>
+<h3 style="font-size:17px;margin-top:4px">Resting heart rate fell from 61 to 58</h3>
+<svg id="rhr" viewBox="0 0 224 132" role="img" aria-label="Resting heart rate over 28 days, falling from about 61 to 58"></svg>
+</div><div class="tabs"><span>Today</span><b>Trends</b><span>Trackers</span><span>Data</span></div></div></div>
+<figcaption><b>Trends</b>Links your habits to your sleep and heart rate.</figcaption></figure>
+
+<figure><div class="ph"><div class="sc"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<small>26 December</small><h3>1 of 2 taken today</h3>
+<div class="say"><b>Vitamin D</b><br>1 tablet, 09:00<br><small>Taken at 09:04</small></div>
+<div class="say"><b>Iron</b><br>1 tablet, 21:00<br><small>Reminder is on</small><div class="duo" style="margin-top:10px"><div class="btn">Taken</div><div class="btn alt">Skip</div></div></div>
+<div><div class="row"><span>Last 7 days<small>13 of 14 doses taken</small></span><b>93%</b></div></div>
+<small style="margin-top:auto;margin-bottom:16px">Dayline keeps a record and reminds you. It never suggests a dose.</small>
+</div><div class="tabs"><b>Today</b><span>Trends</span><span>Trackers</span><span>Data</span></div></div></div>
+<figcaption><b>Medicines</b>Added later, with its own screen because doses have a schedule.</figcaption></figure>
+
+<figure><div class="ph"><div class="sc"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<small>You asked</small><h3>Does coffee affect my sleep?</h3>
+<div class="say">On the 11 nights after a coffee past 15:00, you slept 6 h 42 min on average. On the other 17 nights it was 7 h 20 min.<br><br>These may be linked, but this isn’t proof. You also walked less on the late coffee days.</div>
+<div><div class="row"><span>Looked at</span><small>daily numbers only</small></div><div class="row"><span>Answered</span><small>on this phone</small></div></div>
+<div class="btn" style="margin-top:auto;margin-bottom:14px">Ask something else</div>
+</div><div class="tabs"><span>Today</span><b>Trends</b><span>Trackers</span><span>Data</span></div></div></div>
+<figcaption><b>Explain</b>Added last. AI puts a trend into words, only when you tap.</figcaption></figure>
+
+<figure><div class="ph"><div class="sc"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<h3 style="margin-top:12px">Choose what Fitbit data to add</h3><small>Dayline only reads this data and never changes it. Skip it and your own trackers still work.</small>
+<div><div class="sw">Steps and distance<i></i></div><div class="sw">Exercise<i></i></div><div class="sw">Sleep<i></i></div><div class="sw">Heart rate<i></i></div><div class="sw">Heart rate variability<i></i></div><div class="sw">Breathing rate<i></i></div><div class="sw">Data older than 30 days<i></i></div></div>
+<div class="btn" style="margin-top:auto;margin-bottom:22px">Continue to Health Connect</div>
+</div></div></div>
+<figcaption><b>First run</b>Shown when you connect Fitbit. Android then asks you to confirm in its own screen.</figcaption></figure>
+
+<figure><div class="ph"><div class="sc"><header><span>15:40</span><span>Dayline</span></header><div class="in">
+<h3>Last synced at 15:40</h3><small>Syncs each time you open the app.</small>
+<div><div class="row"><span>Steps</span><small>latest 15:32</small></div><div class="row"><span>Heart rate</span><small>latest 15:32</small></div><div class="row"><span>Sleep</span><small>today 06:52</small></div><div class="row"><span>Variability</span><small>today 06:52</small></div><div class="row"><span>Blood oxygen</span><small>not shared by Google</small></div><div class="row"><span>Your last backup</span><small>24 December</small></div></div>
+<div class="duo"><div class="btn">Sync now</div><div class="btn alt">Back up</div></div><small>Numbers look old? Open Google Health and pull down to sync your Fitbit.</small>
+</div><div class="tabs"><span>Today</span><span>Trends</span><span>Trackers</span><b>Data</b></div></div></div>
+<figcaption><b>Data</b>Shows how fresh each number is, and when you last backed up.</figcaption></figure>
+</div>
+<p class="note">“Dayline” is a working name, and all numbers in the screens are made up.</p>
+</section>
+
+<section class="band night" id="trackers"><h2>Track something new without changing the code</h2>
+<p>You set up a tracker once, with a name, a type, a unit and an optional goal. Each entry then saves the time, the value and a short note if you want one. Four types cover most habits.</p>
+<ul class="four">
+<li><strong>Amount</strong><p>Water in ml, coffee in cups, alcohol in drinks. The app adds them up for the day.</p></li>
+<li><strong>Yes or no</strong><p>Ate outside food, stretched, had a headache. Good for counting days.</p></li>
+<li><strong>Rating 1 to 5</strong><p>Mood, energy, how your stomach feels. Good for spotting patterns.</p></li>
+<li><strong>Words</strong><p>What you ate, “travel day”, “unwell”. These explain an odd number later.</p></li>
+</ul>
+<div class="odd">
+<div><h3>Keep meals simple at first</h3><p>Save what you ate, when, and a tag such as “outside food”. Counting calories needs a food database and far more effort at every meal.</p></div>
+<div><h3>Medicines are different</h3><p>They need a dose, a schedule, taken or skipped, and reminders. Give them their own screen instead of forcing them into a tracker.</p></div>
+<div><h3>Easy to correct</h3><p>Undo the last entry, edit any entry, or add one for yesterday. A log you can’t fix is a log you stop trusting.</p></div>
+<div><h3>Hide, don’t delete</h3><p>Hiding a tracker keeps its history. To change a unit, start a new tracker so that old numbers stay correct.</p></div>
+</div></section>
+
+<section class="band" id="flow"><h2>Two ways in: you log it, or your Fitbit measures it</h2>
+<p>You build only Dayline. Google already runs the Fitbit side. Tap a step to see it on the diagram.</p>
+<div class="flow"><svg id="fw" viewBox="0 0 1120 350" role="img" aria-label="Fitbit sends data to the Google Health app, which syncs with Google's cloud, then writes to Health Connect on the phone, which your app reads when you open it. You add your own entries straight into the app"></svg><svg id="ft" viewBox="0 0 380 716" role="img" aria-label="Fitbit sends data to the Google Health app, which syncs with Google's cloud, then writes to Health Connect on the phone, which your app reads when you open it. You add your own entries straight into the app"></svg>
+<ol class="steps" id="steps">
+<li><button aria-pressed="true"><em>1</em><b>Your Fitbit measures</b><span>It sends readings to the Google Health app over Bluetooth.</span></button></li>
+<li><button aria-pressed="false"><em>2</em><b>Google Health saves</b><span>The app keeps your data in your Google account. This part needs internet.</span></button></li>
+<li><button aria-pressed="false"><em>3</em><b>Google Health shares</b><span>About every 15 minutes, it copies your data into Health Connect.</span></button></li>
+<li><button aria-pressed="false"><em>4</em><b>Health Connect guards</b><span>It holds the data on your phone. Apps see only what you allow.</span></button></li>
+<li><button aria-pressed="false"><em>5</em><b>Dayline reads</b><span>Each time you open it. It picks up only what changed.</span></button></li>
+<li><button aria-pressed="false"><em>6</em><b>You add the rest</b><span>Food, drinks, mood and notes go straight in. This works without a Fitbit.</span></button></li>
+</ol></div></section>
+
+<section class="band night" id="inside"><h2>Inside your app: five simple parts, plus room for AI</h2>
+<p>Each part has one job and talks only to its neighbour. You can change a screen without touching how data comes in.</p>
+<div class="arch"><svg id="arch" viewBox="0 0 420 640" role="img" aria-label="Health Connect feeds Sync and you feed Quick log. Both go into the saved copy, then the daily summary. The summary feeds the screens and an optional AI part, all inside your app"></svg>
+<dl class="why">
+<div><dt>Quick log</dt><dd>Takes what you enter and saves it against one of your trackers. It never waits for Fitbit or a sync.</dd></div>
+<div><dt>Sync</dt><dd>Runs when you open the app, or when you tap Sync. It is the only part that talks to Health Connect. It asks “what changed since last time?” instead of reading everything again, which is what Google recommends to stay within its limits.</dd></div>
+<div><dt>Saved copy</dt><dd>A small locked database on your phone, holding your entries and the Fitbit data. Screens open instantly from it. You can fetch Fitbit data again, but your own entries exist only here, so this part also makes the backup file.</dd></div>
+<div><dt>Daily summary</dt><dd>Turns your entries and thousands of readings into simple daily numbers. A night’s sleep belongs to the day you wake up. Your own sleep or recovery score lives here, with rules you choose.</dd></div>
+<div><dt>Screens</dt><dd>Only draw what the summary gives them. They refresh by themselves when new data is saved.</dd></div>
+<div><dt>Explain, added later</dt><dd>The AI part. It reads the daily summary, never the raw readings, and hands back plain words. Nothing else depends on it, so the app works fully without it.</dd></div>
+<div><dt>No internet permission</dt><dd>Make sure the finished app doesn’t ask for it, and Android blocks the app from going online. Turn off Android’s automatic backup for the app too, and use your own backup file instead. Check again when you add AI, as libraries can add this permission.</dd></div>
+</dl></div></section>
+
+<section class="band" id="open"><h2>What happens when you open the app</h2>
+<p>You never wait for a sync. Saved numbers show first and you can log straight away, while new Fitbit data arrives behind them.</p>
+<ol class="four">
+<li><strong>See saved numbers</strong><p>Everything from last time appears at once, with the time of that sync.</p></li>
+<li><strong>Ask what changed</strong><p>The app hands Health Connect a bookmark from last time and gets back only new, edited or deleted records. If it synced a few minutes ago, it skips this.</p></li>
+<li><strong>Save and add up</strong><p>Changes go into the saved copy. Only the affected days are recalculated.</p></li>
+<li><strong>Update the screen</strong><p>Numbers and charts refresh on their own, and the app stores a new bookmark. Tap Sync to check again at any time.</p></li>
+</ol>
+<div class="odd">
+<div><h3>First sync</h3><p>There is no bookmark yet, so it reads your past data. By default that is the 30 days before you gave permission. With the extra history permission, it can go further back.</p></div>
+<div><h3>No sync for 30 days</h3><p>The bookmark expires if you don’t use it for 30 days. At your next sync, the app rereads the missing days and starts a new one.</p></div>
+<div><h3>Steps counted twice</h3><p>Your phone can count steps too. Keep only the records that came from Google Health. The <code>health</code> package can’t filter by app when it asks, so Sync does it after reading.</p></div>
+<div><h3>Deleted records</h3><p>Health Connect sends only the ID of a deleted record. Save each ID with its type and day, or you won’t know which day to recalculate.</p></div>
+<div><h3>Permission removed</h3><p>You can switch off access at any time. The app should say which data is off and link to the setting. Your own trackers carry on.</p></div>
+<div><h3>Lost or new phone</h3><p>Your entries come back only from your backup file. Lock it with a password you choose, save it wherever you like, and let the app remind you when the last one is a week old.</p></div>
+</div></section>
+
+<section class="band sun" id="data"><h2>What you log, what Fitbit adds, and what’s missing</h2>
+<div class="three">
+<div><h3>You log it</h3><ul><li>Meals and snacks</li><li>Water, tea, coffee, alcohol</li><li>Mood, energy, stomach</li><li>Symptoms and short notes</li><li>Medicines, later</li><li>Anything else you think of</li></ul></div>
+<div><h3>Fitbit adds it</h3><ul><li>Steps, distance, floors</li><li>Exercise and total calories</li><li>Sleep and sleep stages</li><li>Heart rate and resting heart rate</li><li>Heart rate variability</li><li>Breathing rate, skin temperature</li><li>VO2 max, weight, body fat</li></ul></div>
+<div><h3>Dayline works it out</h3><ul><li>Links, such as late coffee and sleep</li><li>Your own sleep score</li><li>Your own recovery score</li><li>What is normal for you</li></ul><p class="note">Google doesn’t share its own scores, so yours won’t match them.</p></div>
+<div><h3>Not in Health Connect</h3><ul><li>Blood oxygen (SpO2)</li><li>Active Zone Minutes</li><li>ECG readings</li></ul><p class="note">Google Health doesn’t pass these on. Google’s online Health API has them, but needs a sign-in and internet. Add it later only if you miss them.</p></div>
+</div></section>
+
+<section class="band night" id="ai"><h2>Room for AI, on your terms</h2>
+<p>Your app does the maths. The AI only puts the results into words. That keeps the numbers right and makes the AI easy to swap.</p>
+<div class="three">
+<div><h3>Prepare this now</h3><ul><li>Save one tidy summary for each day</li><li>Keep your notes in it, such as “travel” or “unwell”</li><li>Leave one empty slot called Explain, switched off</li><li>Save each answer with the numbers it used</li></ul></div>
+<div><h3>Start with AI on the phone</h3><ul><li>Uses Gemini Nano, Google’s small model in Android</li><li>Needs a little Kotlin, as the Flutter plugin can’t generate text yet</li><li>Your numbers stay on the phone</li><li>Works offline, with no cost per question</li><li>Needs a supported phone, including the Pixel 9, 10 and 11</li><li>Best for short, simple explanations</li></ul></div>
+<div><h3>Online AI is a later option</h3><ul><li>Better at long or tricky questions</li><li>Works on any phone</li><li>Your daily numbers leave the phone</li><li>Needs internet permission, a key and a small payment per use</li><li>Should ask you before each send</li></ul></div>
+</div>
+<div class="odd">
+<div><h3>Good questions</h3><p>“What changed this week?” “Do I sleep worse after outside food?” “What does heart rate variability mean?”</p></div>
+<div><h3>Questions to avoid</h3><p>“Am I ill?” or “Should I change my medicine?” The app should point you to a doctor instead.</p></div>
+<div><h3>Only when you ask</h3><p>AI runs only when you tap Explain. It never works in the background or sends alerts. Medicine reminders don’t use AI.</p></div>
+</div></section>
+
+<section class="band sun" id="iphone"><h2>Android now, iPhone when you want it</h2>
+<p>Flutter lets both phones share most of the app. The Fitbit and AI parts are the ones that differ, so keep each behind a small, clean boundary from day one.</p>
+<div class="three">
+<div><h3>Shared by both</h3><ul><li>All your trackers and entries</li><li>The saved copy and daily summary</li><li>Every screen and chart</li><li>The backup file, which also moves your log to a new phone</li></ul></div>
+<div><h3>Different on iPhone</h3><ul><li>Fitbit data comes through Apple Health. Google Health has been able to send it since August 2026</li><li>No “what changed” sync in the <code>health</code> package, so reread recent days</li><li>Heart rate variability uses another formula, so never mix the two in one trend</li><li>Gemini Nano is Android only</li></ul></div>
+<div><h3>Before you start it</h3><ul><li>Check on a real iPhone which Fitbit data arrives. Some types don’t</li><li>Get a Mac with Xcode, which iPhone builds need</li><li>Finish the Android app first</li></ul></div>
+</div></section>
+
+<section class="band" id="stack"><h2>The tools I recommend</h2>
+<p>Latest stable versions on 26 December 2026. Their listed requirements all accept Flutter 3.50. I haven’t built them together yet.</p>
+<table class="stack"><thead><tr><th>Job</th><th>Pick</th><th>Version</th><th>Why</th></tr></thead><tbody id="tb"></tbody></table>
+<div class="odd">
+<div><h3>Old advice to skip</h3><p>Many tutorials use Flutter’s built-in Material library, <code>sqlcipher_flutter_libs</code> or the Fitbit Web API. All three are now deprecated or retired.</p></div>
+<div><h3>One thing to watch</h3><p>The <code>health</code> package uses a preview (alpha) version of Google’s Health Connect library. Keep all its code in the Sync part, so that swapping it, or adding iPhone, is easy.</p></div>
+<div><h3>Your phone</h3><p>Android 15 or newer is the easy choice. Reading data older than 30 days also works on Android 14 with recent system updates. AI on the phone needs a <a href="https://developers.google.com/ml-kit/genai">supported model</a>.</p></div>
+<div><h3>Your computer</h3><p>You need Android SDK 37 and the Android Gradle Plugin 9.1 or newer. The <code>health</code> package won’t build without them.</p></div>
+</div></section>
+
+<section class="band sun" id="plan"><h2>Build it in this order</h2>
+<ol class="pl">
+<li><b>Trackers, quick log and backup</b><span>Build Today, Add and New tracker, with the saved copy underneath. Add backup and restore before you rely on it.</span><span>Done when you have logged food and drinks for a week, and a backup restores on a fresh install.</span></li>
+<li><b>Bring in Fitbit</b><span>In Google Health, open Connections, then Partner apps, and let it write to Health Connect. Then build the first-run and Data screens, with sync on open.</span><span>Done when the numbers match Google Health for three days.</span></li>
+<li><b>One day, one line</b><span>Put your entries and the Fitbit data together on Today, then build Sleep. Leave the empty Explain slot.</span><span>Done when the app opens instantly in flight mode.</span></li>
+<li><b>Trends and links</b><span>Compare days with and without a habit. Then add your own score, with rules you can explain.</span><span>Done when it answers one real question, with at least 10 days on each side.</span></li>
+<li><b>Medicines and reminders</b><span>Add doses, schedules, taken or skipped, and reminders.</span><span>Done when reminders arrive on time for a week, even after a restart.</span></li>
+<li><b>Explain with AI</b><span>Fill the Explain slot with AI on the phone. Try it on trends you already understand.</span><span>Done when its words match the numbers in ten test questions.</span></li>
+<li><b>Home screen widget</b><span>Log your usuals without opening the app, and see today’s numbers with the last sync time.</span><span>Done when a tap on Water saves the entry.</span></li>
+</ol>
+<p style="margin-top:20px;max-width:66ch"><b>Need medicines sooner?</b> Build them second. They don’t depend on Fitbit.</p>
+<p style="margin-top:20px;max-width:66ch"><b>Installing it is simple.</b> Plug in your phone and install over USB. Google’s new developer checks don’t apply to USB installs, so you need no Play Store account and no review.</p></section>
+
+<footer class="band"><p>Checked against: <a href="https://support.google.com/googlehealth/answer/14506680">what Google Health shares</a>, <a href="https://developers.google.com/health/data-management/sync/local-datastores">how it syncs</a>, <a href="https://developer.android.com/health-and-fitness/health-connect/sync-data">Health Connect sync guide</a>, <a href="https://developer.android.com/health-and-fitness/health-connect/rate-limiting">Health Connect limits</a>, <a href="https://developer.android.com/health-and-fitness/health-connect/read-data">Health Connect history rules</a>, <a href="https://pub.dev/packages/health">health package</a>, <a href="https://pub.dev/packages/google_mlkit_genai_prompt">Flutter AI plugin status</a>, <a href="https://www.macrumors.com/2026/08/03/fitbit-apple-health-syncing/">Fitbit data in Apple Health</a>, <a href="https://docs.flutter.dev/release/whats-new">Flutter 3.50</a>, <a href="https://developer.android.com/developer-verification/guides/faq">Android install rules</a>, <a href="https://developers.google.com/ml-kit/genai">AI on Android</a>.</p>
+<p>This app would be for personal insight, not medical advice.</p></footer>
+
+<script>{
+const $=i=>document.getElementById(i),P=$('phones');
+const go=d=>P.scrollBy({left:d*298,behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'});
+$('prev').onclick=()=>go(-1);$('next').onclick=()=>go(1);
+P.addEventListener('keydown',e=>{const d={ArrowLeft:-1,ArrowRight:1}[e.key];if(d){e.preventDefault();go(d)}});
+const T=(x,y,s,a='start',z=13,o='')=>`<text x="${x}" y="${y}" text-anchor="${a}" font-size="${z}" ${o}>${s}</text>`;
+const line=p=>'M'+p.map(q=>q.map(n=>n.toFixed(1)).join(' ')).join('L');
+// Today: 24 hours on one line
+const X=h=>4+h*9,hr=[54,53,52,52,53,54,57,74,88,76,71,70,82,96,80,72],step=[420,910,310,180,640,1820,760,350,850];
+$('day').innerHTML=`<rect x="4" y="8" width="${6.87*9}" height="130" rx="8" fill="var(--sleep)" opacity=".28"/>`+T(12,26,'Asleep')
++step.map((s,i)=>`<rect x="${X(i+7)+1}" y="${138-s/1820*52}" width="7" height="${s/1820*52}" rx="2" fill="var(--step)"/>`).join('')
++`<path d="${line(hr.map((b,i)=>[X(i+(i==15?.66:.5)),116-(b-50)*1.7]))}" fill="none" stroke="var(--hot)" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(15.66)}" cy="${116-22*1.7}" r="5" fill="var(--hot)"/>`+T(X(15.66)+10,82,'72 bpm')
++`<path d="M4 138H220" stroke="currentColor" opacity=".4"/>`+[0,6,12,18].map(h=>T(X(h),156,String(h).padStart(2,'0')+':00')).join('')
++[['Meals',[8,13.2],'var(--step)'],['Coffee',[8.4,14.2],'var(--hot)'],['Water',[7.2,9.4,11,12.4,13.6,15.1],'var(--sleep)']].map(([n,t,c],i)=>T(4,176+i*17,n)+t.map(h=>`<circle cx="${X(h)}" cy="${172+i*17}" r="5" fill="${c}"/>`).join('')).join('');
+// Sleep stages, in minutes
+const C={A:['Awake','#ff8fa3',8],R:['REM','#ffc3a0',36],L:['Light','#8d98f5',64],D:['Deep','#5563d8',92]};
+const N='L20 D30 L38 R18 A6 L42 D24 L30 R32 A8 L45 D18 L25 R40 A14 L38 R34'.split(' ').map(s=>[s[0],+s.slice(1)]);
+let m=0;const tot={A:0,R:0,L:0,D:0};
+$('hyp').innerHTML=N.map(([s,n])=>{const x=m/462*224;m+=n;tot[s]+=n;return `<rect x="${x}" y="${C[s][2]}" width="${n/462*224-1}" height="20" rx="3" fill="${C[s][1]}"/>`}).join('')+T(0,127,'23:10')+T(224,127,'06:52','end');
+const hm=n=>`${Math.floor(n/60)} h ${String(Math.round(n%60)).padStart(2,'0')}`;
+$('stages').innerHTML=Object.keys(C).map(k=>`<div class="st"><span>${C[k][0]}</span><i style="width:${tot[k]/238*100}%;background:${C[k][1]}"></i><span>${hm(tot[k])}</span></div>`).join('');
+// Trends
+const R=[61,62,61,60,61,61,61,61,60,60,61,60,60,60,59,60,59,59,60,59,59,58,59,58,57,58,58,58],ry=v=>18+(62-v)*17;
+$('rhr').innerHTML=[62,60,58].map(v=>`<path d="M22 ${ry(v)}H224" stroke="currentColor" opacity=".18"/>`+T(0,ry(v)+4,v)).join('')+`<path d="${line(R.map((v,i)=>[28+i*7,ry(v)]))}" fill="none" stroke="var(--hot)" stroke-width="3" stroke-linejoin="round"/><circle cx="217" cy="${ry(58)}" r="5" fill="var(--hot)"/>`+T(22,128,'29 Nov')+T(224,128,'26 Dec','end');
+// Diagrams
+const box=([x,y,w,h,t,s,k='',n=''])=>`<g class="bx ${k}" data-s="${n}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/>${T(x+w/2,y+h/2-3,t,'middle',16,'font-weight="600"')}${T(x+w/2,y+h/2+18,s,'middle')}</g>`;
+const arr=([x,y,u,v,t,tx,ty,a,n=''])=>{const d=x==u?(v>y?`M${u-6} ${v-9}L${u} ${v-1}L${u+6} ${v-9}`:`M${u-6} ${v+9}L${u} ${v+1}L${u+6} ${v+9}`):`M${u-9} ${v-6}L${u-1} ${v}L${u-9} ${v+6}`;return `<g data-s="${n}"><path class="ar" d="M${x} ${y}L${u} ${v}"/><path class="ar" style="stroke-dasharray:none" d="${d}"/>${T(tx,ty,t,a)}</g>`};
+const area=(x,y,w,h,t,ty)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="28" fill="currentColor" fill-opacity=".07" stroke="currentColor" stroke-width="2" stroke-dasharray="3 6"/>${T(x+22,ty,t,'start',14,'font-weight="600"')}`;
+$('fw').innerHTML=area(250,108,862,234,'Your Android phone',324)
++[[160,230,290,230,'Bluetooth',206,218,'middle','1'],[350,180,350,82,'uploads',340,150,'end','2'],[450,82,450,180,'sends back',461,150,'start','2'],[510,230,645,230,'every 15 min',576,218,'middle','3'],[815,230,935,230,'when you open it',874,218,'middle','5'],[1012,82,1012,180,'a few taps',1023,99,'start','6']].map(arr).join('')
++[[8,180,152,100,'Your Fitbit','measures','','1'],[290,10,220,72,'Google’s cloud','your Google account','','2'],[290,180,220,100,'Google Health app','already installed','','2 3'],[645,180,170,100,'Health Connect','built into Android','','3 4'],[935,180,155,100,'Dayline','the app you build','me','5 6'],[935,10,155,72,'You','food, drinks, notes','','6']].map(box).join('');
+$('ft').innerHTML=area(8,130,364,482,'Your Android phone',592)
++[[95,80,95,190,'Bluetooth',105,112,'start','1'],[238,190,238,82,'uploads',229,112,'end','2'],[290,82,290,190,'sends back',300,112,'start','2'],[190,262,190,340,'about every 15 min',204,306,'start','3'],[190,412,190,490,'when you open the app',204,456,'start','5'],[190,636,190,562,'a few taps',204,628,'start','6']].map(arr).join('')
++[[8,8,160,72,'Your Fitbit','measures','','1'],[200,8,172,72,'Google’s cloud','your Google account','','2'],[40,190,300,72,'Google Health app','already installed','','2 3'],[40,340,300,72,'Health Connect','built into Android','','3 4'],[40,490,300,72,'Dayline','the app you build','me','5 6'],[40,636,300,72,'You','food, drinks, notes','','6']].map(box).join('');
+$('arch').innerHTML=area(6,112,408,522,'Your app',616)
++[[116,76,116,150,'what changed',126,102,'start'],[304,76,304,150,'a few taps',314,102,'start'],[116,222,116,266,'readings',126,249,'start'],[304,222,304,266,'entries',314,249,'start'],[210,338,210,382,'both together',222,365,'start'],[304,454,304,498,'daily numbers',294,481,'end'],[116,454,116,498,'',0,0,'start'],[196,534,224,534,'',0,0,'start']].map(arr).join('')
++[[36,4,160,72,'Health Connect','outside your app'],[224,4,160,72,'You','food, drinks, notes'],[36,150,160,72,'Sync','when you open it'],[224,150,160,72,'Quick log','your own trackers'],[40,266,340,72,'Saved copy','drift, locked SQLite database'],[40,382,340,72,'Daily summary','plain Dart, easy to test'],[36,498,160,72,'Explain','AI, added later','lt'],[224,498,160,72,'Screens','fl_chart, Riverpod','me']].map(box).join('');
+const B=[...$('steps').querySelectorAll('button')],pick=i=>{B.forEach((b,j)=>b.setAttribute('aria-pressed',j==i));document.querySelectorAll('.flow [data-s]').forEach(g=>g.classList.toggle('on',g.dataset.s.split(' ').includes(String(i+1))))};
+B.forEach((b,i)=>b.onclick=()=>pick(i));pick(0);
+$('tb').innerHTML=[['App framework','Flutter + Dart','3.50.4 + 3.14.4','Newest stable release, from 21 December.'],['Look and feel','material_ui','1.14.0','The new home of Material design. New Flutter projects use it by default.'],['Read Health Connect','health','14.0.0','The most used choice, with about 304,000 downloads a month. It can fetch only what changed.'],['Saved copy','drift + sqlite3','2.36.0 + 3.9.4','A typed database that tells screens when data changes. Supports encryption.'],['Keep the key safe','flutter_secure_storage','11.2.0','Stores the database key in Android’s protected storage.'],['Connect the parts','flutter_riverpod','3.5.0','Moves data to screens with little code, and is easy to test.'],['Charts','fl_chart','1.3.2','Covers line and bar charts. Draw the one-day line yourself.'],['Move between screens','go_router','18.2.1','Handles tabs and widget taps cleanly.'],['Lock the backup','cryptography','2.9.0','Encrypts the backup file with your password.'],['Save and open the backup','file_picker','13.6.3','Lets you choose where the file goes, using the phone’s own file screen.'],['Medicine reminders','flutter_local_notifications','23.2.0','Later step. Sends reminders from the phone itself, without internet.'],['AI on the phone','Google’s genai-prompt, through Kotlin','Choose then','Later step. Google’s own library is stable. The ready-made plugin, google_mlkit_genai_prompt 0.4.2, still returns “not implemented” when asked for text.'],['Home screen widget','home_widget','0.11.0','Later step. A quick Add button and today’s numbers.']].map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('');
+}</script></body></html>
