@@ -70,7 +70,11 @@ class HealthStore {
               (r) =>
                   r.kind.equalsValue(HealthKind.sleep) & r.day.equalsValue(day),
             )
-            ..orderBy([(r) => OrderingTerm(expression: r.startAt)]))
+            // In the same order as for the daily numbers, always.
+            ..orderBy([
+              (r) => OrderingTerm(expression: r.startAt),
+              (r) => OrderingTerm(expression: r.id),
+            ]))
           .watch();
 
   // Freshness ----------------------------------------------------------------
@@ -78,7 +82,7 @@ class HealthStore {
   // Facts about this installation, so in Settings and never in a backup: a new
   // phone has its own Health Connect.
   static const _connection = 'health_connection';
-  static const _lastSync = 'health_last_sync';
+  static const _lastSync = 'health_last_sync_at';
   static String _kindKey(HealthKind kind) => 'health_kind_${kind.code}';
 
   /// When everything Everybit may read was last up to date.

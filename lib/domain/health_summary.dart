@@ -1,6 +1,7 @@
 import '../data/database.dart';
 import 'day.dart';
 import 'health.dart';
+import 'sleep.dart';
 import 'zone.dart';
 
 typedef _Span = ({DateTime from, DateTime to});
@@ -14,9 +15,8 @@ typedef _Span = ({DateTime from, DateTime to});
 ///   is shared between the two days by time.
 /// * Exercise: the minutes covered by workouts, so that two overlapping
 ///   workouts don't count twice.
-/// * Sleep: everything you woke up from that day, naps included. Where two
-///   records overlap, the more detailed one counts and the other only fills in
-///   the rest.
+/// * Sleep: the night you woke up from that day, by the rules of [DaySleep].
+///   Naps are not in it. The Sleep screen lists them separately.
 /// * Average heart rate: the average of the day's minutes, so that a workout
 ///   measured every second doesn't outweigh the rest of the day.
 /// * Variability, breathing and skin temperature: the average of the day's
@@ -77,7 +77,11 @@ class HealthSummary {
     final first = _dayAt(r, r.startAt);
     // A reading in the evening may belong to a night that ends tomorrow.
     final last = _dayAt(r, r.endAt).addDays(_atNight.contains(r.kind) ? 1 : 0);
-    return {for (var d = first; d.compareTo(last) <= 0; d = d.addDays(1)) d};
+    return {
+      // Sleep counts towards the day that was saved with it.
+      r.day,
+      for (var d = first; d.compareTo(last) <= 0; d = d.addDays(1)) d,
+    };
   }
 
   /// The numbers for [day] that come from [kind], given its [records] around
@@ -201,96 +205,30 @@ class HealthSummary {
       if (r.endAt.isBefore(s.startAt) || r.startAt.isAfter(s.endAt)) continue;
       if (around == null || s.endAt.isAfter(around.endAt)) around = s;
     }
-    return around == null ? _dayAt(r, r.endAt) : _dayAt(around, around.endAt);
+    return around?.day ?? _dayAt(r, r.endAt);
   }
 
   Map<DayMetric, double> _sleep(LocalDay day, List<HealthRecord> records) {
-    final nights = <({HealthRecord record, List<_Stage> stages})>[
+    // The records and the rules of the Sleep screen, so that every screen says
+    // the same.
+    final night = DaySleep.of([
       for (final r in records)
-        if (r.endAt.isAfter(r.startAt) && _dayAt(r, r.endAt) == day)
-          (record: r, stages: _stages(r)),
-    ];
-    if (nights.isEmpty) return const {};
-    // The best record first: with stages, and then the longest.
-    nights.sort((a, b) {
-      if (a.stages.isEmpty != b.stages.isEmpty) {
-        return a.stages.isEmpty ? 1 : -1;
-      }
-      final byLength = b.record.endAt
-          .difference(b.record.startAt)
-          .compareTo(a.record.endAt.difference(a.record.startAt));
-      return byLength != 0
-          ? byLength
-          : a.record.startAt.compareTo(b.record.startAt);
-    });
-
-    final bed = <_Span>[];
-    final slept = {for (final s in SleepStage.values) s: 0.0};
-    for (final (:record, :stages) in nights) {
-      for (final free in _without((
-        from: record.startAt,
-        to: record.endAt,
-      ), _merged(bed))) {
-        for (final s in stages) {
-          final from = s.from.isAfter(free.from) ? s.from : free.from;
-          final to = s.to.isBefore(free.to) ? s.to : free.to;
-          if (from.isBefore(to)) {
-            slept[s.stage] = slept[s.stage]! + _minutes([(from: from, to: to)]);
-          }
-        }
-        // Without stages, all we know is that you slept.
-        if (stages.isEmpty) {
-          slept[SleepStage.asleep] =
-              slept[SleepStage.asleep]! + _minutes([free]);
-        }
-      }
-      bed.add((from: record.startAt, to: record.endAt));
-    }
-
-    final seen = {
-      for (final n in nights)
-        for (final s in n.stages) s.stage,
-    };
-    // "No deep sleep" or "never awake" is only known when the stages were measured at all.
-    final measured =
-        seen.contains(SleepStage.light) ||
-        seen.contains(SleepStage.deep) ||
-        seen.contains(SleepStage.rem);
+        if (r.day == day) r,
+    ]).night;
+    if (night == null) return const {};
     return {
-      DayMetric.inBedMinutes: _minutes(_merged(bed)),
-      DayMetric.asleepMinutes: [
-        for (final s in SleepStage.values)
-          if (s.isAsleep) slept[s]!,
-      ].reduce((a, b) => a + b),
-      if (measured || seen.contains(SleepStage.awake))
-        DayMetric.awakeMinutes: slept[SleepStage.awake]!,
-      if (measured) ...{
-        DayMetric.deepMinutes: slept[SleepStage.deep]!,
-        DayMetric.remMinutes: slept[SleepStage.rem]!,
-        DayMetric.lightMinutes: slept[SleepStage.light]!,
+      DayMetric.asleepMinutes: night.asleep,
+      DayMetric.inBedMinutes: night.inBed,
+      // "No deep sleep" or "never awake" is only known when it was measured.
+      if (night.hasStages ||
+          night.stages.any((s) => s.stage == SleepStage.awake))
+        DayMetric.awakeMinutes: night.minutesOf(SleepStage.awake),
+      if (night.hasStages) ...{
+        DayMetric.deepMinutes: night.minutesOf(SleepStage.deep),
+        DayMetric.remMinutes: night.minutesOf(SleepStage.rem),
+        DayMetric.lightMinutes: night.minutesOf(SleepStage.light),
       },
     };
-  }
-
-  /// The stages of [r] as times. When only the time awake was noted, the rest
-  /// of the night was sleep.
-  static List<_Stage> _stages(HealthRecord r) {
-    if (r.detail == null) return const [];
-    final stages = [
-      for (final s in SleepDetail.decode(r.detail!).stages)
-        (
-          stage: s.stage,
-          from: r.startAt.add(Duration(seconds: s.from)),
-          to: r.startAt.add(Duration(seconds: s.to)),
-        ),
-    ];
-    if (stages.isEmpty || stages.any((s) => s.stage.isAsleep)) return stages;
-    final awake = _merged([for (final s in stages) (from: s.from, to: s.to)]);
-    return [
-      ...stages,
-      for (final rest in _without((from: r.startAt, to: r.endAt), awake))
-        (stage: SleepStage.asleep, from: rest.from, to: rest.to),
-    ];
   }
 
   // Sums over time -----------------------------------------------------------
@@ -316,23 +254,7 @@ class HealthSummary {
     }
     return out;
   }
-
-  /// What is left of [span] without the [taken] parts, which are in order and
-  /// don't overlap.
-  static List<_Span> _without(_Span span, List<_Span> taken) {
-    final out = <_Span>[];
-    var from = span.from;
-    for (final t in taken) {
-      if (!t.to.isAfter(from) || !t.from.isBefore(span.to)) continue;
-      if (t.from.isAfter(from)) out.add((from: from, to: t.from));
-      from = t.to;
-    }
-    if (from.isBefore(span.to)) out.add((from: from, to: span.to));
-    return out;
-  }
 }
-
-typedef _Stage = ({SleepStage stage, DateTime from, DateTime to});
 
 /// Averages heart rate samples to one per minute. A Fitbit can measure every
 /// second, which is far more than any chart or daily number needs. Each minute

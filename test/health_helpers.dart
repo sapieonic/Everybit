@@ -2,6 +2,7 @@ import 'package:everybit/data/database.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/health_connection.dart';
+import 'package:everybit/domain/health_summary.dart';
 import 'package:everybit/domain/zone.dart';
 import 'package:everybit/platform/health_source.dart';
 import 'package:timezone/data/latest.dart' as tzdata;
@@ -55,7 +56,9 @@ HealthRecord saved(
     startAt: start,
     endAt: end,
     offsetMinutes: o.inMinutes,
-    day: Zone.dayAtOffset(start, o),
+    day: HealthSummary.countsWhereItEnds(kind)
+        ? Zone.dayAtOffset(end, offset ?? zone.offsetAt(end))
+        : Zone.dayAtOffset(start, o),
     number: number,
     detail: detail,
   );

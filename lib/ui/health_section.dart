@@ -75,7 +75,7 @@ class _Connected extends ConsumerWidget {
     final now = ref.watch(nowProvider)();
     // Moves "Today" on when the day does.
     ref.watch(todayProvider);
-    final last = ref.watch(lastSyncProvider).value;
+    final last = ref.watch(healthLastSyncProvider).value;
     final latest = ref.watch(latestReadingsProvider);
     final sync = ref.watch(healthSyncProvider);
     final readings = latest.value ?? const {};

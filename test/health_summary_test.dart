@@ -1,6 +1,7 @@
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/health_summary.dart';
+import 'package:everybit/domain/sleep.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'health_helpers.dart';
@@ -119,40 +120,30 @@ void main() {
       ]),
     );
 
-    test('counts towards the day you wake up, with naps', () {
+    test('is the night you woke up from, by the rules of the Sleep screen', () {
       final nap = saved(berlin, HealthKind.sleep, t(26, 14), t(26, 14, 30));
-      expect(sums.numbers(day, HealthKind.sleep, [night, nap]), {
-        DayMetric.inBedMinutes: 510,
-        DayMetric.asleepMinutes: 490,
+      final all = [night, nap];
+      final n = sums.numbers(day, HealthKind.sleep, all);
+      expect(n, {
+        DayMetric.inBedMinutes: 480,
+        DayMetric.asleepMinutes: 460,
         DayMetric.awakeMinutes: 20,
         DayMetric.lightMinutes: 240,
         DayMetric.deepMinutes: 100,
         DayMetric.remMinutes: 120,
       });
+      final screen = DaySleep.of(all);
+      expect(n[DayMetric.asleepMinutes], screen.night!.asleep);
+      expect(screen.naps, hasLength(1));
       expect(
-        sums.numbers(LocalDay(2026, 12, 25), HealthKind.sleep, [night]),
+        sums.numbers(LocalDay(2026, 12, 25), HealthKind.sleep, all),
         isEmpty,
       );
     });
 
-    test('of two records of the same night, the detailed one counts', () {
-      // Longer, but without stages. It only adds its extra half hour.
-      final rough = saved(
-        berlin,
-        HealthKind.sleep,
-        t(25, 23),
-        t(26, 7, 30),
-        id: 'rough',
-      );
-      for (final both in [
-        [night, rough],
-        [rough, night],
-      ]) {
-        final n = sums.numbers(day, HealthKind.sleep, both);
-        expect(n[DayMetric.inBedMinutes], 510);
-        expect(n[DayMetric.asleepMinutes], 460 + 30);
-        expect(n[DayMetric.awakeMinutes], 20);
-      }
+    test('a day with only a nap has no night', () {
+      final nap = saved(berlin, HealthKind.sleep, t(26, 14), t(26, 14, 30));
+      expect(sums.numbers(day, HealthKind.sleep, [nap]), isEmpty);
     });
 
     test('without stages, no stage is made up', () {

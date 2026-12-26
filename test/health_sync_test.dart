@@ -583,5 +583,11 @@ void main() {
     expect(await latest.first, {steps: t(0, 11), sleep: t(0, 6)});
     expect(await store.watchLastSync().first, now);
     expect((await store.watchSleep(today).first).single.id, 'n');
+    // Today and Trends look for the time of the last sync under this name.
+    final row = await (db.select(
+      db.settings,
+    )..where((s) => s.key.equals('health_last_sync_at'))).getSingle();
+    expect(row.value, now.toUtc().toIso8601String());
+    expect(row.value, endsWith('Z'));
   });
 }

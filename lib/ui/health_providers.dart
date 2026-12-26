@@ -21,7 +21,7 @@ final healthSourceProvider = Provider<HealthSource>(
 final healthConnectionProvider = StreamProvider<HealthConnection?>(
   (ref) => ref.watch(healthStoreProvider).watchConnection(),
 );
-final lastSyncProvider = StreamProvider<DateTime?>(
+final healthLastSyncProvider = StreamProvider<DateTime?>(
   (ref) => ref.watch(healthStoreProvider).watchLastSync(),
 );
 final latestReadingsProvider = StreamProvider<Map<HealthKind, DateTime>>(
