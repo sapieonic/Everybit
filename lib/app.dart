@@ -4,9 +4,11 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'domain/day.dart';
+import 'domain/explain.dart';
 import 'ui/add_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
+import 'ui/explain_screen.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
@@ -85,6 +87,10 @@ GoRouter _buildRouter() => GoRouter(
     GoRoute(
       path: '/tracker/:id',
       builder: (_, s) => TrackerForm(trackerId: s.pathParameters['id']),
+    ),
+    GoRoute(
+      path: '/explain',
+      builder: (_, s) => ExplainScreen(topic: s.extra as ExplainTopic?),
     ),
   ],
 );
