@@ -52,9 +52,17 @@ flutter test
 | `lib/domain` | Plain rules: which day an entry belongs to, totals, goals. |
 | `lib/data` | The encrypted database, and every change the app can make to it. |
 | `lib/backup` | The locked backup file, and restoring it. |
-| `lib/platform` | The only code that touches the phone's key storage and file screen. An iPhone version starts here. |
+| `lib/platform` | The only code that touches the phone's key storage, file screen and notifications. An iPhone version starts here. |
 | `lib/ui` | Screens. |
 
 - A day runs from 04:00 to 04:00 (`dayStartHour` in `lib/domain/day.dart`). Each entry stores its day, so changing this later needs a migration of old entries.
 - After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, so that a test can upgrade from every older version. Fitbit readings and medicines should get tables of their own.
 - A new kind of data you enter by hand must also be added to `lib/backup/backup_service.dart`, or backups will leave it out.
+
+## Medicine reminders
+
+- `lib/domain/reminder_plan.dart` works out which reminders there should be. `lib/data/reminder_sync.dart` compares them with what the phone has, and changes only the difference. It runs after every change to medicines, when the app opens, at 04:00 while it is open, and after a restart, an update, or a change of clock or time zone.
+- Each dose time is one alarm that repeats by itself, so reminders keep coming if you never open the app. When you answer a dose early, that weekday switches to eight single alarms, until the app next opens or you answer a reminder.
+- Android allows an app 500 alarms. Everybit stops at 50 reminded doses a day, which stays below that in every case.
+- `ReminderReceiver.kt`, the icon `ic_reminder` and the Dart function `rebuildReminders` are found by name. Rename them together.
+- After a restart, reminders start once you have unlocked the phone, because medicine names are not readable before that.
