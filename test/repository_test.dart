@@ -127,6 +127,28 @@ void main() {
       },
     );
 
+    test('undoing an edit puts back empty fields too', () async {
+      final ticks = memoryRepo(now: ticking());
+      addTearDown(ticks.db.close);
+      final w = await ticks.createTracker(water);
+      final when = at(2026, 12, 26, 9);
+      final (e, _) = await ticks.addEntry(w, at: when, number: 250);
+      final edited = await ticks.editEntry(
+        e,
+        w,
+        at: when,
+        number: 250,
+        note: 'cold',
+        tags: ['gym'],
+      );
+      final now = (await ticks.entriesOn(day)).single;
+      expect(now.note, 'cold');
+      expect(now.createdAt, e.createdAt);
+      expect(now.updatedAt.isAfter(e.updatedAt), isTrue);
+      await edited.undo();
+      expect(fields(await ticks.entriesOn(day)), fields([e]));
+    });
+
     test('undo a delete brings back exactly the same entry', () async {
       final meals = await repo.createTracker(
         const TrackerDraft(name: 'Meals', type: TrackerType.words),

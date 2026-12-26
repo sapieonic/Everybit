@@ -284,8 +284,11 @@ class Repository {
 
   Future<void> _remove(String id) =>
       (db.delete(db.entries)..where((e) => e.id.equals(id))).go();
+
+  /// Writes every column, empty ones too. Passing the entry itself would skip
+  /// those, and leave a note that an undone edit had added.
   Future<void> _putBack(Entry e) =>
-      db.into(db.entries).insertOnConflictUpdate(e);
+      db.into(db.entries).insertOnConflictUpdate(e.toCompanion(false));
 
   static String? _blankToNull(String? s) =>
       s == null || s.trim().isEmpty ? null : s.trim();

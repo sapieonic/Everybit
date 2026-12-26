@@ -95,6 +95,47 @@ void main() {
     expect(await repo.entriesOn(today), isEmpty);
   });
 
+  testWidgets('a shaky double tap logs once, a second tap later logs again', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, button('Add'));
+    await tester.tap(find.text('250 ml'));
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(find.text('250 ml'));
+    await tester.pumpAndSettle();
+    expect(await repo.entriesOn(today), hasLength(1));
+    await tester.pump(const Duration(seconds: 1));
+    await tap(tester, find.text('250 ml'));
+    expect(await repo.entriesOn(today), hasLength(2));
+  });
+
+  testWidgets('editing keeps the time zone and an untouched amount', (
+    tester,
+  ) async {
+    await start(tester);
+    // Logged abroad, 20 minutes past any real zone so it can't match this one.
+    const abroad = Duration(hours: 1, minutes: 20);
+    await repo.addEntry(
+      (await repo.trackers()).first,
+      at: Moment.fromWall(DateTime.utc(2026, 12, 26, 9), abroad),
+      number: 1 / 3,
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('09:00'));
+    await tap(tester, find.byTooltip('Change the time'));
+    await tap(tester, find.byIcon(Icons.keyboard_outlined));
+    final inputs = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(inputs.first, '8');
+    await tap(tester, find.text('OK'));
+    await tap(tester, button('Save'));
+    final e = (await repo.entriesOn(today)).single;
+    expect((wallHour(e), e.offsetMinutes, e.number), ((8, 0), 80, 1 / 3));
+  });
+
   testWidgets('a new tracker can be used straight away', (tester) async {
     await start(tester);
     await tap(tester, button('Add'));

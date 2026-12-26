@@ -46,6 +46,16 @@ void main() {
     expect(m.wall, DateTime.utc(2026, 12, 26, 0, 30));
   });
 
+  // Only bites where clocks change, so also run the tests with, for example,
+  // TZ=Europe/Athens.
+  test('an earlier day uses the offset the phone had then', () {
+    for (var month = 1; month <= 12; month++) {
+      final m = Moment.fromPhoneWall(DateTime.utc(2026, month, 15, 12));
+      expect(m.offset, DateTime(2026, month, 15, 12).timeZoneOffset);
+      expect(m.wall, DateTime.utc(2026, month, 15, 12));
+    }
+  });
+
   test('parse accepts real days only', () {
     expect(LocalDay.parse('2026-12-26'), LocalDay(2026, 12, 26));
     for (final bad in ['2026-02-30', '2026-13-01', '26-12-2026', '']) {

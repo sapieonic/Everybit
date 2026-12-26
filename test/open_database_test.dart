@@ -17,7 +17,7 @@ class FutureDatabase extends EverybitDatabase {
   int get schemaVersion => 2;
   @override
   MigrationStrategy get migration => MigrationStrategy(
-    onUpgrade: (m, from, to) async {
+    onUpgrade: (m, from, to) => transaction(() async {
       await customStatement(
         'CREATE TABLE readings (id TEXT PRIMARY KEY, kind TEXT NOT NULL, '
         'day TEXT NOT NULL, value REAL NOT NULL)',
@@ -25,7 +25,8 @@ class FutureDatabase extends EverybitDatabase {
       await customStatement(
         'CREATE TABLE medicines (id TEXT PRIMARY KEY, name TEXT NOT NULL)',
       );
-    },
+      await customStatement('PRAGMA user_version = $to');
+    }),
     beforeOpen: (_) => customStatement('PRAGMA foreign_keys = ON'),
   );
 }
@@ -60,6 +61,20 @@ void main() {
     }
     final db = await openEverybit(dir, keys);
     expect((await db.select(db.entries).get()).single.note, 'find-me');
+    await db.close();
+  });
+
+  test('nothing is saved behind a key the phone did not keep', () async {
+    keys.forgets = true;
+    await expectLater(openEverybit(dir, keys), throwsA(isA<CannotOpenData>()));
+    expect(dir.listSync(), isEmpty);
+  });
+
+  test('an entry cannot exist without its tracker', () async {
+    await logWater();
+    final db = await openEverybit(dir, keys);
+    await expectLater(db.delete(db.trackers).go(), throwsException);
+    expect(await db.select(db.trackers).get(), hasLength(1));
     await db.close();
   });
 

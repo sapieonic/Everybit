@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -73,6 +75,17 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   /// Null means "now", worked out at the moment you tap.
   Moment? _chosen;
 
+  /// Tiles tapped a moment ago, so that a shaky double tap logs once.
+  final _justTapped = <String, Timer>{};
+
+  @override
+  void dispose() {
+    for (final t in _justTapped.values) {
+      t.cancel();
+    }
+    super.dispose();
+  }
+
   DateTime get _now => ref.read(nowProvider)();
   Moment get _moment => _chosen ?? Moment.fromLocal(_now);
 
@@ -87,6 +100,12 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   }
 
   Future<void> _log(QuickItem q) async {
+    final tile = '${q.tracker.id} ${q.title} ${q.detail}';
+    if (_justTapped.containsKey(tile)) return;
+    _justTapped[tile] = Timer(
+      const Duration(milliseconds: 500),
+      () => _justTapped.remove(tile),
+    );
     final messenger = ScaffoldMessenger.of(context);
     final at = _moment;
     if (WhenField.isInFuture(at, _now)) {

@@ -34,18 +34,30 @@ const water = TrackerDraft(
   goalValue: 2000,
 );
 
+/// A clock that moves on a second each time it is read, so that a mixed-up or
+/// reset timestamp shows.
+DateTime Function() ticking() {
+  var t = DateTime.utc(2026, 12, 26, 10);
+  return () => t = t.add(const Duration(seconds: 1));
+}
+
 class MemoryKeys implements KeyStore {
   final keys = <String, String>{};
 
   /// Slots that fail every time, like damaged storage on a real phone.
   final broken = <String>{};
 
+  /// Accepts keys and loses them.
+  bool forgets = false;
+
   @override
   Future<String?> read(String slot) async =>
       broken.contains(slot) ? throw StateError('broken') : keys[slot];
   @override
-  Future<void> write(String slot, String key) async =>
-      broken.contains(slot) ? throw StateError('broken') : keys[slot] = key;
+  Future<void> write(String slot, String key) async {
+    if (broken.contains(slot)) throw StateError('broken');
+    if (!forgets) keys[slot] = key;
+  }
 }
 
 class MemoryFiles implements BackupFiles {

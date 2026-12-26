@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:cryptography/dart.dart';
 import 'package:everybit/backup/backup_codec.dart';
 import 'package:everybit/backup/backup_service.dart';
 import 'package:everybit/data/repository.dart';
@@ -31,7 +32,8 @@ Future<void> fill(Repository r) async {
   final mood = await r.createTracker(
     const TrackerDraft(name: 'Mood', type: TrackerType.rating),
   );
-  await r.addEntry(w, at: at(2026, 12, 26, 9), number: 250.5);
+  final (first, _) = await r.addEntry(w, at: at(2026, 12, 26, 9), number: 250);
+  await r.editEntry(first, w, at: at(2026, 12, 26, 9), number: 250.5);
   await r.addEntry(
     meals,
     at: at(2026, 12, 27, 0, 30),
@@ -50,7 +52,7 @@ void main() {
   final madeAt = DateTime.utc(2026, 12, 26, 10);
   late Repository source, target;
   setUp(() {
-    source = memoryRepo();
+    source = memoryRepo(now: ticking());
     target = memoryRepo();
   });
   tearDown(() async {
@@ -123,6 +125,40 @@ void main() {
         throwsA(isA<NotABackup>()),
       );
     }
+  });
+
+  test('a later file format, or one asking for too much memory, is refused '
+      'straight away', () async {
+    Future<Uint8List> file(int version, Map<String, Object> header) async {
+      final h = utf8.encode(jsonEncode(header));
+      final body = [
+        ...ascii.encode('EVERYBIT'),
+        version,
+        ...(ByteData(4)..setUint32(0, h.length)).buffer.asUint8List(),
+        ...h,
+        ...List.filled(32, 0),
+      ];
+      final sum = await const DartSha256().hash(body);
+      return Uint8List.fromList([...body, ...sum.bytes]);
+    }
+
+    final service = BackupService(target);
+    await expectLater(
+      service.open(await file(2, {}), password),
+      throwsA(isA<NewerBackup>()),
+    );
+    final greedy = await file(1, {
+      'kdf': 'argon2id',
+      'memory': 262145,
+      'iterations': 1,
+      'salt': base64Encode(List.filled(16, 1)),
+      'nonce': base64Encode(List.filled(12, 1)),
+      'check': base64Encode(List.filled(32, 1)),
+    });
+    await expectLater(
+      service.open(greedy, password),
+      throwsA(isA<DamagedBackup>()),
+    );
   });
 
   test('a file whose contents do not add up is refused', () async {
