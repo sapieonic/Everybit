@@ -9,6 +9,10 @@ class Palette extends ThemeExtension<Palette> {
     required this.edge,
     required this.violet,
     required this.apricot,
+    required this.stageAwake,
+    required this.stageRem,
+    required this.stageLight,
+    required this.stageDeep,
   });
 
   /// Quieter text.
@@ -25,6 +29,13 @@ class Palette extends ThemeExtension<Palette> {
   final Color violet;
   final Color apricot;
 
+  /// Sleep stages, always next to their names. Picked so that neighbours stay
+  /// apart for colour-blind eyes too.
+  final Color stageAwake;
+  final Color stageRem;
+  final Color stageLight;
+  final Color stageDeep;
+
   static const light = Palette(
     soft: Color(0xFF6D4A57),
     sun: Color(0xFFFFE1CF),
@@ -32,6 +43,10 @@ class Palette extends ThemeExtension<Palette> {
     edge: Color(0xFFAE8580),
     violet: Color(0xFF4A55B8),
     apricot: Color(0xFFDB7434),
+    stageAwake: Color(0xFFCF1846),
+    stageRem: Color(0xFFDB7434),
+    stageLight: Color(0xFF7C88F0),
+    stageDeep: Color(0xFF4A55B8),
   );
   static const dark = Palette(
     soft: Color(0xFFD3AEB0),
@@ -40,6 +55,10 @@ class Palette extends ThemeExtension<Palette> {
     edge: Color(0xFF8A5F6C),
     violet: Color(0xFF98A2FF),
     apricot: Color(0xFFE09A74),
+    stageAwake: Color(0xFFEE5277),
+    stageRem: Color(0xFFD4872A),
+    stageLight: Color(0xFF8590EE),
+    stageDeep: Color(0xFF545ED0),
   );
 
   static Palette of(BuildContext context) =>

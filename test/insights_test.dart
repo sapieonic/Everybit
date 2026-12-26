@@ -1,0 +1,834 @@
+import 'package:everybit/data/database.dart';
+import 'package:everybit/data/insights_store.dart';
+import 'package:everybit/domain/daily.dart';
+import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/day_readings.dart';
+import 'package:everybit/domain/explain_topics.dart';
+import 'package:everybit/domain/health.dart';
+import 'package:everybit/domain/links.dart';
+import 'package:everybit/domain/metrics.dart';
+import 'package:everybit/domain/noise.dart';
+import 'package:everybit/domain/score.dart';
+import 'package:everybit/domain/sleep.dart';
+import 'package:everybit/domain/trends.dart';
+import 'package:everybit/ui/insight_providers.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'helpers.dart';
+import 'sample_days.dart';
+
+void main() {
+  final today = LocalDay(2026, 12, 26);
+  SampleDays sample({
+    int seed = 1,
+    int count = 60,
+    double coffee = 0,
+    double pulse = 0,
+  }) => SampleDays(
+    last: today,
+    seed: seed,
+    count: count,
+    lateCoffeeCosts: coffee,
+    pulseTrend: pulse,
+  );
+
+  /// Days with nothing in them, for tests that fill in only what matters.
+  SampleDays blank({int count = 60}) => sample(count: count)
+    ..entries.clear()
+    ..health.clear();
+
+  group('daily summary', () {
+    test('joins results, health numbers, tags, words and notes by day', () {
+      final s = blank(count: 3);
+      s.health[today] = {DayMetric.steps: 5000};
+      s.add(s.water, today, 9, number: 250);
+      s.add(s.water, today, 23, number: 500);
+      s.add(s.meals, today, 13, words: 'Dosa', tags: ['outside food']);
+      // Half past midnight still belongs to the day before.
+      s.add(s.coffee, today.addDays(-1), 0, minute: 30, number: 1);
+      final days = s.days;
+      expect(days.map((d) => d.day), [
+        today.addDays(-2),
+        today.addDays(-1),
+        today,
+      ]);
+      expect(days[2].trackers['water']!.total, 750);
+      expect(days[2].trackers.containsKey('coffee'), isFalse);
+      expect(days[2].health[DayMetric.steps], 5000);
+      expect(
+        [days[2].tags, days[2].words],
+        [
+          {'outside food'},
+          ['Dosa'],
+        ],
+      );
+      expect(days[1].trackers['coffee']!.total, 1);
+      expect(
+        minuteOfDay(days[1].trackers['coffee']!.entries.single),
+        20 * 60 + 30,
+      );
+      expect(days[0].loggedAnything, isFalse);
+      expect(days[0].health, isEmpty);
+    });
+  });
+
+  group('comparison', () {
+    test(
+      'a big gap in steady days is clear, the same gap in wild ones not',
+      () {
+        final steady = [for (var i = 0; i < 10; i++) 100.0 + i % 2];
+        final wild = [for (var i = 0; i < 10; i++) 100.0 + 40 * (i % 2)];
+        Comparison moved(List<double> v) =>
+            Comparison(v, [for (final x in v) x + 10]);
+        expect(moved(steady).isClear(atLeast: 10), isTrue);
+        expect(moved(wild).isClear(atLeast: 10), isFalse);
+        expect(moved(steady).isClear(atLeast: 11), isFalse);
+        expect(Comparison(steady, steady).isClear(atLeast: 10), isFalse);
+        expect(Comparison([], []).isClear(atLeast: 0), isFalse);
+      },
+    );
+
+    test('chance alone is hardly ever called a link or a change', () {
+      var links = 0, changes = 0;
+      const runs = 400;
+      for (var seed = 0; seed < runs; seed++) {
+        // Neighbouring seeds make similar numbers, so they are spread out.
+        final s = sample(seed: seed * 7919);
+        final r = findLink(
+          Habit.after('coffee', 15 * 60),
+          DayMetric.asleepMinutes,
+          s.days,
+          s.trackers,
+        );
+        expect(r.stillNeededWith + r.stillNeededWithout, 0);
+        if (r.state == LinkState.clear) links++;
+        final t = Trend.of(
+          const HealthTrend(DayMetric.asleepMinutes),
+          s.days,
+          length: 28,
+        );
+        expect(t.enoughToCompare, isTrue);
+        if (t.hasChanged) changes++;
+      }
+      // The textbook rate is about 0.4% for links and 0.9% for changes.
+      expect(links, lessThan(runs * .02));
+      expect(changes, lessThan(runs * .025));
+    });
+
+    test('a real effect of the size in the plan is found', () {
+      var found = 0;
+      for (var seed = 0; seed < 100; seed++) {
+        final s = sample(seed: seed, coffee: 50);
+        final r = findLink(
+          Habit.after('coffee', 15 * 60),
+          DayMetric.asleepMinutes,
+          s.days,
+          s.trackers,
+        );
+        if (r.state != LinkState.clear) continue;
+        found++;
+        expect(r.comparison.change, isNegative);
+        expect(r.headline, contains('less the night after'));
+      }
+      expect(found, greaterThan(90));
+    });
+  });
+
+  group('links', () {
+    /// The nights that counted, told apart by a different length for each day.
+    List<List<double>> nights(SampleDays s, Habit habit) {
+      s.health.addAll({
+        for (var i = 0; i < s.count; i++)
+          s.first.addDays(i): {DayMetric.asleepMinutes: i.toDouble()},
+      });
+      final r = findLink(habit, DayMetric.asleepMinutes, s.days, s.trackers);
+      return [r.withHabit.values, r.withoutHabit.values];
+    }
+
+    test('a day is compared with the night you wake from the day after', () {
+      final s = blank(count: 6);
+      for (var i = 0; i < 6; i++) {
+        s.add(s.water, s.first.addDays(i), 9, number: 250);
+      }
+      s.add(s.coffee, s.first, 10, number: 1);
+      // At 00:30 on the calendar day after, so still day 2, before the sleep
+      // that ends on day 3.
+      s.add(s.coffee, s.first.addDays(2), 0, minute: 30, number: 1);
+      // 03:59 is the last minute of day 3, 04:00 would be the first of day 4.
+      s.add(s.coffee, s.first.addDays(3), 3, minute: 59, number: 1);
+      expect(s.entries.last.at.toLocal().day, s.first.addDays(4).date.day);
+      // Coffee today has no night yet.
+      s.add(s.coffee, today, 10, number: 1);
+      expect(nights(s, const Habit.logged('coffee')), [
+        [1, 3, 4],
+        [2, 5],
+      ]);
+    });
+
+    test('after a time runs along the 04:00 day', () {
+      final s = blank(count: 6);
+      for (var i = 0; i < 6; i++) {
+        s.add(s.water, s.first.addDays(i), 9, number: 250);
+      }
+      s.add(s.coffee, s.first, 14, minute: 59, number: 1);
+      s.add(s.coffee, s.first.addDays(1), 15, number: 1);
+      s.add(s.coffee, s.first.addDays(2), 0, minute: 30, number: 1);
+      expect(nights(s, Habit.after('coffee', 15 * 60)), [
+        [2, 3],
+        [1, 4, 5],
+      ]);
+      expect(nights(s, Habit.after('coffee', 0)), [
+        [3],
+        [1, 2, 4, 5],
+      ]);
+    });
+
+    test('days without any entry are neither with nor without', () {
+      final s = blank(count: 6);
+      s.add(s.coffee, s.first, 10, number: 1);
+      s.add(s.water, s.first.addDays(2), 10, number: 250);
+      expect(nights(s, const Habit.logged('coffee')), [
+        [1],
+        [3],
+      ]);
+      expect(nights(s, const Habit.atLeast('coffee', 2)), [
+        isEmpty,
+        [1, 3],
+      ]);
+    });
+
+    test('yes/no and ratings need an answer', () {
+      final s = blank(count: 6);
+      for (var i = 0; i < 6; i++) {
+        s.add(s.water, s.first.addDays(i), 9, number: 250);
+      }
+      s.add(s.ateOut, s.first, 20, number: 1);
+      s.add(s.ateOut, s.first.addDays(3), 20, number: 0);
+      s.add(s.mood, s.first, 20, number: 4);
+      s.add(s.mood, s.first.addDays(1), 20, number: 2);
+      expect(nights(s, const Habit.yes('ate_out')), [
+        [1],
+        [4],
+      ]);
+      expect(nights(s, const Habit.rated('mood', 4)), [
+        [1],
+        [2],
+      ]);
+    });
+
+    test('amounts add up over the day, and 0.1 + 0.2 reaches 0.3', () {
+      final s = blank(count: 4);
+      s.add(s.coffee, s.first, 9, number: .1);
+      s.add(s.coffee, s.first, 12, number: .2);
+      s.add(s.coffee, s.first.addDays(1), 9, number: .2);
+      expect(nights(s, const Habit.atLeast('coffee', .3)), [
+        [1],
+        [2],
+      ]);
+    });
+
+    test('a tag counts only from its first use', () {
+      final s = blank(count: 6);
+      for (var i = 0; i < 6; i++) {
+        s.add(
+          s.meals,
+          s.first.addDays(i),
+          13,
+          words: 'Lunch',
+          tags: [if (i == 2) 'outside food'],
+        );
+      }
+      expect(nights(s, const Habit.tag('outside food')), [
+        [3],
+        [4, 5],
+      ]);
+    });
+
+    test(
+      'time before a tracker was made or after it was hidden is unknown',
+      () {
+        final s = blank(count: 6);
+        for (var i = 0; i < 6; i++) {
+          s.add(s.water, s.first.addDays(i), 9, number: 250);
+        }
+        s.add(s.coffee, s.first.addDays(3), 9, number: 1);
+        final made = s.first.addDays(2).wallAt(12, 0);
+        s.trackers[1] = s.coffee.copyWith(
+          createdAt: Moment.fromPhoneWall(made).utc,
+        );
+        expect(nights(s, const Habit.logged('coffee')), [
+          [4],
+          [3, 5],
+        ]);
+        s.trackers[1] = s.trackers[1].copyWith(hidden: true);
+        expect(nights(s, const Habit.logged('coffee')), [
+          [4],
+          [3],
+        ]);
+      },
+    );
+
+    test('says how many days are missing until both sides have ten', () {
+      // 21 days make 20 pairs of a day and its night: 10 with and 10 without.
+      LinkResult result(int count) {
+        final s = blank(count: count);
+        for (var i = 0; i < count; i++) {
+          final day = s.first.addDays(i);
+          s.add(s.water, day, 9, number: 250);
+          if (i.isEven) s.add(s.coffee, day, 9, number: 1);
+          // Far apart, so only the number of days can hold the claim back.
+          s.health[day] = {DayMetric.asleepMinutes: i.isEven ? 420 : 300};
+        }
+        return findLink(
+          const Habit.logged('coffee'),
+          DayMetric.asleepMinutes,
+          s.days,
+          s.trackers,
+        );
+      }
+
+      final early = result(20);
+      expect(early.state, LinkState.tooEarly);
+      expect((early.withHabit.count, early.withoutHabit.count), (10, 9));
+      expect(early.headline, 'Too early to say');
+      expect(early.detail, endsWith('Still needed: 1 more for “No coffee”.'));
+      final enough = result(21);
+      expect(enough.state, LinkState.clear);
+      expect(enough.headline, 'You slept 2 h less the night after');
+    });
+
+    test('only the last 90 nights count', () {
+      final s = blank(count: 120);
+      for (var i = 0; i < 120; i++) {
+        s.add(s.coffee, s.first.addDays(i), 9, number: 1);
+      }
+      final [yes, no] = nights(s, const Habit.logged('coffee'));
+      expect((yes.length, yes.first, yes.last, no.length), (90, 30, 119, 0));
+    });
+
+    test('the choice survives saving, and nonsense becomes no choice', () {
+      final s = sample(count: 2);
+      for (final h in [
+        const Habit.logged('coffee'),
+        const Habit.atLeast('water', 2000),
+        const Habit.rated('mood', 4),
+        const Habit.yes('ate_out'),
+        Habit.after('meals', 21 * 60 + 30),
+        const Habit.tag('late'),
+      ]) {
+        final choice = LinkChoice(habit: h, outcome: DayMetric.variability);
+        final back = LinkChoice.decode(choice.encode(), s.trackers);
+        expect(back.encode(), choice.encode());
+        expect(back.habit, isNotNull);
+      }
+      for (final text in [
+        null,
+        '',
+        '[]',
+        '{"habit":3,"outcome":7}',
+        '{"habit":{"kind":"logged","tracker":"gone"},"outcome":"steps"}',
+        '{"habit":{"kind":"yes","tracker":"coffee"}}',
+        '{"habit":{"kind":"after","tracker":"coffee","number":-5}}',
+        '{"habit":{"kind":"at_least","tracker":"coffee","number":"x"}}',
+      ]) {
+        final c = LinkChoice.decode(text, s.trackers);
+        expect(
+          (c.habit, c.outcome),
+          (null, DayMetric.asleepMinutes),
+          reason: text,
+        );
+      }
+    });
+
+    test('names read well', () {
+      final s = blank(count: 1);
+      (String, String) names(Habit h) => h.names(s.trackers, clock24);
+      expect(names(Habit.after('coffee', 15 * 60)), (
+        'Coffee after 15:00',
+        'No coffee after 15:00',
+      ));
+      expect(names(const Habit.atLeast('water', 2000)), (
+        'Water, 2 L or more',
+        'Water, under 2 L',
+      ));
+      expect(lowerFirst('B12'), 'B12');
+      expect(lowerFirst('REM sleep'), 'REM sleep');
+    });
+  });
+
+  group('trends', () {
+    const pulse = HealthTrend(DayMetric.restingHeartRate);
+
+    test('a steady fall is told with its two averages', () {
+      final t = Trend.of(pulse, sample(pulse: -8).days, length: 28);
+      expect(t.hasChanged, isTrue);
+      expect(
+        t.headline,
+        matches(r'^Resting heart rate fell from \d\d bpm to \d\d bpm$'),
+      );
+      expect(t.days.last.day, today);
+      expect(t.days, hasLength(28));
+    });
+
+    test('a change too small to see in the numbers is not told', () {
+      final s = blank();
+      for (var i = 0; i < 60; i++) {
+        s.health[s.first.addDays(i)] = {
+          DayMetric.restingHeartRate: i < 45 ? 59.8 : 60.1,
+        };
+      }
+      final t = Trend.of(pulse, s.days, length: 28);
+      expect(t.comparison.isClear(atLeast: 5), isTrue);
+      expect(
+        (t.hasChanged, t.headline),
+        (false, 'Resting heart rate: no clear change'),
+      );
+    });
+
+    test('missing days stay missing and don’t pull the average down', () {
+      final s = blank(count: 10);
+      s.add(s.water, s.first, 9, number: 1000);
+      s.add(s.water, s.first.addDays(4), 9, number: 2000);
+      s.add(s.coffee, s.first.addDays(5), 9, number: 1);
+      final t = Trend.of(TrackerTrend(s.water), s.days, length: 28);
+      expect(t.values, [1000, null, null, null, 2000, null, null, null, null]);
+      expect(t.averageText, 'Average 1.5 L, from 2 of 9 days');
+      expect(t.enoughToCompare, isFalse);
+      expect(t.detail, contains('too few days'));
+    });
+
+    test('the current day is left out of numbers that still grow', () {
+      final s = sample();
+      final steps = Trend.of(
+        const HealthTrend(DayMetric.steps),
+        s.days,
+        length: 7,
+      );
+      expect(steps.days.last.day, today.addDays(-1));
+      expect(steps.days, hasLength(7));
+      expect(Trend.of(pulse, s.days, length: 7).days.last.day, today);
+    });
+
+    test('a week is never called a change', () {
+      final s = blank();
+      for (var i = 0; i < 60; i++) {
+        s.health[s.first.addDays(i)] = {
+          DayMetric.restingHeartRate: i < 56 ? 50 : 90,
+        };
+      }
+      final t = Trend.of(pulse, s.days, length: 7);
+      expect((t.hasChanged, t.headline), (false, 'Resting heart rate'));
+      expect(t.detail, contains('too short'));
+    });
+
+    test('yes and no are counted, not averaged into a number', () {
+      final s = blank(count: 5);
+      s.add(s.ateOut, s.first, 9, number: 1);
+      s.add(s.ateOut, s.first.addDays(1), 9, number: 0);
+      s.add(s.ateOut, s.first.addDays(2), 9, number: 1);
+      final t = Trend.of(TrackerTrend(s.ateOut), s.days, length: 28);
+      expect(t.averageText, 'Yes on 2 of the 3 days you answered');
+    });
+
+    test('nothing at all is said to be nothing', () {
+      final t = Trend.of(pulse, blank().days, length: 28);
+      expect((t.average, t.averageText, t.hasChanged), (null, '', false));
+      expect(t.headline, 'Resting heart rate: nothing in this time');
+      expect(metricsWithData(blank().days, blank().trackers), isEmpty);
+    });
+
+    test('offers only metrics with data, and never words', () {
+      final s = sample();
+      s.add(s.meals, today, 9, words: 'Dosa');
+      expect(metricsWithData(s.days, s.trackers).map((m) => m.id), [
+        'health:steps',
+        'health:asleep_minutes',
+        'health:resting_heart_rate',
+        'tracker:water',
+        'tracker:coffee',
+        'tracker:mood',
+      ]);
+    });
+
+    test('the choice survives saving, and nonsense becomes 28 days', () {
+      const c = TrendChoice(metricId: 'health:steps', length: 90);
+      expect(TrendChoice.decode(c.encode()).encode(), c.encode());
+      for (final text in [null, 'x', '3', '{"metric":4,"days":5}']) {
+        final c = TrendChoice.decode(text);
+        expect((c.metricId, c.length), (null, 28));
+      }
+    });
+  });
+
+  group('normal for you', () {
+    test('needs 14 days, ignores the day itself and older weeks', () {
+      final s = blank();
+      final m = DayMetric.restingHeartRate;
+      s.health[today] = {m: 200};
+      s.health[today.addDays(-29)] = {m: 200};
+      for (var i = 1; i <= 13; i++) {
+        s.health[today.addDays(-i)] = {m: 50.0 + i};
+      }
+      expect(NormalRange.before(today, s.days, m), isNull);
+      s.health[today.addDays(-28)] = {m: 64};
+      final n = NormalRange.before(today, s.days, m)!;
+      expect(n.count, 14);
+      expect(n.middle, closeTo(57.5, 1e-9));
+      expect(n.low, closeTo(52.3, 1e-9));
+      expect(n.high, closeTo(62.7, 1e-9));
+    });
+  });
+
+  group('own score', () {
+    SampleDays steady() {
+      final s = blank();
+      for (var i = 0; i < 60; i++) {
+        s.health[s.first.addDays(i)] = {
+          DayMetric.asleepMinutes: 450,
+          DayMetric.restingHeartRate: 60,
+          DayMetric.variability: 50,
+          DayMetric.steps: 8000,
+        };
+      }
+      return s;
+    }
+
+    ScoreRules rules(List<ScorePart> parts) =>
+        ScoreRules(on: true, parts: parts);
+
+    test('a day on target is 100, and the points add up to the score', () {
+      final s = steady();
+      final full = Score.of(ScoreRules.initial, s.days, today);
+      expect(full.total, 100);
+      expect(full.parts.map((p) => p.outOf), [33, 34, 33]);
+      s.health[today] = {
+        DayMetric.asleepMinutes: 360, // 80% of 450
+        DayMetric.restingHeartRate: 65, // 4 above normal + 1: 60%
+      };
+      s.health[today.addDays(-1)]![DayMetric.steps] = 4000; // 50%
+      final score = Score.of(ScoreRules.initial, s.days, today);
+      expect(score.parts.map((p) => p.points), [26, 20, 17]);
+      expect(score.total, 26 + 20 + 17);
+      expect(score.isPartial, isFalse);
+    });
+
+    test('weights count, and more than the target gives no extra', () {
+      final s = steady();
+      s.health[today] = {DayMetric.asleepMinutes: 600};
+      s.health[today.addDays(-1)] = {DayMetric.steps: 0};
+      final score = Score.of(
+        rules(const [
+          ScorePart(ScoreMeasure.sleep, target: 450, weight: 3),
+          ScorePart(ScoreMeasure.steps, target: 8000, weight: 1),
+        ]),
+        s.days,
+        today,
+      );
+      expect(score.total, 75);
+      expect(score.parts.map((p) => (p.points, p.outOf)), [(75, 75), (0, 25)]);
+    });
+
+    test('a missing part is left out and said, not counted as zero', () {
+      final s = steady();
+      s.health[today.addDays(-1)]!.remove(DayMetric.steps);
+      final score = Score.of(ScoreRules.initial, s.days, today);
+      expect((score.total, score.isPartial), (100, true));
+      expect(score.parts.last.points, isNull);
+      expect(
+        score.parts.last.detail,
+        contains('no reading for the day before'),
+      );
+    });
+
+    test('with less than half of it there is no score', () {
+      final s = steady();
+      s.health[today] = {DayMetric.asleepMinutes: 450};
+      s.health[today.addDays(-1)] = {};
+      final score = Score.of(ScoreRules.initial, s.days, today);
+      expect(score.total, isNull);
+      expect(Score.of(rules([]), s.days, today).total, isNull);
+    });
+
+    test('without a normal, the heart rate can’t be judged', () {
+      final s = steady();
+      for (var i = 14; i < 60; i++) {
+        s.health.remove(today.addDays(-i));
+      }
+      final score = Score.of(ScoreRules.initial, s.days, today);
+      final pulse = score.parts[1];
+      expect((pulse.value, pulse.counted), (60, false));
+      expect(pulse.detail, contains('needs 14 days'));
+    });
+
+    test('variability is a share of your normal', () {
+      final s = steady();
+      s.health[today]![DayMetric.variability] = 25;
+      final score = Score.of(
+        rules(const [ScorePart(ScoreMeasure.variability, target: 100)]),
+        s.days,
+        today,
+      );
+      expect(score.total, 50);
+    });
+
+    test('rules survive saving, and broken ones do no harm', () {
+      final r = ScoreRules.initial
+          .withOn(true)
+          .withPart(ScoreMeasure.steps, null)
+          .withPart(
+            ScoreMeasure.variability,
+            const ScorePart(ScoreMeasure.variability, target: 80, weight: 3),
+          );
+      expect(ScoreRules.decode(r.encode()).encode(), r.encode());
+      expect(r.parts.map((p) => p.measure.code), [
+        'sleep',
+        'resting_heart_rate',
+        'variability',
+      ]);
+      for (final text in [null, '', 'nope', '[1]', '{"on":true}', 'null']) {
+        final d = ScoreRules.decode(text);
+        expect(d.encode(), ScoreRules.initial.encode(), reason: text);
+      }
+      final odd = ScoreRules.decode(
+        '{"on":"yes","new":1,"parts":[7,{"measure":"moon","target":1},'
+        '{"measure":"sleep","target":1e999,"weight":9},'
+        '{"measure":"steps","target":"many"},'
+        '{"measure":"exercise","target":-3,"weight":1}]}',
+      );
+      expect(odd.on, isFalse);
+      expect(odd.parts.map((p) => (p.measure.code, p.target, p.weight)), [
+        ('sleep', 450, 2),
+        ('steps', 8000, 2),
+        ('exercise', 30, 1),
+      ]);
+    });
+  });
+
+  group('sleep', () {
+    HealthRecord sleep(DateTime from, DateTime to, [String? text]) =>
+        healthRecord(
+          HealthKind.sleep,
+          from,
+          to,
+          detail: text == null ? null : stages(text),
+        );
+    DateTime t(int day, int hour, [int minute = 0]) =>
+        DateTime.utc(2026, 12, day, hour, minute);
+
+    test('a night with stages', () {
+      final d = DaySleep.of([sleep(t(25, 23, 10), t(26, 6, 52), mockupNight)]);
+      final n = d.night!;
+      expect((n.start, n.end), (t(25, 23, 10), t(26, 6, 52)));
+      expect((n.inBed, n.asleep, n.hasStages), (462, 434, true));
+      expect(n.minutesOf(SleepStage.awake), 28);
+      expect(n.minutesOf(SleepStage.deep), 72);
+      expect(d.naps, isEmpty);
+    });
+
+    test('a night without stages, or with only “asleep”', () {
+      final none = DaySleep.of([sleep(t(25, 23), t(26, 6))]).night!;
+      expect(
+        (none.asleep, none.hasStages, none.stages.length),
+        (420, false, 0),
+      );
+      final plain = DaySleep.of([sleep(t(25, 23), t(26, 6), 'S200 A20 S200')])
+          .night!;
+      expect((plain.asleep, plain.hasStages), (400, false));
+      final awake = DaySleep.of([sleep(t(25, 23), t(26, 6), 'A20')]).night!;
+      expect(awake.asleep, 400);
+    });
+
+    test('a broken night is one night, and the break is not sleep', () {
+      final d = DaySleep.of([
+        sleep(t(26, 4), t(26, 7), 'L180'),
+        sleep(t(25, 23), t(26, 3), 'L240'),
+      ]);
+      expect(d.night!.pieces, 2);
+      expect((d.night!.inBed, d.night!.asleep), (420, 420));
+      expect((d.night!.start, d.night!.end), (t(25, 23), t(26, 7)));
+    });
+
+    test('naps are listed by themselves', () {
+      final d = DaySleep.of([
+        sleep(t(25, 23), t(26, 6)),
+        sleep(t(26, 14), t(26, 14, 40)),
+      ]);
+      expect(d.night!.start, t(25, 23));
+      expect(d.naps.single.asleep, 40);
+      final only = DaySleep.of([sleep(t(26, 14), t(26, 14, 40))]);
+      expect((only.night, only.naps.length), (null, 1));
+      // Sleeping by day after a night shift is a night.
+      expect(DaySleep.of([sleep(t(26, 9), t(26, 16))]).night, isNotNull);
+      expect(DaySleep.of([]).night, isNull);
+    });
+
+    test('the same hours twice count once', () {
+      final d = DaySleep.of([
+        sleep(t(25, 23), t(26, 6)),
+        sleep(t(25, 23, 30), t(26, 7)),
+      ]);
+      expect((d.night!.inBed, d.night!.pieces), (450, 1));
+    });
+  });
+
+  group('readings of a day', () {
+    DateTime wall(int hour, [int minute = 0]) => today.wallAt(hour, minute);
+    HealthRecord heart(DateTime from, List<(int, double)> samples) =>
+        healthRecord(
+          HealthKind.heartRate,
+          from,
+          from.add(Duration(minutes: samples.last.$1 + 1)),
+          detail: HeartDetail([
+            for (final (m, bpm) in samples) (second: m * 60, bpm: bpm),
+          ]).encode(),
+        );
+
+    test('the heart line is averaged and stops where samples are missing', () {
+      final r = DayReadings.of(today, [
+        heart(wall(8), [(0, 60), (5, 70), (12, 80)]),
+        heart(wall(12), [(0, 90)]),
+      ]);
+      expect(r.heart, [
+        [(minute: 242.5, bpm: 65.0), (minute: 252.0, bpm: 80.0)],
+        [(minute: 480.0, bpm: 90.0)],
+      ]);
+      expect(r.latestHeart, (minute: 480.0, bpm: 90.0));
+      expect((r.lowest, r.highest), (60, 90));
+    });
+
+    test('the day runs from 04:00 to 04:00', () {
+      final r = DayReadings.of(today, [
+        heart(today.addDays(-1).wallAt(3, 50), [(0, 50), (20, 55)]),
+        heart(wall(3, 50), [(0, 60), (20, 65)]),
+        healthRecord(
+          HealthKind.steps,
+          wall(3, 30),
+          today.addDays(1).wallAt(4, 30),
+          number: 100,
+        ),
+      ]);
+      expect((r.lowest, r.highest), (55, 60));
+      expect(r.latestHeart!.minute, 23 * 60 + 50);
+      expect((r.stepsByHour.first, r.stepsByHour.last), (null, 50));
+    });
+
+    test('steps are split over the hours they cross, and gaps stay empty', () {
+      final r = DayReadings.of(today, [
+        healthRecord(HealthKind.steps, wall(9, 45), wall(10, 15), number: 300),
+        healthRecord(HealthKind.steps, wall(10, 20), wall(10, 30), number: 50),
+      ]);
+      expect(r.stepsByHour[5], closeTo(150, 1e-9));
+      expect(r.stepsByHour[6], closeTo(200, 1e-9));
+      expect(r.stepsByHour.nonNulls, hasLength(2));
+      expect(DayReadings.of(today, []).isEmpty, isTrue);
+    });
+
+    test('sleep shows the end of last night and the start of the next', () {
+      final r = DayReadings.of(today, [
+        healthRecord(
+          HealthKind.sleep,
+          today.addDays(-1).wallAt(23, 0),
+          wall(7),
+        ),
+        healthRecord(HealthKind.sleep, wall(23), today.addDays(1).wallAt(7, 0)),
+      ]);
+      expect(r.asleep, [(from: 0.0, to: 180.0), (from: 1140.0, to: 1440.0)]);
+    });
+  });
+
+  test('explanations get the finished numbers', () {
+    final s = sample(coffee: 60);
+    final link = topicFromLink(
+      findLink(
+        Habit.after('coffee', 15 * 60),
+        DayMetric.asleepMinutes,
+        s.days,
+        s.trackers,
+      ),
+    );
+    expect(
+      link.question,
+      'Is there a link between “Coffee after 15:00” and time asleep?',
+    );
+    expect(link.facts.last.value, 'A link, not proof');
+    expect(link.facts, hasLength(7));
+    // The AI has to tell the two averages apart.
+    expect({for (final f in link.facts) f.label}, hasLength(7));
+    final trend = topicFromTrend(
+      Trend.of(const HealthTrend(DayMetric.steps), s.days, length: 28),
+    );
+    expect(trend.question, 'Steps over the last 28 days: what changed?');
+    expect(trend.facts.map((f) => f.label), contains('Average at the end'));
+  });
+
+  test('numbers are shown no more exact than they are', () {
+    expect(formatMetric(DayMetric.asleepMinutes, 433.6), '7 h 14 min');
+    expect(formatMetric(DayMetric.asleepMinutes, 420), '7 h');
+    expect(formatMetric(DayMetric.distance, 5234), '5.2 km');
+    expect(formatMetric(DayMetric.distance, 999.7), '1 km');
+    expect(formatMetric(DayMetric.steps, 8213.6), '8,214');
+    expect(formatMetric(DayMetric.skinTemperature, .34), '+0.3 °C');
+    expect(formatMetric(DayMetric.skinTemperature, -.02), '0 °C');
+    expect(formatGap(DayMetric.asleepMinutes, -38), '38 min');
+  });
+
+  group('store', () {
+    test('reads the last sync, and ignores what it can’t read', () async {
+      final repo = memoryRepo();
+      final store = InsightsStore(repo.db);
+      Future<void> set(String v) => repo.db
+          .into(repo.db.settings)
+          .insertOnConflictUpdate(
+            Setting(key: InsightsStore.lastSyncKey, value: v),
+          );
+      expect(await store.watchLastSync().first, isNull);
+      await set('2026-12-26T10:10:00.000Z');
+      expect(
+        await store.watchLastSync().first,
+        DateTime.utc(2026, 12, 26, 10, 10),
+      );
+      await set('yesterday');
+      expect(await store.watchLastSync().first, isNull);
+      await repo.db.close();
+    });
+
+    test('a choice replaces the one before', () async {
+      final repo = memoryRepo();
+      final store = InsightsStore(repo.db);
+      await store.setPreference('a', '1');
+      await store.setPreference('a', '2');
+      expect(await store.watchPreference('a').first, '2');
+      expect(await store.watchPreference('b').first, isNull);
+      await repo.db.close();
+    });
+
+    test('finds the entries and records of a day', () async {
+      final repo = memoryRepo();
+      final s = sample(count: 5);
+      await s.saveTo(repo.db);
+      HealthRecord steps(LocalDay day) => healthRecord(
+        HealthKind.steps,
+        day.date.add(const Duration(hours: 12)),
+        day.date.add(const Duration(hours: 13)),
+        number: 1,
+      );
+      await repo.db.batch(
+        (b) => b.insertAll(repo.db.healthRecords, [
+          for (var i = -1; i <= 2; i++) steps(today.addDays(i)),
+          healthRecord(
+            HealthKind.weight,
+            today.wallAt(9, 0),
+            today.wallAt(9, 0),
+            number: 70,
+          ),
+        ]),
+      );
+      final store = InsightsStore(repo.db);
+      final read = await store.watchReadings(today).first;
+      expect(read.map((r) => r.day), [today, today.addDays(1)]);
+      final entries = await store.watchEntries(today.addDays(-1), today).first;
+      expect(entries.map((e) => e.day).toSet(), {today.addDays(-1), today});
+      await repo.db.close();
+    });
+  });
+}

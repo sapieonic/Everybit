@@ -7,6 +7,8 @@ import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'day_line.dart';
+import 'health_tiles.dart';
+import 'insight_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
 
@@ -28,6 +30,12 @@ class TodayScreen extends ConsumerWidget {
     if (day != today) ref.watch(dayEntriesProvider(day.addDays(1)));
     final text = Theme.of(context).textTheme;
     final isToday = day == today;
+    // Fitbit data never holds up your own entries: it fills in when it's there.
+    final readings = ref.watch(dayReadingsProvider(day)).value;
+    final numbers = ref.watch(dayNumbersProvider(day)).value;
+    ref.watch(dayReadingsProvider(day.addDays(-1)));
+    ref.watch(dayNumbersProvider(day.addDays(-1)));
+    final synced = isToday ? ref.watch(lastSyncProvider).value : null;
     void show(int days) =>
         ref.read(shownDayProvider.notifier).show(day.addDays(days));
 
@@ -42,6 +50,7 @@ class TodayScreen extends ConsumerWidget {
           child: Text(
             isToday
                 ? 'Today, ${formatDate(day.date, now: today.date)}'
+                      '${synced == null ? '' : ', ${syncedText(context, synced, ref.read(nowProvider)())}'}'
                 : dayName(day, today) == 'Yesterday'
                 ? 'Yesterday, ${formatDate(day.date, now: today.date)}'
                 : formatDate(day.date, now: today.date),
@@ -75,6 +84,10 @@ class TodayScreen extends ConsumerWidget {
           headline(shown, entries.length, today: isToday),
           style: text.headlineSmall,
         ),
+        if (numbers != null && HealthTiles.hasAny(numbers)) ...[
+          const SizedBox(height: 10),
+          HealthTiles(day: day, numbers: numbers),
+        ],
         if (!isToday)
           Align(
             alignment: Alignment.centerLeft,
@@ -93,7 +106,7 @@ class TodayScreen extends ConsumerWidget {
           ),
         ],
         const SizedBox(height: 16),
-        DayLine(summaries: all),
+        DayLine(summaries: all, readings: readings),
         const SizedBox(height: 12),
         for (final s in shown) ...[
           const Divider(),

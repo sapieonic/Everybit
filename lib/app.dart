@@ -10,10 +10,13 @@ import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
 import 'ui/explain_screen.dart';
 import 'ui/home_screen_link.dart';
+import 'ui/score_screen.dart';
+import 'ui/sleep_screen.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
 import 'ui/trackers_screen.dart';
+import 'ui/trends_screen.dart';
 
 class EverybitApp extends ConsumerStatefulWidget {
   const EverybitApp({super.key});
@@ -64,6 +67,7 @@ GoRouter _buildRouter() => GoRouter(
       branches: [
         for (final (path, screen) in const [
           ('/today', TodayScreen()),
+          ('/trends', TrendsScreen()),
           ('/trackers', TrackersScreen()),
           ('/data', DataScreen()),
         ])
@@ -84,6 +88,12 @@ GoRouter _buildRouter() => GoRouter(
       path: '/entry/:id',
       builder: (_, s) => EntryScreen.edit(entryId: s.pathParameters['id']!),
     ),
+    GoRoute(
+      path: '/sleep/:day',
+      builder: (_, s) =>
+          SleepScreen(day: LocalDay.parse(s.pathParameters['day']!)),
+    ),
+    GoRoute(path: '/score', builder: (_, _) => const ScoreScreen()),
     GoRoute(path: '/tracker', builder: (_, _) => const TrackerForm()),
     GoRoute(
       path: '/tracker/:id',
@@ -106,7 +116,7 @@ class _Home extends StatelessWidget {
     // and never cover it.
     final button = switch (shell.currentIndex) {
       0 => ('Add', '/add'),
-      1 => ('New tracker', '/tracker'),
+      2 => ('New tracker', '/tracker'),
       _ => null,
     };
     return PopScope(
@@ -140,6 +150,10 @@ class _Home extends StatelessWidget {
               icon: Icon(Icons.today_outlined),
               selectedIcon: Icon(Icons.today),
               label: 'Today',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.show_chart),
+              label: 'Trends',
             ),
             NavigationDestination(
               icon: Icon(Icons.checklist),

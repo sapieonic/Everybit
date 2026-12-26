@@ -57,6 +57,8 @@ flutter test
 | `lib/ui` | Screens. |
 
 - A day runs from 04:00 to 04:00 (`dayStartHour` in `lib/domain/day.dart`). Each entry stores its day, so changing this later needs a migration of old entries.
+- Trends reads one summary for each day (`lib/domain/daily.dart`), never single readings. A habit on one day is compared with the night you wake up from on the next (`lib/domain/links.dart`). It speaks of a change or a link only when the gap is more than three times the expected error of the averages (`lib/domain/noise.dart`), and of a link only with 10 days on each side.
+- Your own score and what you pick on Trends are kept in the Preferences table as JSON, so they are in the backup. Text that can't be read falls back to the first settings.
 - After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, so that a test can upgrade from every older version. Fitbit readings and medicines should get tables of their own.
 - The home screen widget is drawn while the app is closed, so what it shows can't stay in the encrypted database. It sits in the app's private storage in plain text: the names of up to four usuals, one day's totals and the last sync time, and for a short while the last tap. Never notes, tags or the words of an entry, though a usual saved without a name of its own is named after its words. It is deleted when you remove the last widget.
 - A new kind of data you enter by hand must also be added to `lib/backup/backup_service.dart`, or backups will leave it out.
