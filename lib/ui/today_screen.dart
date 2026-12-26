@@ -8,6 +8,7 @@ import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'day_line.dart';
 import 'health_tiles.dart';
+import 'health_providers.dart';
 import 'insight_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
@@ -35,7 +36,7 @@ class TodayScreen extends ConsumerWidget {
     final numbers = ref.watch(dayNumbersProvider(day)).value;
     ref.watch(dayReadingsProvider(day.addDays(-1)));
     ref.watch(dayNumbersProvider(day.addDays(-1)));
-    final synced = isToday ? ref.watch(lastSyncProvider).value : null;
+    final synced = isToday ? ref.watch(healthLastSyncProvider).value : null;
     void show(int days) =>
         ref.read(shownDayProvider.notifier).show(day.addDays(days));
 

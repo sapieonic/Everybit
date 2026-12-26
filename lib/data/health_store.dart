@@ -82,14 +82,14 @@ class HealthStore {
   // Facts about this installation, so in Settings and never in a backup: a new
   // phone has its own Health Connect.
   static const _connection = 'health_connection';
-  static const _lastSync = 'health_last_sync_at';
+  static const lastSyncKey = 'health_last_sync_at';
   static String _kindKey(HealthKind kind) => 'health_kind_${kind.code}';
 
   /// When everything Everybit may read was last up to date.
-  Stream<DateTime?> watchLastSync() => _watch(_lastSync, DateTime.parse);
-  Future<DateTime?> lastSync() => _get(_lastSync, DateTime.parse);
+  Stream<DateTime?> watchLastSync() => _watch(lastSyncKey, DateTime.tryParse);
+  Future<DateTime?> lastSync() => _get(lastSyncKey, DateTime.tryParse);
   Future<void> setLastSync(DateTime at) =>
-      _set(_lastSync, at.toUtc().toIso8601String());
+      _set(lastSyncKey, at.toUtc().toIso8601String());
 
   /// How Everybit is connected, or null when you haven't connected it.
   Stream<HealthConnection?> watchConnection() =>
@@ -120,13 +120,13 @@ class HealthStore {
         },
       );
 
-  Stream<T?> _watch<T>(String key, T Function(String) read) =>
+  Stream<T?> _watch<T>(String key, T? Function(String) read) =>
       _setting(key)
           .watchSingleOrNull()
           .map((s) => s?.value)
           .distinct()
           .map((v) => v == null ? null : read(v));
-  Future<T?> _get<T>(String key, T Function(String) read) async {
+  Future<T?> _get<T>(String key, T? Function(String) read) async {
     final s = await _setting(key).getSingleOrNull();
     return s == null ? null : read(s.value);
   }

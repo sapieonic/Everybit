@@ -82,13 +82,20 @@ class DaySleep {
   factory DaySleep.of(List<HealthRecord> records) {
     final sorted = [...records]..sort((a, b) => a.startAt.compareTo(b.startAt));
     // The same sleep can be there twice, for example as an edited copy. The
-    // longer one wins, so that no hour counts twice.
+    // longer one wins, so that no hour counts twice. But one that knows the
+    // stages wins from one that doesn't, unless it is only a small part of it.
+    bool better(HealthRecord a, HealthRecord b) {
+      final (x, y) = (SleepBlock._([a]), SleepBlock._([b]));
+      if (x.hasStages == y.hasStages) return x.inBed > y.inBed;
+      return x.hasStages ? x.inBed * 2 >= y.inBed : x.inBed > y.inBed * 2;
+    }
+
     final kept = <HealthRecord>[];
     for (final r in sorted) {
       if (!r.endAt.isAfter(r.startAt)) continue;
       if (kept.isEmpty || !r.startAt.isBefore(kept.last.endAt)) {
         kept.add(r);
-      } else if (SleepBlock._length(r) > SleepBlock._length(kept.last)) {
+      } else if (better(r, kept.last)) {
         kept.last = r;
       }
     }

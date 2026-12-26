@@ -1,4 +1,5 @@
 import 'package:everybit/data/database.dart';
+import 'package:everybit/data/health_store.dart';
 import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/domain/daily.dart';
 import 'package:everybit/domain/day.dart';
@@ -669,6 +670,23 @@ void main() {
       ]);
       expect((d.night!.inBed, d.night!.pieces), (450, 1));
     });
+
+    test('of two copies, the one with stages counts', () {
+      HealthRecord staged(int minutes) => healthRecord(
+        HealthKind.sleep,
+        t(25, 23),
+        t(25, 23).add(Duration(minutes: minutes)),
+        detail: SleepDetail([
+          (stage: SleepStage.deep, from: 0, to: minutes * 60),
+        ]).encode(),
+      );
+      final plain = sleep(t(25, 23), t(26, 7));
+      expect(DaySleep.of([staged(420), plain]).night!.asleep, 420);
+      expect(DaySleep.of([plain, staged(420)]).night!.asleep, 420);
+      // Not if it is just a scrap of the night.
+      expect(DaySleep.of([staged(60), plain]).night!.asleep, 480);
+      expect(DaySleep.of([plain, staged(60)]).night!.asleep, 480);
+    });
   });
 
   group('readings of a day', () {
@@ -775,11 +793,11 @@ void main() {
   group('store', () {
     test('reads the last sync, and ignores what it can’t read', () async {
       final repo = memoryRepo();
-      final store = InsightsStore(repo.db);
+      final store = HealthStore(repo.db);
       Future<void> set(String v) => repo.db
           .into(repo.db.settings)
           .insertOnConflictUpdate(
-            Setting(key: InsightsStore.lastSyncKey, value: v),
+            Setting(key: HealthStore.lastSyncKey, value: v),
           );
       expect(await store.watchLastSync().first, isNull);
       await set('2026-12-26T10:10:00.000Z');

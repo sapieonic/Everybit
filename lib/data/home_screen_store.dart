@@ -12,22 +12,18 @@ class HomeScreenStore {
   HomeScreenStore(this.repo);
   final Repository repo;
 
-  static const _lastSync = 'health_last_sync_at';
-
   /// What the widget should show at [now], on the phone's clock.
   Future<HomeScreenContent> content(DateTime now) async {
     final db = repo.db;
     final day = LocalDay.ofWall(now);
-    final sync = await (db.select(
-      db.settings,
-    )..where((s) => s.key.equals(_lastSync))).getSingleOrNull();
+    final health = HealthStore(db);
     return homeScreenContent(
       day: day,
       trackers: await repo.trackers(),
       usuals: await repo.usuals(),
       entries: await repo.entriesOn(day),
-      health: (await HealthStore(db).days(day, day))[day] ?? const {},
-      syncedAt: sync == null ? null : DateTime.tryParse(sync.value),
+      health: (await health.days(day, day))[day] ?? const {},
+      syncedAt: await health.lastSync(),
     );
   }
 

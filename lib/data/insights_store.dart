@@ -10,9 +10,6 @@ class InsightsStore {
   InsightsStore(this.db);
   final EverybitDatabase db;
 
-  /// Written by the sync when it has finished, as ISO 8601 in UTC.
-  static const lastSyncKey = 'health_last_sync_at';
-
   /// Your entries from [from] to [to], both included, oldest first.
   Stream<List<Entry>> watchEntries(LocalDay from, LocalDay to) =>
       (db.select(db.entries)
@@ -35,12 +32,6 @@ class InsightsStore {
             )
             ..orderBy([(r) => OrderingTerm(expression: r.startAt)]))
           .watch();
-
-  /// Null when nothing was ever synced.
-  Stream<DateTime?> watchLastSync() =>
-      (db.select(db.settings)..where((s) => s.key.equals(lastSyncKey)))
-          .watchSingleOrNull()
-          .map((s) => s == null ? null : DateTime.tryParse(s.value)?.toUtc());
 
   Stream<String?> watchPreference(String key) => (db.select(
     db.preferences,

@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show DatabaseConnection, Value;
 import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
+import 'package:everybit/data/health_store.dart';
 import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
@@ -104,7 +105,7 @@ void main() {
       .into(repo.db.settings)
       .insert(
         SettingsCompanion.insert(
-          key: InsightsStore.lastSyncKey,
+          key: HealthStore.lastSyncKey,
           value: at.toUtc().toIso8601String(),
         ),
       );

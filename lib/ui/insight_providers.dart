@@ -12,25 +12,18 @@ import '../domain/links.dart';
 import '../domain/score.dart';
 import '../domain/sleep.dart';
 import '../domain/trends.dart';
+import 'health_providers.dart';
 import 'providers.dart';
 
 final insightsStoreProvider = Provider(
   (ref) => InsightsStore(ref.watch(repositoryProvider).db),
-);
-final _healthProvider = Provider(
-  (ref) => HealthStore(ref.watch(repositoryProvider).db),
-);
-
-/// When the Fitbit data was last synced, or null when it never was.
-final lastSyncProvider = StreamProvider<DateTime?>(
-  (ref) => ref.watch(insightsStoreProvider).watchLastSync(),
 );
 
 /// One day's health numbers, from midnight to midnight. Empty without any.
 final dayNumbersProvider = StreamProvider.autoDispose
     .family<DayNumbers, LocalDay>(
       (ref, day) => ref
-          .watch(_healthProvider)
+          .watch(healthStoreProvider)
           .watchDays(day, day)
           .map((days) => days[day] ?? const {}),
     );
@@ -46,7 +39,7 @@ final dayReadingsProvider = StreamProvider.autoDispose
     );
 
 final daySleepProvider = StreamProvider.autoDispose.family<DaySleep, LocalDay>(
-  (ref, day) => ref.watch(_healthProvider).watchSleep(day).map(DaySleep.of),
+  (ref, day) => ref.watch(healthStoreProvider).watchSleep(day).map(DaySleep.of),
 );
 
 // Trends ---------------------------------------------------------------------
@@ -64,7 +57,7 @@ final _recentEntriesProvider = StreamProvider.autoDispose
 final _recentNumbersProvider = StreamProvider.autoDispose
     .family<Map<LocalDay, DayNumbers>, LocalDay>(
       (ref, today) => ref
-          .watch(_healthProvider)
+          .watch(healthStoreProvider)
           .watchDays(today.addDays(1 - _daysLoaded), today),
     );
 
