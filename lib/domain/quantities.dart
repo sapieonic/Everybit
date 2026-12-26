@@ -291,13 +291,14 @@ List<Quantity> _readAt(String t, int at) {
 String? _unitAfter(String rest) {
   // "11 other nights", "3 of 7 days".
   final m = RegExp(
-    r'^[ -]?(?:of \d+ |other |more |fewer |full )?(days?|nights?|weeks?|bpm|beats|'
+    r'^[ -]?(?:of \d+ |other |more |fewer |full )?(days?|nights?|weeks?|months?|bpm|beats|'
     r'ms|milliseconds?|kcal|calories|kg|kilos?|steps?|floors?|°c|degrees)\b',
   ).firstMatch(rest);
   return switch (m?[1]) {
     null => null,
     'day' || 'days' || 'night' || 'nights' => 'days',
     'week' || 'weeks' => 'weeks',
+    'month' || 'months' => 'months',
     'bpm' || 'beats' => 'bpm',
     'ms' || 'millisecond' || 'milliseconds' => 'ms',
     'kcal' || 'calories' => 'kcal',

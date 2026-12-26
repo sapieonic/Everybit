@@ -63,9 +63,16 @@ sealed class ExplainAsked extends ExplainState {
 
 /// Numbers that the AI is not asked about.
 class ExplainPlain extends ExplainAsked {
-  const ExplainPlain(super.topic, this.why, {this.detail});
+  const ExplainPlain(
+    super.topic,
+    this.why, {
+    this.title = '',
+    this.detail = '',
+  });
   final PlainReason why;
-  final String? detail;
+
+  /// For [PlainReason.notCompared]: what is missing.
+  final String title, detail;
 }
 
 class ExplainWorking extends ExplainAsked {
@@ -172,7 +179,12 @@ class Explain extends Notifier<ExplainState> {
     if (turn != _turn) return;
     final topic = ExplainTopic(question: question, facts: found.facts);
     if (found.plain case final why?) {
-      state = ExplainPlain(topic, why, detail: found.detail);
+      state = ExplainPlain(
+        topic,
+        why,
+        title: found.title,
+        detail: found.detail,
+      );
     } else {
       await _answer(topic, turn);
     }

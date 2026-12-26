@@ -103,16 +103,19 @@ class ExplainStore {
       clock: clock,
     );
     if (link != null) {
-      final early = link.state == LinkState.tooEarly;
-      return (
-        facts: [
-          for (final f in topicFromLink(link).facts)
-            // The rest only says that it is too early, as the detail does.
-            if (!early || f.label.contains('“')) f,
-        ],
-        plain: early ? PlainReason.tooEarly : null,
-        detail: early ? link.detail : null,
-      );
+      final facts = topicFromLink(link).facts;
+      return link.isCompared
+          ? (facts: facts, plain: null, title: '', detail: '')
+          : (
+              // The others only repeat why there is no comparison.
+              facts: [
+                for (final f in facts)
+                  if (f.label.contains('“')) f,
+              ],
+              plain: PlainReason.notCompared,
+              title: link.headline,
+              detail: link.detail,
+            );
     }
     return (
       facts: weekFacts(
@@ -123,7 +126,8 @@ class ExplainStore {
         entries: entries,
       ),
       plain: null,
-      detail: null,
+      title: '',
+      detail: '',
     );
   }
 
@@ -147,7 +151,8 @@ class ExplainStore {
         now: Moment.fromLocal(_now()).wall,
       ),
       plain: PlainReason.doses,
-      detail: null,
+      title: '',
+      detail: '',
     );
   }
 }

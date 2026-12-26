@@ -300,6 +300,22 @@ void main() {
       expect((r.stillNeededWith, r.stillNeededWithout), (8, 8));
     });
 
+    test('says when weekends could be the reason', () {
+      final weekends = SampleDays(last: last, count: 85);
+      for (var i = 1; i < 85; i++) {
+        final day = last.addDays(-i);
+        // The nights before Saturday and Sunday.
+        final free = const {
+          DateTime.friday,
+          DateTime.saturday,
+        }.contains(day.date.weekday);
+        weekends.add(weekends.ateOut, day, 20, number: free ? 1 : 0);
+      }
+      final r = ask('Do I sleep worse after outside food?', weekends)!;
+      expect(r.state, LinkState.notComparable);
+      expect(r.detail, contains('mostly at weekends'));
+    });
+
     test('leaves other questions to the week', () {
       for (final q in [
         'What changed this week?',

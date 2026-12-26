@@ -287,12 +287,12 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
           const SizedBox(height: 14),
           _generalMeaning,
         ];
-      case ExplainPlain(:final why, :final detail, :final topic):
+      case ExplainPlain(:final why, :final title, :final detail, :final topic):
         return switch (why) {
-          PlainReason.tooEarly => [
-            Text('Too early to say', style: text.titleMedium),
+          PlainReason.notCompared => [
+            Text(title, style: text.titleMedium),
             const SizedBox(height: 6),
-            Text(detail ?? ''),
+            Text(detail),
           ],
           PlainReason.health => const [
             Text(

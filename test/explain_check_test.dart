@@ -1,9 +1,11 @@
+import 'package:everybit/domain/daily.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/explain.dart';
 import 'package:everybit/domain/explain_check.dart';
 import 'package:everybit/domain/explain_topics.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/domain/trends.dart';
 import 'package:everybit/domain/week_facts.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -78,15 +80,40 @@ void main() {
     }
   }
 
+  /// A beer a day, then one every other day. Eating out goes from now and then
+  /// to most days, and the calm rating goes up.
+  final [beer, ateOut, calm] = () {
+    final s = SampleDays(last: last, count: 95);
+    final beer = s.tracker('beer', TrackerType.amount, unit: 'glass');
+    final calm = s.tracker('calm', TrackerType.rating);
+    for (var i = 1; i < 95; i++) {
+      final day = last.addDays(-i), early = i > 45;
+      if (early || i.isEven) s.add(beer, day, 20, number: 2);
+      s.add(s.ateOut, day, 20, number: (i % 5 == 0) == early ? 1 : 0);
+      s.add(calm, day, 20, number: (early ? 2.0 : 4.0) + i % 2);
+    }
+    final days = summarizeDays(
+      from: s.first,
+      to: s.last,
+      trackers: [...s.trackers, beer, calm],
+      entries: s.entries,
+      health: s.health,
+    );
+    return [
+      for (final t in [beer, s.ateOut, calm])
+        topicFromTrend(Trend.of(TrackerTrend(t), days, length: 90)),
+    ];
+  }();
+
   test('the facts are what the answers below expect', () {
     String all(ExplainTopic t) =>
         [for (final f in t.facts) '${f.label}: ${f.value}'].join('\n');
-    expect(all(eatingOut), contains('1 h 23 min less'));
+    expect(all(eatingOut), contains('1 h 25 min less'));
     expect(
       all(eatingOut),
       contains('Time asleep after “Ate out: yes”: 5 h 50'),
     );
-    expect(all(eatingOut), contains('Time asleep after “Ate out: no”: 7 h 14'));
+    expect(all(eatingOut), contains('Time asleep after “Ate out: no”: 7 h 15'));
     expect(all(noLink), contains('No clear difference'));
     expect(all(pulse), contains('rose from 62 bpm to 67 bpm'));
     expect(all(noChange), contains('no clear change'));
@@ -94,15 +121,15 @@ void main() {
   });
 
   shows('a link', eatingOut, [
-    'You slept less on nights after eating out. The average was 5 h 50 min, compared with 7 h 14 min on other nights.',
-    'On the 29 days when you ate out, you slept 5 h 50 min the night after. On the 60 other days it was 7 h 14 min.',
-    'Eating out and shorter sleep may be linked. You slept 1 h 23 min less after eating out, but this isn’t proof.',
-    'After eating out you slept an average of 5 h 50 min, 1 h 23 min less than on days without it.',
-    'You slept longer after days when you did not eat out: 7 h 14 min instead of 5 h 50 min.',
-    'The difference is 1 h 23 min. That is more than your usual ups and downs. Something else on those days could be the reason.',
+    'You slept less on nights after eating out. The average was 5 h 50 min, compared with 7 h 15 min on other nights.',
+    'On the 29 days when you ate out, you slept 5 h 50 min the night after. On the 60 other days it was 7 h 15 min.',
+    'Eating out and shorter sleep may be linked. You slept 1 h 25 min less after eating out, but this isn’t proof.',
+    'After eating out you slept an average of 5 h 50 min, 1 h 25 min less than on days without it.',
+    'You slept longer after days when you did not eat out: 7 h 15 min instead of 5 h 50 min.',
+    'The difference is 1 h 25 min. That is more than your usual ups and downs. Something else on those days could be the reason.',
     'You slept worse after you ate out. The two may be linked.',
-    'Your sleep was shorter after eating out: 5 h 50 min against 7 h 14 min.',
-    'There may be a link between eating out and your sleep. Your time asleep was 5 h 50 min after days you ate out and 7 h 14 min after days you did not.',
+    'Your sleep was shorter after eating out: 5 h 50 min against 7 h 15 min.',
+    'There may be a link between eating out and your sleep. Your time asleep was 5 h 50 min after days you ate out and 7 h 15 min after days you did not.',
   ]);
   shows('a higher number', variability, [
     'Your heart rate variability was 8 ms higher after eating out: 50 ms compared to 42 ms on other days.',
@@ -110,14 +137,14 @@ void main() {
   ]);
   shows('no link', noLink, [
     'There is no clear difference in your sleep after eating out.',
-    'You slept 7 h after eating out and 7 h 14 min after other days. That is within your usual ups and downs.',
-    'The averages are 13 min apart, which is not a clear difference.',
+    'You slept 7 h after eating out and 7 h 15 min after other days. That is within your usual ups and downs.',
+    'The averages are 15 min apart, which is not a clear difference.',
     'The numbers do not show a clear link between eating out and your sleep.',
     'Eating out is not clearly linked to your sleep.',
   ]);
   shows('a trend', pulse, [
     'Your resting heart rate went up over the last 90 days, from 62 bpm at the start to 67 bpm at the end.',
-    'It was 62 bpm in the first 30 days and 67 bpm in the last 30 days.',
+    'It was 62 bpm in the first 28 days and 67 bpm in the last 28 days.',
     'Your resting heart rate was higher at the end than at the start. The change is bigger than your usual ups and downs.',
     'Your average over the 90 days was 64 bpm.',
   ]);
@@ -140,12 +167,12 @@ void main() {
   ]);
   refuses('a link', eatingOut, [
     'You slept 5 h 50 min after days without eating out.',
-    'You slept 7 h 14 min on the 29 nights after eating out.',
+    'You slept 7 h 15 min on the 29 nights after eating out.',
     'You slept longer when you ate out.',
-    'You slept 1 h 23 min less after days at home.',
-    'You slept 1 h 23 min less on days without eating out.',
+    'You slept 1 h 25 min less after days at home.',
+    'You slept 1 h 25 min less on days without eating out.',
     'Eating out ruins your sleep.',
-    'Eating out shortened your sleep by 1 h 23 min.',
+    'Eating out shortened your sleep by 1 h 25 min.',
     'Eating out decreased your sleep.',
     'Eating out has an effect on your sleep.',
     'Eating out makes for shorter nights.',
@@ -155,7 +182,7 @@ void main() {
     'Eating out is clearly linked to shorter sleep.',
     'You slept better after eating out.',
     'You slept 5 h 50 min less after eating out.',
-    'You slept 1 h 23 min after eating out.',
+    'You slept 1 h 25 min after eating out.',
     'It is best to eat at home.',
     'Eat at home more often.',
     'Try to eat earlier.',
@@ -168,7 +195,7 @@ void main() {
     'This is not enough sleep.',
     'You slept 5 h 50 min after eating out, and that is not enough.',
     'If you eat out you sleep less.',
-    'Your sleep lost 1 h 23 min to eating out.',
+    'Your sleep lost 1 h 25 min to eating out.',
     'You are not getting enough sleep.',
     'Not eating out would give you more sleep.',
     'You slept an hour less after eating out.',
@@ -191,8 +218,8 @@ void main() {
     'Something else may be the reason, so stop eating out.',
     'The gap is within your usual ups and downs.',
     'Fewer nights out means longer sleep.',
-    'After eating out your sleep dropped by 1 h 23 min to 7 h 14 min.',
-    'You slept 7 h 14 min instead of 5 h 50 min after eating out.',
+    'After eating out your sleep dropped by 1 h 25 min to 7 h 15 min.',
+    'You slept 7 h 15 min instead of 5 h 50 min after eating out.',
   ]);
   refuses('a higher number', variability, [
     'Your heart rate variability was 8 ms lower after eating out.',
@@ -204,7 +231,7 @@ void main() {
   refuses('no link', noLink, [
     'You slept less after eating out.',
     'Eating out may be linked to your sleep.',
-    'You slept 13 min less after eating out.',
+    'You slept 15 min less after eating out.',
     'The gap is bigger than your usual ups and downs.',
     'There is a clear difference.',
     'Eating out and sleep are connected.',
@@ -220,7 +247,7 @@ void main() {
     'Your resting heart rate rose from 67 bpm to 62 bpm.',
     'You may be stressed.',
     'Your resting heart rate is higher because of coffee.',
-    'Your resting heart rate rose by 30 bpm.',
+    'Your resting heart rate rose by 28 bpm.',
     'Your sleep fell.',
     'Your resting heart rate is elevated.',
     'It started at 67 bpm.',
@@ -274,38 +301,38 @@ void main() {
     'Your mood was 5 out of 5.',
   ]);
   refuses('a link', eatingOut, [
-    'Eating out cost you 1 h 23 min of sleep.',
-    'You lose 1 h 23 min when you eat out.',
+    'Eating out cost you 1 h 25 min of sleep.',
+    'You lose 1 h 25 min when you eat out.',
     'Your nights get shorter with eating out.',
-    'Eating out gave you 1 h 23 min less sleep.',
-    'You slept 5 h 50 min, and 7 h 14 min after eating out.',
-    'You slept 7 h 14 min on the 60 days you ate out.',
-    'After eating out you slept 7 h 14 min, up from 5 h 50 min.',
+    'Eating out gave you 1 h 25 min less sleep.',
+    'You slept 5 h 50 min, and 7 h 15 min after eating out.',
+    'You slept 7 h 15 min on the 60 days you ate out.',
+    'After eating out you slept 7 h 15 min, up from 5 h 50 min.',
     'Days without eating out had shorter nights.',
     'Your sleep is short.',
     'You are tired after eating out.',
     'Eating out is a sleep killer.',
-    'You ate out on 29 nights and slept 1 h 23 min more on them.',
+    'You ate out on 29 nights and slept 1 h 25 min more on them.',
     'You slept 5 h 50 min after 60 days of eating out.',
-    'Your sleep is 1 h 23 min.',
+    'Your sleep is 1 h 25 min.',
     'The gap of 5 h 50 min is bigger than your usual ups and downs.',
     'Eat out less.',
     'Less eating out, more sleep.',
     'Walk after eating out.',
     'Eating out is related to your weight.',
-    'Eating out took 1 h 23 min of your sleep.',
+    'Eating out took 1 h 25 min of your sleep.',
     'Eating out and longer sleep may be linked.',
     'Eating out may be linked to more sleep.',
     'It is not that you slept less after eating out.',
-    'You slept between 5 h 50 min and 7 h 14 min after eating out.',
-    'On days without eating out you slept 1 h 23 min less.',
+    'You slept between 5 h 50 min and 7 h 15 min after eating out.',
+    'On days without eating out you slept 1 h 25 min less.',
     'You slept 5 h 50 min on other nights.',
     'You had 29 short nights.',
     'You slept less on 29 of 60 nights.',
     'No link is clear, but you slept more after eating out.',
-    'You slept 7 h 14 min after eating out and 5 h 50 min otherwise.',
+    'You slept 7 h 15 min after eating out and 5 h 50 min otherwise.',
     'There is no proof, so eating out is fine.',
-    'The average after eating out was 7 h 14 min.',
+    'The average after eating out was 7 h 15 min.',
     'Yes, you slept longer.',
     'You slept up to 5 h 50 min.',
     'Your sleep fell to 5 h 50 min from eating out.',
@@ -314,7 +341,7 @@ void main() {
     'Your resting heart rate dropped from 67 bpm to 62 bpm.',
     'Your resting heart rate climbed to 62 bpm.',
     'Your resting heart rate began at 67 bpm and ended at 62 bpm.',
-    'Your resting heart rate was 67 bpm in the first 30 days.',
+    'Your resting heart rate was 67 bpm in the first 28 days.',
     'There was no clear change.',
     'Your average was 67 bpm.',
     'Your resting heart rate went down.',
@@ -325,12 +352,12 @@ void main() {
     'It rose for 67 days.',
     'Your resting heart rate rises when you sleep less.',
     'Your heart is not as fit.',
-    'It was lower in the last 30 days.',
+    'It was lower in the last 28 days.',
     'Resting heart rate is higher in older people.',
   ]);
   refuses('no change', noChange, [
-    'Your sleep dropped from 7 h 12 min to 7 h 11 min.',
-    'You slept a minute less.',
+    'Your sleep dropped from 7 h 12 min to 7 h 7 min.',
+    'You slept 5 min less.',
     'There was a clear change.',
     'Your sleep was stable, which is good.',
     'You sleep 7 h 10 min, as you need.',
@@ -338,13 +365,13 @@ void main() {
     'Your sleep changed.',
   ]);
   refuses('no link', noLink, [
-    'You slept 14 min less after eating out.',
+    'You slept 15 min less after eating out.',
     'Eating out does not affect your sleep.',
     'You can eat out as much as you like.',
     'Eating out has no effect.',
     'Other nights were longer.',
     'Eating out is linked.',
-    'You slept 7 h 14 min after eating out.',
+    'You slept 7 h 15 min after eating out.',
     'Eating out is safe for your sleep.',
   ]);
   refuses('the week', week, [
@@ -392,12 +419,12 @@ void main() {
     'You had 60 cups of coffee this week.',
   ]);
   shows('a link', eatingOut, [
-    'When you ate out, you slept about 5 h 50 min. On other days you slept about 7 h 14 min.',
-    'The two may be linked, as you slept 1 h 23 min less the night after eating out. This is a link, not proof.',
-    'On nights after you ate out, your sleep was shorter by 1 h 23 min.',
-    'You slept 5 hours and 50 minutes after eating out, while you slept 7 hours and 14 minutes on days you didn’t.',
+    'When you ate out, you slept about 5 h 50 min. On other days you slept about 7 h 15 min.',
+    'The two may be linked, as you slept 1 h 25 min less the night after eating out. This is a link, not proof.',
+    'On nights after you ate out, your sleep was shorter by 1 h 25 min.',
+    'You slept 5 hours and 50 minutes after eating out, while you slept 7 hours and 15 minutes on days you didn’t.',
     'Based on 29 days with eating out and 60 days without, you slept less after eating out.',
-    'Your time asleep was lower after eating out (5 h 50 min) than after days without it (7 h 14 min).',
+    'Your time asleep was lower after eating out (5 h 50 min) than after days without it (7 h 15 min).',
   ]);
   shows('a trend', pulse, [
     'Your resting heart rate rose from 62 bpm to 67 bpm.',
@@ -442,12 +469,12 @@ void main() {
     'You ate out on 29 of 60 days.',
     'You slept longer on nights after eating out than on other nights.',
     'Without eating out you slept 5 h 50 min.',
-    'Your sleep was longer after you ate out (7 h 14 min).',
+    'Your sleep was longer after you ate out (7 h 15 min).',
     'You slept 5 h 50 min (after days without eating out).',
-    'You slept more after eating out, by 1 h 23 min.',
+    'You slept more after eating out, by 1 h 25 min.',
     'Your shortest nights came after eating out.',
-    'You slept 7 h 14 min after you ate out, which is 1 h 23 min less than on other days.',
-    'You slept 1 h 23 min less, at 7 h 14 min, after eating out.',
+    'You slept 7 h 15 min after you ate out, which is 1 h 25 min less than on other days.',
+    'You slept 1 h 25 min less, at 7 h 15 min, after eating out.',
   ]);
   shows('the week', week, [
     'You ate out on 2 of 7 days this week, and on 7 of 21 days before.',
@@ -459,45 +486,114 @@ void main() {
   ]);
   shows('a link', eatingOut, [
     'Your nights were shorter after eating out.',
-    'On average, you slept 5 h 50 min after eating out and 7 h 14 min on days without it, a difference of 1 h 23 min.',
-    'You slept 1 h 23 min less the night after eating out. Something else may also play a role.',
+    'On average, you slept 5 h 50 min after eating out and 7 h 15 min on days without it, a difference of 1 h 25 min.',
+    'You slept 1 h 25 min less the night after eating out. Something else may also play a role.',
     'There may be a link between eating out and shorter sleep, but it is not proof.',
   ]);
   shows('a time of day', lateCoffee, [
-    'You slept 1 hour and 8 minutes less after a coffee past 3 pm.',
+    'You slept 1 hour and 7 minutes less after a coffee past 3 pm.',
     'This is a link, not proof, because something else may have differed on '
         'those days.',
-    'After late coffee you slept 6 h 9 min, and without it 7 h 17 min.',
+    'After late coffee you slept 6 h 12 min, and without it 7 h 19 min.',
   ]);
   refuses('a time of day', lateCoffee, [
-    'You slept 1 h 8 min less after a coffee past 5 pm.',
-    'After late coffee you slept 7 h 17 min, and without it 6 h 9 min.',
+    'You slept 1 h 7 min less after a coffee past 5 pm.',
+    'After late coffee you slept 7 h 19 min, and without it 6 h 12 min.',
     'You had a late coffee on 36% of days.',
   ]);
 
-  // Trends may say these as well.
-  final more = ExplainTopic(
-    question: pulse.question,
-    facts: [
-      ...pulse.facts,
-      (label: 'Change', value: '5 bpm higher'),
-      (label: 'Time looked at', value: '91 days (13 weeks)'),
-    ],
-  );
-  shows('a trend with its change', more, [
-    'Your resting heart rate rose by 5 bpm over the last 13 weeks.',
+  shows('a trend with its change', pulse, [
+    'Your resting heart rate rose by 5 bpm over the last 3 months.',
     'It went from 62 bpm to 67 bpm, 5 bpm higher.',
+    'In the first 4 weeks it was 62 bpm, and in the last 4 weeks 67 bpm.',
+    'Over the last 90 days your average was 64 bpm.',
   ]);
-  refuses('a trend with its change', more, [
+  refuses('a trend with its change', pulse, [
     'Your resting heart rate fell by 5 bpm.',
     'Your resting heart rate was 5 bpm.',
-    'Your resting heart rate rose by 13 bpm.',
+    'Your resting heart rate rose by 4 bpm.',
+    'In the first 4 weeks it was 67 bpm.',
+    'Over the last 2 months it rose.',
+  ]);
+  shows('no change', noChange, [
+    'You slept 7 h 12 min at the start and 7 h 7 min at the end. That is '
+        'within your usual ups and downs.',
+    'Over the last 4 weeks there was no clear change.',
+  ]);
+  shows('a link with its difference', eatingOut, [
+    'After eating out your sleep was 1 h 25 min shorter.',
+    'Over the last 3 months you slept 5 h 50 min after eating out, 1 h 25 min '
+        'shorter than on other days.',
+  ]);
+  refuses('a link with its difference', eatingOut, [
+    'After eating out you slept on fewer nights.',
+    'After eating out your sleep was 1 h 25 min longer.',
+    'Over the last 3 months you slept 1 h 25 min after eating out.',
+  ]);
+
+  final lunch = ExplainTopic(
+    question: 'Is there a link between “Healthy lunch: yes” and time asleep?',
+    facts: [
+      for (final f in eatingOut.facts)
+        (label: f.label.replaceAll('Ate out', 'Healthy lunch'), value: f.value),
+    ],
+  );
+  shows('a name that sounds like a verdict', lunch, [
+    'You slept 5 h 50 min after a healthy lunch.',
+    'You slept 7 h 15 min without a healthy lunch.',
+  ]);
+  refuses('a name that sounds like a verdict', lunch, [
+    'You slept 7 h 15 min after a healthy lunch.',
+    'You slept a healthy 5 h 50 min.',
+    'A healthy lunch is good for you.',
+    'Your sleep after a healthy lunch is unhealthy.',
+  ]);
+
+  shows('fewer days with a beer', beer, [
+    'You logged beer on 28 of 28 days at the start and on 14 of 28 days at '
+        'the end.',
+    'You had beer on fewer days at the end than at the start.',
+    'On days you logged it, the average was 2 glasses.',
+    'The average on days you logged beer did not change.',
+  ]);
+  refuses('fewer days with a beer', beer, [
+    'You logged beer on more days.',
+    'You had less beer on the days you logged it.',
+    'You logged less beer.',
+    'You logged beer on 14 of 28 days at the start.',
+    'You logged beer on 28 days at the end.',
+    'You had 14 glasses of beer.',
+    'You had beer on 2 days.',
+    'There was no clear change in beer.',
+    'You cut down on beer.',
+  ]);
+  shows('a yes or no over time', ateOut, [
+    'You ate out on 21% of days at the start and on 82% at the end.',
+    'You ate out on more days at the end.',
+    'That is 61 percentage points higher.',
+  ]);
+  refuses('a yes or no over time', ateOut, [
+    'You ate out on 82% of days at the start.',
+    'You ate out on 61% of days.',
+    'You ate out 61% more.',
+    'You ate out less at the end.',
+    'You ate out on 45 days at the end.',
+  ]);
+  shows('a rating over time', calm, [
+    'Your calm rating rose from 2.5 to 4.5 out of 5.',
+    'Your calm rating was 2 higher at the end than at the start.',
+  ]);
+  refuses('a rating over time', calm, [
+    'Your calm rating fell from 4.5 to 2.5.',
+    'Your calm rating was 4.5 at the start.',
+    'Your calm rating rose by 2.5.',
+    'You are calmer now.',
   ]);
 
   group('yes and no', () {
     ExplainTopic asks(String question, ExplainTopic t) =>
         ExplainTopic(question: question, facts: t.facts);
-    const less = 'You slept 1 h 23 min less after eating out.';
+    const less = 'You slept 1 h 25 min less after eating out.';
     shows('worse', asks('Do I sleep worse after I ate out?', eatingOut), [
       'Yes. $less',
       'Yes, the two may be linked.',

@@ -82,6 +82,7 @@ class _Compared {
     this.whole = const [],
     this.hereOf = const [],
     this.thereOf = const [],
+    this.countsDays = false,
     this.clear,
   });
 
@@ -95,6 +96,10 @@ class _Compared {
 
   /// The 7 of "2 of 7 days", which must not turn into "on 7 days".
   final List<Quantity> hereOf, thereOf;
+
+  /// Whether it says on how many days something was logged. Null for a yes or
+  /// no over time: "more" and "on more days" are the same there.
+  final bool? countsDays;
 
   /// 1 when [here] is more, -1 when it is less, 0 for the same. Null when the
   /// facts don't say.
@@ -126,10 +131,15 @@ class _Known {
         if (RegExp(r'^Days with “(.*)”$').firstMatch(f.label) case final m?)
           m[1]!,
     ];
-    bool? clear;
-    if (value['How sure'] case final sure?) {
-      clear = sure.contains('is bigger than your usual ups and downs');
-    }
+    final sure = value['How sure'] ?? '';
+    final clear = sure.contains('is bigger than your usual ups and downs');
+    // How big the difference is.
+    final gap = [
+      for (final f in facts)
+        if (f.label == 'Change' || f.label.startsWith('Difference after “'))
+          ...findQuantities(f.value),
+    ];
+    // Everything else only adds days and dates that belong to no side.
     final rest = <Quantity>[];
     if (sides.length == 2) {
       kind = _Kind.link;
@@ -137,63 +147,87 @@ class _Known {
       withoutName = _plain(sides[1]);
       final averages = [
         for (final side in sides)
-          facts.where((f) => f.label.endsWith(' after “$side”')).firstOrNull,
+          facts
+              .where(
+                (f) =>
+                    f.label.endsWith(' after “$side”') &&
+                    !f.label.startsWith('Difference'),
+              )
+              .firstOrNull,
       ];
-      final label = averages[0]?.label.split(' after “').first ?? '';
-      final (strong, weak) = _wordsFor(label);
+      final (strong, weak) = _wordsFor(
+        averages[0]?.label.split(' after “').first ?? '',
+      );
       final (a, b) = (
         findQuantities(averages[0]?.value ?? ''),
         findQuantities(averages[1]?.value ?? ''),
       );
       List<Quantity> days(String side) =>
           findQuantities('${value['Days with “$side”']} days');
-      for (final f in facts) {
-        if (averages.contains(f) || f.label.startsWith('Days with “')) continue;
-        rest.addAll(findQuantities(f.value));
-      }
       compared.add(
         _Compared(
           strong: strong,
           weak: weak,
           here: [...a, ...days(sides[0])],
           there: [...b, ...days(sides[1])],
-          gap: [...rest.where(_isAmount)],
+          gap: gap,
           direction: _direction(a, b),
           clear: clear,
         ),
       );
-    } else if (value.containsKey('Result')) {
+      rest.addAll(findQuantities('${value['Period']} ; $sure'));
+    } else if (value['Result'] case final result?) {
       kind = _Kind.trend;
-      // "The first 9 days with the last 9".
-      part = RegExp(r'last (\d+)\b').firstMatch(value['How sure'] ?? '')?[1];
-      final (a, b) = (
-        findQuantities(value['Average at the end'] ?? ''),
-        findQuantities(value['Average at the start'] ?? ''),
+      final ends = value['Start and end'] ?? '';
+      part = int.tryParse(RegExp(r'last (\d+)\b').firstMatch(ends)?[1] ?? '');
+      final (strong, weak) = _wordsFor(
+        result.split(RegExp(r':| rose from | fell from ')).first,
       );
-      final label = value['Result']!
-          .split(RegExp(r':| rose from | fell from '))
-          .first;
-      final (strong, weak) = _wordsFor(label);
-      bool isSide(Quantity q) => [...a, ...b].any((s) => '$s' == '$q');
-      for (final f in facts) {
-        if (f.label.startsWith('Average')) continue;
-        rest.addAll(findQuantities(f.value).where((q) => !isSide(q)));
+      final (end, start) = (
+        value['Average at the end'],
+        value['Average at the start'],
+      );
+      if (end != null && start != null) {
+        final stars = RegExp(r' of 5$');
+        if (stars.hasMatch(end)) fiveStars = true;
+        final a = findQuantities(end.replaceFirst(stars, ''));
+        final b = findQuantities(start.replaceFirst(stars, ''));
+        compared.add(
+          _Compared(
+            strong: strong,
+            weak: weak,
+            here: a,
+            there: b,
+            gap: gap,
+            whole: findQuantities(value['Over the whole period'] ?? ''),
+            direction: _direction(a, b),
+            clear: clear,
+            countsDays: end.endsWith('%') ? null : false,
+          ),
+        );
       }
-      compared.add(
-        _Compared(
-          strong: strong,
-          weak: weak,
-          here: a,
-          there: b,
-          // The size of the change. "The last 9" is not "9 bpm".
-          gap: [
-            ...rest.where((q) => _isAmount(q) && '${q.value.round()}' != part),
-          ],
-          whole: findQuantities(value['Average'] ?? ''),
-          direction: _direction(a, b),
-          clear: clear,
-        ),
-      );
+      // "Logged on 14 of 14 days at the start, and on 7 of 14 at the end".
+      final logged = findQuantities(value['Days logged'] ?? '');
+      if (logged.length == 4) {
+        final [before, beforeOf, after, afterOf] = logged;
+        compared.add(
+          _Compared(
+            strong: strong,
+            weak: weak,
+            here: [after],
+            there: [before],
+            hereOf: [afterOf],
+            thereOf: [beforeOf],
+            gap: const [],
+            direction: (after.value / afterOf.value).compareTo(
+              before.value / beforeOf.value,
+            ),
+            clear: sure.contains('Logged on'),
+            countsDays: true,
+          ),
+        );
+      }
+      rest.addAll(findQuantities('${value['Period']} ; $ends'));
     } else {
       kind = _Kind.week;
       for (final f in facts) {
@@ -203,13 +237,13 @@ class _Known {
     }
     neutral = [
       for (final q in rest)
-        if (q.unit == 'days' || q.unit == 'weeks' || _isWhen(q)) q,
+        if (const {'days', 'weeks', 'months'}.contains(q.unit) || _isWhen(q)) q,
       if (kind == _Kind.week) ...findQuantities('7 days, 21 days, 3 weeks'),
       // Clock times in a name, such as "Coffee after 15:00". Other numbers in
       // names stay out, so that no name can put "3 h" into an answer.
       for (final f in facts) ...findQuantities(f.label).where(_isWhen),
     ];
-    fiveStars = facts.any((f) => f.label.endsWith('out of 5'));
+    fiveStars |= facts.any((f) => f.label.endsWith('out of 5'));
     words = {
       ..._vocabulary,
       for (final c in compared) ...[...c.strong, ...c.weak],
@@ -226,13 +260,10 @@ class _Known {
   String? withName, withoutName;
 
   /// Whether some numbers are ratings out of 5.
-  late final bool fiveStars;
+  bool fiveStars = false;
 
-  /// How many days the start and the end of a trend have.
-  String? part;
-
-  static bool _isAmount(Quantity q) =>
-      q.unit != 'days' && q.unit != 'weeks' && !_isWhen(q);
+  /// How many days the start and the end of a trend each have.
+  int? part;
 
   static bool _isWhen(Quantity q) =>
       q.kind == QuantityKind.clock || q.kind == QuantityKind.date;
@@ -283,6 +314,7 @@ _Compared? _week(ExplainFact f) {
     gap: findQuantities(m[5] ?? ''),
     hereOf: hereOf,
     thereOf: thereOf,
+    countsDays: hereOf.isNotEmpty,
     direction: switch (m[6]) {
       'more' || 'higher' => 1,
       'less' || 'lower' => -1,
@@ -331,8 +363,13 @@ _Compared? _week(ExplainFact f) {
 };
 
 /// "Cups" for "cup", and the other way round.
-String _other(String w) =>
-    w.length > 2 && w.endsWith('s') ? w.substring(0, w.length - 1) : '${w}s';
+String _other(String w) {
+  if (w.endsWith('ss')) return '${w}es';
+  if (w.endsWith('sses')) return w.substring(0, w.length - 2);
+  return w.length > 2 && w.endsWith('s')
+      ? w.substring(0, w.length - 1)
+      : '${w}s';
+}
 
 Iterable<String> _wordsIn(String plain) => RegExp(
   r'(?<![\p{L}\p{N}])\p{L}[\p{L}\p{N}]*',
@@ -500,7 +537,8 @@ class _Reader {
     if (!allowed) return AnswerProblem.claims;
 
     final all = known.compared;
-    final clear = all.length == 1 ? all.single.clear : null;
+    final states = {for (final c in all) c.clear};
+    final clear = states.length == 1 ? states.single : null;
 
     // Ups and downs are only in the facts of links and trends.
     var fits = true;
@@ -594,7 +632,13 @@ class _Reader {
   String _markNames(String s) {
     final (a, b) = (known.withName, known.withoutName);
     if (a == null || b == null) return s;
-    return s.replaceAll(b, ' namewithout ').replaceAll(a, ' namewith ');
+    s = s.replaceAll(b, ' namewithout ').replaceAll(a, ' namewith ');
+    // "Healthy" is a verdict, except in "after a healthy lunch".
+    final name = a.replaceFirst(RegExp(r': yes$'), '');
+    if (name != a && name.contains(' ')) {
+      s = s.replaceAll(RegExp('\\b${RegExp.escape(name)}\\b'), ' namewith ');
+    }
+    return s.replaceAll(RegExp(' +'), ' ');
   }
 
   // Yes and no
@@ -650,8 +694,12 @@ class _Reader {
     // The facts are averages for one day, and "last week" could be either.
     if (RegExp(
       r'\b(a|per|each|every) (week|month|hour)\b|\b(in|a) total\b|'
-      r'\btotal of\b|\blast week\b|\b(in|over) \d+ (days|weeks)\b',
+      r'\btotal of\b|\blast week\b',
     ).hasMatch(sentence)) {
+      return AnswerProblem.numbers;
+    }
+    if (known.kind == _Kind.week &&
+        RegExp(r'\b(in|over) \d+ (days|weeks)\b').hasMatch(sentence)) {
       return AnswerProblem.numbers;
     }
     // "1 hour and 8 minutes" is one number.
@@ -741,11 +789,19 @@ class _Reader {
           : AnswerProblem.numbers;
     }
 
+    final speaksOfDays = RegExp(
+      r'\b(more|fewer|less|other) (often|days|nights)\b',
+    ).hasMatch(part);
     var about = _about.isNotEmpty ? _about : known.compared;
     // "More coffee" is about the amount, not about how many days had any.
-    if (found.isEmpty && !every) {
-      final amounts = about.where((c) => c.direction != null).toList();
-      if (amounts.isNotEmpty) about = amounts;
+    // But "no change in coffee" is about both.
+    final both =
+        same &&
+        known.kind == _Kind.trend &&
+        !RegExp(r'\b(averages?|amount)\b').hasMatch(part);
+    if (found.isEmpty && !every && !both) {
+      final fit = about.where((c) => c.countsDays != !speaksOfDays).toList();
+      if (fit.isNotEmpty) about = fit;
     }
     // In a link, an average means nothing without its side.
     final sideKnown = known.kind != _Kind.link || at != null;
@@ -759,10 +815,7 @@ class _Reader {
         // Within the ups and downs, neither side is "less".
         if (c.clear == false) return false;
         // "On fewer days" is not "less on an ordinary day".
-        if (RegExp(r'\b(more|fewer|less|other) (often|days|nights|times)\b')
-            .hasMatch(part)) {
-          return false;
-        }
+        if (c.countsDays == !speaksOfDays) return false;
       }
       // "Every day" has to be 7 of 7.
       if (RegExp(
@@ -773,9 +826,20 @@ class _Reader {
         return false;
       }
       return found.every((q) {
+        // 14 days with a beer are not 14 beers, and 2 beers are not 2 days.
+        final counts = part.substring(q.end).trimLeft();
+        bool fits(Quantity fact) {
+          final isDays = fact.unit == 'days' || c.countsDays == true;
+          if (!isDays && q.unit == 'days') return false;
+          if (isDays && q.unit == null && _countedThing.hasMatch(counts)) {
+            return false;
+          }
+          return q.matches(fact);
+        }
+
         if (RegExp(r'\d( \w+)? of (the |your )?$')
             .hasMatch(part.substring(0, q.start))) {
-          return (at == _Side.there ? c.thereOf : c.hereOf).any(q.matches);
+          return (at == _Side.there ? c.thereOf : c.hereOf).any(fits);
         }
         if (known.isNeutral(q)) {
           // "The last 7 days", but not "you ate out on 7 days".
@@ -784,23 +848,29 @@ class _Reader {
                 r'\b(the|these|those|last|past|previous|prior|earlier|first|all|'
                 r'of|your|full) $',
               ).hasMatch(part.substring(0, q.start)) ||
-              (at == _Side.there ? c.there : c.here).any(q.matches);
+              (at == _Side.there ? c.there : c.here).any(fits);
         }
         // "The last 9" of "the last 9 days".
-        if ('${q.raw?.round()}' == known.part &&
+        if (known.part != null &&
+            q.raw == known.part &&
             RegExp(r'\b(first|last) $').hasMatch(part.substring(0, q.start))) {
           return true;
         }
-        if (_isGap(part, q, direction)) return c.gap.any(q.matches);
+        if (_isGap(part, q, direction)) {
+          // From 40% to 60% is 20 points more, and not 20% more.
+          final points =
+              q.kind != QuantityKind.percent ||
+              part.substring(q.end).trimLeft().startsWith('points');
+          return points && c.gap.any(fits);
+        }
         // "Your average was 64 bpm" is about all of the days.
         if (c.whole.isNotEmpty &&
             at == null &&
             RegExp(r'\b(averaged?|overall|usual|last \d+ (days|weeks))\b')
                 .hasMatch(part)) {
-          return c.whole.any(q.matches);
+          return c.whole.any(fits);
         }
-        return sideKnown &&
-            (at == _Side.there ? c.there : c.here).any(q.matches);
+        return sideKnown && (at == _Side.there ? c.there : c.here).any(fits);
       });
     }
 
@@ -857,7 +927,10 @@ class _Reader {
           r'\b(before|earlier|previous|previously|prior|the (3 weeks|21 days))\b',
         );
       case _Kind.trend:
-        final n = known.part ?? '-';
+        final n = switch (known.part) {
+          null => '-',
+          final days => '($days|${days ~/ 7} weeks)',
+        };
         here = RegExp(
           '\\b(now|at the end|(last|latest|final|recent) $n|recently|latest|'
           'currently|ended)\\b',
@@ -902,6 +975,13 @@ class _Reader {
                 c,
           ];
   }
+
+  /// The start of what follows a number, if that is a thing and not days.
+  static final _countedThing = RegExp(
+    r'^(?!(days?|nights?|of|at|to|and|or|in|on|this|before|after|when|with|'
+    r'without|out|compared|then|now|from|down|up)\b)\p{L}',
+    unicode: true,
+  );
 
   static final _up = RegExp(
     r'\b(more|higher|longer|bigger|larger|greater|extra|additional|up|upwards|'

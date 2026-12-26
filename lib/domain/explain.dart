@@ -56,8 +56,8 @@ List<ExplainFact> factsForAi(List<ExplainFact> facts) => [
 
 /// Why the numbers are shown without asking the AI.
 enum PlainReason {
-  /// Too few days to compare.
-  tooEarly,
+  /// Too few days, or days that can't be compared fairly.
+  notCompared,
 
   /// About symptoms or medicine, or nothing but your own notes.
   health,
@@ -66,9 +66,14 @@ enum PlainReason {
   doses,
 }
 
-/// What was found for a question. The [detail] says why it is [plain], where
-/// that depends on the numbers.
-typedef Found = ({List<ExplainFact> facts, PlainReason? plain, String? detail});
+/// What was found for a question. With [plain] the AI isn't asked. If the days
+/// can't be compared, [title] and [detail] say so in the app's own words.
+typedef Found = ({
+  List<ExplainFact> facts,
+  PlainReason? plain,
+  String title,
+  String detail,
+});
 
 /// What to say when the last answer was turned down.
 enum AnswerProblem {

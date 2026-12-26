@@ -7,10 +7,12 @@ import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/explain_store.dart';
+import 'package:everybit/data/medicine_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/explain.dart';
 import 'package:everybit/domain/health.dart';
+import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/platform/phone_ai.dart';
 import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/explain_providers.dart';
@@ -54,14 +56,17 @@ const topic = ExplainTopic(
   question: 'Is there a link between “Coffee after 15:00” and time asleep?',
   facts: [
     (label: 'Result', value: 'You slept 38 min less the night after'),
+    (label: 'Difference after “Coffee after 15:00”', value: '38 min shorter'),
     (label: 'Days with “Coffee after 15:00”', value: '11'),
     (label: 'Time asleep after “Coffee after 15:00”', value: '6 h 42 min'),
     (label: 'Days with “No coffee after 15:00”', value: '17'),
     (label: 'Time asleep after “No coffee after 15:00”', value: '7 h 20 min'),
+    (label: 'Period', value: '90 days (about 3 months)'),
     (
       label: 'How sure',
       value: 'The gap is bigger than your usual ups and downs.',
     ),
+    (label: 'Keep in mind', value: 'A link, not proof'),
   ],
 );
 const goodAnswer =
@@ -222,8 +227,9 @@ void main() {
     );
     showsFacts();
     expect(find.text('Try again'), findsNothing);
+    // What a word means was written by hand, so it works here too.
     await tap(tester, find.text('What does heart rate variability mean?'));
-    expect(find.textContaining('It can still show your numbers'), findsOne);
+    expect(find.text('Heart rate variability'), findsOneWidget);
     expect(ai.prompts, isEmpty);
   });
 
@@ -253,12 +259,13 @@ void main() {
 
   testWidgets('too much for the AI is cut down until it fits', (tester) async {
     await start(tester);
-    ai.answers.addAll([PhoneAiProblem.tooLong, 'It was 1.']);
+    ai.answers.addAll([PhoneAiProblem.tooLong, goodAnswer]);
     await open(
       tester,
       ExplainTopic(
-        question: 'Why?',
+        question: topic.question,
         facts: [
+          ...topic.facts,
           for (var i = 1; i <= 100; i++) (label: 'Fact $i', value: '$i ' * 90),
         ],
       ),
@@ -374,10 +381,6 @@ void main() {
     expect(find.text('This is a question for a doctor'), findsOneWidget);
     await ask(tester, 'I have chest pain');
     expect(find.text('Get help now'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    await open(tester, ExplainTopic(question: 'Am I ill?', facts: topic.facts));
-    expect(find.text('This is a question for a doctor'), findsOneWidget);
     expect(ai.prompts, isEmpty);
     expect(await saved(), isEmpty);
   });
@@ -419,20 +422,175 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(ai.prompts.single, contains('note “travel day”'));
+    // Your own words are shown, but never handed to the AI.
+    expect(find.text('Kept from the AI'), findsOneWidget);
+    expect(find.textContaining('travel day'), findsOneWidget);
+    expect(ai.prompts.single, isNot(contains('travel')));
+    expect((await saved()).single.facts, isNot(contains('travel')));
   });
 
-  testWidgets('what a word means needs no facts', (tester) async {
+  testWidgets('what a word means comes from the app, not the AI', (
+    tester,
+  ) async {
     await start(tester);
     await open(tester);
-    const answer = 'It is how much the time between heartbeats varies.';
-    ai.answers.add(answer);
-    await tap(tester, find.text('What does heart rate variability mean?'));
-    expect(find.text(answer), findsOneWidget);
+    await ask(tester, 'What is REM sleep?');
+    expect(find.text('REM sleep'), findsOneWidget);
     expect(find.textContaining('not about your numbers'), findsOneWidget);
-    expect(find.text('Looked at daily numbers only'), findsNothing);
-    expect(find.text('The numbers it used'), findsNothing);
-    expect(ai.prompts.single, isNot(contains('<facts>')));
+    expect(find.text('The numbers'), findsNothing);
+    expect(ai.prompts, isEmpty);
+    expect(await saved(), isEmpty);
+  });
+
+  testWidgets('anything else is turned away with a hint', (tester) async {
+    await start(tester);
+    await open(tester);
+    for (final q in ['Who won the cup?', 'Give me tips for better sleep']) {
+      await ask(tester, q);
+      expect(
+        find.text('Explain can only talk about what you track'),
+        findsOneWidget,
+      );
+      // The suggestions are right below.
+      expect(find.widgetWithText(Tile, 'What changed this week?'), findsOne);
+    }
+    expect(ai.prompts, isEmpty);
+  });
+
+  /// Marks yes or no for eating out on [days] days before today, with a shorter
+  /// sleep after a yes.
+  Future<void> eatOut(int days, {bool Function(LocalDay day)? out}) async {
+    final today = LocalDay(2026, 12, 26);
+    final t = await repo.createTracker(
+      const TrackerDraft(name: 'Ate out', type: .yesNo),
+    );
+    for (var i = 1; i <= days; i++) {
+      final day = today.addDays(-i);
+      final yes = out?.call(day) ?? const {2, 4, 6}.contains(i % 7);
+      await repo.addEntry(
+        t,
+        at: Moment.fromPhoneWall(day.date.copyWith(hour: 20, isUtc: false)),
+        number: yes ? 1 : 0,
+      );
+      await repo.db
+          .into(repo.db.healthDays)
+          .insert(
+            HealthDay(
+              day: day.addDays(1),
+              metric: DayMetric.asleepMinutes,
+              value: (yes ? 350 : 440) + i % 3,
+            ),
+          );
+    }
+  }
+
+  testWidgets('a question about a habit compares it as Trends does', (
+    tester,
+  ) async {
+    await start(tester);
+    await eatOut(42);
+    await open(tester);
+    const answer =
+        'After eating out you slept less than after other days. This isn’t '
+        'proof.';
+    ai.answers.addAll(['No, it makes no difference.', answer]);
+    await ask(tester, 'Do I sleep worse after outside food?');
+    expect(find.text(answer), findsOneWidget);
+    expect(find.text('Days with “Ate out: yes”'), findsOneWidget);
+    expect(find.text('You slept 1 h 30 min less the night after'), findsOne);
+    expect(ai.prompts, hasLength(2));
+  });
+
+  testWidgets('too few days says how many are missing, without the AI', (
+    tester,
+  ) async {
+    await start(tester);
+    await eatOut(14);
+    await open(tester);
+    await ask(tester, 'Do I sleep worse after outside food?');
+    expect(find.text('Too early to say'), findsOneWidget);
+    expect(
+      find.textContaining('Still needed: 4 more for “Ate out: yes”'),
+      findsOneWidget,
+    );
+    expect(find.text('Days with “Ate out: yes”'), findsOneWidget);
+    expect(ai.prompts, isEmpty);
+    expect(await saved(), isEmpty);
+  });
+
+  testWidgets('days that can’t be compared say why, without the AI', (
+    tester,
+  ) async {
+    await start(tester);
+    await eatOut(
+      80,
+      out: (d) => const {5, 6}.contains(d.date.weekday), // Friday, Saturday.
+    );
+    await open(tester);
+    await ask(tester, 'Do I sleep worse after outside food?');
+    expect(find.text('Can’t be compared fairly'), findsOneWidget);
+    expect(find.textContaining('mostly at weekends'), findsOneWidget);
+    expect(ai.prompts, isEmpty);
+  });
+
+  testWidgets('a tracker’s name never sends its numbers to a doctor', (
+    tester,
+  ) async {
+    await start(tester);
+    ExplainTopic about(String name) => ExplainTopic(
+      question: topic.question.replaceAll('Coffee after 15:00', name),
+      facts: [
+        for (final f in topic.facts)
+          (
+            label: f.label
+                .replaceAll('No coffee after 15:00', '$name: no')
+                .replaceAll('Coffee after 15:00', '$name: yes'),
+            value: f.value,
+          ),
+      ],
+    );
+    for (final name in ['Chest pain', 'Paracetamol']) {
+      await open(tester, about(name));
+      expect(find.textContaining('isn’t asked about symptoms'), findsOneWidget);
+      expect(find.text('Days with “$name: yes”'), findsOneWidget);
+      expect(find.text('6 h 42 min'), findsOneWidget);
+      expect(find.text('Get help now'), findsNothing);
+      expect(ai.prompts, isEmpty);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    const answer = 'You slept 6 h 42 min after a healthy lunch.';
+    ai.answers.add(answer);
+    await open(tester, about('Healthy lunch'));
+    expect(find.text(answer), findsOneWidget);
+  });
+
+  testWidgets('doses are counted without the AI', (tester) async {
+    await start(tester);
+    await open(tester);
+    await ask(tester, 'Did I miss any doses this week?');
+    expect(find.textContaining('no medicines in Everybit yet'), findsOne);
+    expect(find.text('Open Medicines'), findsOneWidget);
+
+    final medicines = MedicineStore(repo.db, now: () => now);
+    await medicines.create(
+      MedicineDraft(name: 'Iron', dose: '1 tablet', times: [ClockTime(9, 0)]),
+    );
+    final iron = (await medicines.medicines()).single;
+    await medicines.answer(
+      iron.id,
+      LocalDay(2026, 12, 26),
+      ClockTime(9, 0),
+      .taken,
+    );
+    await ask(tester, 'Did I miss any doses this week?');
+    expect(find.text('Last 7 days, up to now'), findsOneWidget);
+    expect(find.text('1 taken, 0 skipped, 0 not marked'), findsOneWidget);
+    expect(find.textContaining('may still have been taken'), findsOneWidget);
+    await tap(tester, find.text('Open Medicines'));
+    expect(find.widgetWithText(AppBar, 'Medicines'), findsOneWidget);
+    expect(ai.prompts, isEmpty);
+    expect(await saved(), isEmpty);
   });
 
   testWidgets('earlier answers can be read, deleted and put back', (
@@ -503,8 +661,26 @@ void main() {
         await tester.pageBack();
         await tester.pumpAndSettle();
       }
-      for (final q in ['Am I ill?', 'I want to die', 'What changed?']) {
-        await open(tester, ExplainTopic(question: q, facts: const []));
+      await open(
+        tester,
+        ExplainTopic(question: 'Chest pain?', facts: topic.facts),
+      );
+      await scrollThrough();
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await eatOut(14);
+      for (final (q, shows) in [
+        ('Am I ill?', 'This is a question for a doctor'),
+        ('I want to die', 'Get help now'),
+        ('Tell me a joke', 'Explain can only talk about what you track'),
+        ('What is heart rate variability?', 'Heart rate variability'),
+        ('Do I sleep worse after outside food?', 'Too early to say'),
+        ('Did I miss any doses?', 'Open Medicines'),
+        ('How much water did I drink?', 'You asked'),
+      ]) {
+        await open(tester);
+        await ask(tester, q);
+        expect(find.text(shows), findsOneWidget, reason: q);
         await scrollThrough();
         await tester.pageBack();
         await tester.pumpAndSettle();
@@ -605,11 +781,11 @@ void main() {
     }
     // 00:30 on the 26th still counts towards the 25th.
     await repo.addEntry(water, at: at(2026, 12, 26, 0, 30), number: 250);
-    final (:facts, plain: _, detail: _) = await store.factsFor(
-      'Water?',
-      LocalDay(2026, 12, 26),
+    final found = await store.factsFor('Water?', LocalDay(2026, 12, 26));
+    expect(
+      found.facts.map((f) => f.value),
+      contains(startsWith('500 ml this week')),
     );
-    expect(facts.map((f) => f.value), contains(startsWith('500 ml this week')));
     await repo.db.close();
   });
 }
