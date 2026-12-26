@@ -29,7 +29,7 @@ void main() {
 
   setUp(() {
     calls.clear();
-    source = PhoneHealthSource(health: _OnAndroid());
+    source = PhoneHealthSource(health: _OnAndroid(), now: () => t(24 * 60));
     messenger.setMockMethodCallHandler(channel, (call) async {
       calls.add(call);
       return reply(call);
@@ -272,6 +272,34 @@ void main() {
       );
     });
   });
+
+  test(
+    'without older data allowed, no more than 30 days are asked for',
+    () async {
+      DateTime back(int days) => t(24 * 60).subtract(Duration(days: days));
+      Future<List<int>> asked(DateTime from, DateTime to) async {
+        reply = (_) => page([]);
+        calls.clear();
+        await source.read(HealthKind.heartRate, from, to).drain<void>();
+        return [
+          for (final c in calls)
+            DateTime.fromMillisecondsSinceEpoch(
+              (c.arguments as Map)['startTime'] as int,
+              isUtc: true,
+            ).difference(back(0)).inDays,
+        ];
+      }
+
+      expect(await asked(back(29), back(20)), [-30]);
+      expect(await asked(back(60), back(40)), isEmpty);
+      reply = (c) => switch (c.method) {
+        'getHealthConnectSdkStatus' => 3,
+        _ => true,
+      };
+      await source.access();
+      expect(await asked(back(60), back(40)), [-61]);
+    },
+  );
 
   test('what is allowed is asked kind by kind', () async {
     reply = (c) => switch (c.method) {
