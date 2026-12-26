@@ -80,6 +80,9 @@ class ExplainTopic {
 /// Answers from before the app wrote them itself don't have it.
 const askedOn = 'Asked on';
 
+/// Kept with an answer when the AI on the phone chose what it is about.
+const ExplainFact chosenByAi = (label: 'Topic', value: 'Chosen by the AI');
+
 /// Facts as text, for keeping next to the answer they belong to.
 String encodeFacts(List<ExplainFact> facts) => jsonEncode([
   for (final f in facts) [f.label, f.value],

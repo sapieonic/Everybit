@@ -212,7 +212,7 @@ class Explain extends Notifier<ExplainState> {
     if (reply.topic.statements.isEmpty) return;
     ref
         .read(explainStoreProvider)
-        .add(reply.topic, ref.read(todayProvider))
+        .add(reply.topic, ref.read(todayProvider), byAi: reply.chosenByAi)
         .then((saved) {
           if (turn != _turn) return;
           state = ExplainReplied(

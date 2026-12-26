@@ -65,7 +65,7 @@ bool isAboutHealth(String text) => _health.hasMatch(plainWords(text));
 /// All the ways to say that you ate out.
 final eatingOut = RegExp(
   r'\b(outside (food|meals?)|(food|meals?) from outside|'
-  r'((?<=\b(you|not|did|i|to|we) )eat|ate|eats|eating|eaten)( \w+)? '
+  r"((?<=^|\b(you|not|did|i|to|we|don't|didn't) )eat|ate|eats|eating|eaten)( \w+)? "
   r'out(side)?( food)?|restaurants?|take ?aways?|takeouts?|dined out|'
   r'dining out)\b',
 );
@@ -90,6 +90,15 @@ const _weak = {
   'on', 'of', 'to', 'at', 'or', 'an', 'no', 'per', 'number', 'numbers',
 };
 
+/// Too common to be a slip in a short name: "was" isn't "gas".
+bool isCommonWord(String w) =>
+    _weak.contains(w) ||
+    const {
+      'is', 'are', 'am', 'be', 'been', 'can', 'could', 'do', 'a', 'i', 'me', //
+      'it', 'its', 'so', 'as', 'if', 'has', 'which', 'when', 'why', 'who',
+      'all', 'about', 'but', 'by', 'we', 'our', 'your', 'lately', 'going',
+    }.contains(w);
+
 Set<String> nameWords(String name) {
   var text = plainWords(name);
   for (final (words, one) in _sameThing) {
@@ -98,7 +107,10 @@ Set<String> nameWords(String name) {
   return {
     for (final w in text.split(' '))
       if (w.length > 1)
-        w.length > 4 && RegExp(r'(ch|sh|x|ss)es$').hasMatch(w)
+        // "Headaches" is "headache", but "lunches" is "lunch".
+        w.endsWith('aches')
+            ? w.substring(0, w.length - 1)
+            : w.length > 4 && RegExp(r'(ch|sh|x|ss)es$').hasMatch(w)
             ? w.substring(0, w.length - 2)
             : w.length > 3 && w.endsWith('s') && !w.endsWith('ss')
             ? w.substring(0, w.length - 1)
@@ -124,12 +136,52 @@ double howMuchNamed(String question, String name) {
   return strong.where(asked.contains).length / strong.length;
 }
 
+/// Puts "medicine" where [q] has the name of one of yours, so that the same
+/// rules work for all of them. With [slips], a name may have a typing mistake.
+/// "Iron press" in [besides] is a tracker, also when you take iron tablets.
+String withMedicines(
+  String q,
+  Iterable<String> medicines, {
+  bool slips = false,
+  Iterable<String> besides = const [],
+}) {
+  for (final name in medicines) {
+    final whole = plainWords(name);
+    if (whole.isEmpty) continue;
+    q = ' $q '.replaceAll(' $whole ', ' medicine ').trim();
+    // "Water pill" is not meant by "How much water?".
+    final own = {
+      for (final n in besides)
+        if (' $q '.contains(' ${plainWords(n)} ') &&
+            !nameWords(name).containsAll(nameWords(n)))
+          ...nameWords(n),
+    };
+    final telling = tellingWords(name)
+        .where((w) => !_everyday.hasMatch(w) && !own.contains(w));
+    q = [
+      for (final word in q.split(' '))
+        telling.any(
+              (w) => nameWords(word).contains(w) || slips && sameWord(word, w),
+            )
+            ? 'medicine'
+            : word,
+    ].join(' ');
+  }
+  return q;
+}
+
+final _everyday = RegExp(
+  r'^(water|coffee|tea|milk|juice|meals?|food|mood|sleep|heart|blood|weight|'
+  r'fat|skin|body|energy|walk|step|breath|pulse|stomach|eye|hair|pain|fish|'
+  r'oil|green|red|white|blue|small|big|plus|forte|extra|max)$',
+);
+
 /// Whether [a] and [b] are the same word, give or take one slip: a letter
-/// missing, added, wrong or swapped with the next. Short words must be equal,
-/// as they are too alike.
-bool sameWord(String a, String b) {
+/// missing, added, wrong or swapped with the next. Words shorter than
+/// [shortest] must be equal, as they are too alike.
+bool sameWord(String a, String b, {int shortest = 5}) {
   if (a == b) return true;
-  if (b.length < 5 || (a.length - b.length).abs() > 1) return false;
+  if (b.length < shortest || (a.length - b.length).abs() > 1) return false;
   var i = 0;
   while (i < a.length && i < b.length && a[i] == b[i]) {
     i++;

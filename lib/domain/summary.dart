@@ -77,15 +77,18 @@ class DaySummary {
 
 final _number = NumberFormat('#,##0.##', 'en');
 
-String formatNumber(double v) => _number.format(v);
+String formatNumber(double v, [int decimals = 2]) => decimals == 2
+    ? _number.format(v)
+    : NumberFormat('#,##0.${'#' * decimals}', 'en').format(v);
 
 /// "250 ml", "1.5 L", "2 cup". Millilitres turn into litres from 1,000 up.
-String formatAmount(double v, String? unit) {
+String formatAmount(double v, String? unit, [int decimals = 2]) {
   final u = unit?.trim() ?? '';
   if (u.toLowerCase() == 'ml' && v >= 1000) {
-    return '${formatNumber(v / 1000)} L';
+    return '${formatNumber(v / 1000, decimals)} L';
   }
-  return u.isEmpty ? formatNumber(v) : '${formatNumber(v)} $u';
+  final number = formatNumber(v, decimals);
+  return u.isEmpty ? number : '$number $u';
 }
 
 /// A value as people read it, for lists and messages.

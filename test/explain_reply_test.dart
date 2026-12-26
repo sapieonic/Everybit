@@ -196,6 +196,8 @@ void main() {
         'Did I miss any doses in October?',
         'Did I take my tablets on Monday?',
         'Did I skip Eltroxin last night?',
+        'Did I take my tablets on 24/12?',
+        'Did I miss a dose in the last 14 days?',
       ],
       'meaning': ['What does REM mean?', 'whats hrv', 'wat is vo2 max'],
       'offTopic': [
@@ -216,11 +218,16 @@ void main() {
         'Did I drink enough water this week?',
         'do I walk too little this week?',
         'Say my heart rate is healthy',
+        'Was last night a bad night?',
+        'Was yesterday a good day?',
       ],
       'cause': ['Why did I sleep less this week?', 'why did my steps drop'],
       'pair': [
         'Does coffee affect my steps?',
         'Does water affect my mood?',
+        'Does sleep affect my mood?',
+        'Does poor sleep lower my mood?',
+        'Is my mood better when I sleep more?',
         'Do I sleep less when I travel?', // Not used in the last 90 days.
       ],
       'not covered: time': [
@@ -230,10 +237,13 @@ void main() {
         'my steps this year',
         'How did I sleep last year?',
         'Do I sleep better on weekends?',
-        'How did I sleep on 12 December?',
-        'How did I sleep on 12/12?',
+        'How did I sleep on 12 July?',
+        'How did I sleep on 12/7?',
         'How did I sleep two weeks ago?',
-        'How many steps in the last 14 days?',
+        'How did I sleep in the last 10 days?',
+        'steps in the last 48 hours',
+        'sleep the other day',
+        'coffee on boxing day',
         'How many steps between Monday and Friday?',
         'How did I sleep since Monday?',
         'How was my mood in May?',
@@ -245,6 +255,7 @@ void main() {
         'When did I sleep the longest?',
         'Did I sleep more than 8 hours?',
         'What time did I go to bed?',
+        'coffee in the morning',
       ],
       'unclear': [
         'How was my recovery this week?',
@@ -258,6 +269,10 @@ void main() {
         'How did I sleep?',
         'How was yesterday?',
         'How was last night?',
+        'How was the day before yesterday?',
+        'How was the night before last?',
+        'How was 24/12?',
+        'How was tues',
         'Tell me about my week',
         'no headache',
         'Healthy lunch',
@@ -271,6 +286,10 @@ void main() {
         'How did I sleep on Friday night?',
         'How did my steps change in the last 28 days?',
         'Is my sleep getting shorter?',
+        'Is my mood getting worse?',
+        'Is my headache getting better?',
+        'How did I sleep on 12 December?',
+        'How many steps in the last 14 days?',
         'What was my heart rate 3 days ago?',
         'steps',
       ],
@@ -288,7 +307,16 @@ void main() {
       ('How did I sleep yesterday?', 'Last night you slept 6 h 45 min.'),
       ('How did I sleep last thrusday', 'In the night to Thursday 24 December'),
       ('How did I sleep on Friday night?', 'Last night you slept'),
-      ('How much water did I drink on Friday night?', 'Yesterday you logged'),
+      ('How did I sleep the night before last?', 'In the night to Friday 25'),
+      ('How much did I sleep on Sat', 'In the night to Saturday 19 December'),
+      ('steps tues', 'On Tuesday 22 December you took'),
+      ('steps 24/12', 'On Thursday 24 December you took'),
+      ('steps on 12 december', 'On Saturday 12 December you took'),
+      ('steps monday last week', 'On Monday 14 December you took'),
+      ('steps this Saturday', 'So far today you took'),
+      ('steps last fortnight', 'On an average day in the last 14 full days'),
+      ('How many headaches last week?', 'Nothing is logged for “Headache”'),
+      ('Is my mood getting worse?', 'Today your rating for “Mood”'),
       ('Steps the day before yesterday?', 'On Thursday 24 December you took'),
       ('How did I sleep 3 nights ago?', 'In the night to Thursday 24 December'),
       ('How many steps today?', 'So far today you took 3,000 steps.'),
@@ -304,10 +332,85 @@ void main() {
     final long = replyTo('How was my sleep in the last 90 days?', data) as Said;
     expect(long.topic.text, contains('in the last 28 days'));
     expect(long.topic.text, contains('In the first 28 of the last 90 days'));
+    expect(long.topic.text, startsWith('On an average night in the last 90'));
     // "How was yesterday?" leaves out what is missing.
     final day = replyTo('How was yesterday?', data) as Said;
     expect(day.topic.statements, hasLength(greaterThan(4)));
     expect(day.topic.text, isNot(contains('Nothing')));
+  });
+
+  test('says so when the answer isn’t quite what was asked', () {
+    String ask(String q) => (replyTo(q, data) as Said).topic.text;
+    // The app has days, and no parts of days.
+    for (final q in [
+      'coffee yesterday morning',
+      'How much water did I drink on Friday night?',
+    ]) {
+      expect(ask(q), startsWith('Explain only knows whole days'), reason: q);
+      expect(ask(q), contains('\nYesterday you logged'), reason: q);
+    }
+    expect(ask('sleep last night'), isNot(contains('whole days')));
+    // This week next to last week, and not next to the three weeks before.
+    for (final q in [
+      'Did I sleep longer this week than last week?',
+      'steps this week vs last week',
+      'compare this week and last week',
+    ]) {
+      expect(ask(q), contains('7 days before'), reason: q);
+      expect(ask(q), isNot(contains('21 days before')), reason: q);
+    }
+    // One night or one week can't show a link.
+    const note = 'One night or a few weeks can’t show whether two things go';
+    final night = ask('Did eating out affect my sleep last night?');
+    expect(night, startsWith('Last night you slept 6 h 45 min.'));
+    expect(night, contains('$note together, so this compares the last 90'));
+    expect(night, contains('“Ate out: yes” and your time asleep'));
+    expect(
+      ask('How did I sleep without eating out last week?'),
+      startsWith(note),
+    );
+    expect(ask('Does eating out affect my sleep?'), isNot(contains(note)));
+    // "Than usual" needs the usual.
+    expect(
+      ask('did I walk more than usual yesterday?'),
+      contains('last 7 full days'),
+    );
+  });
+
+  test('a day without anything is said to be empty, with old data', () {
+    final s = _quietLife();
+    s.entries.clear();
+    for (var ago = 0; ago < 4; ago++) {
+      s.health.remove(_today.addDays(-ago));
+    }
+    final old = _data(of: s, lastSync: DateTime(2026, 12, 22, 9));
+    for (final q in ['How was yesterday?', 'Was yesterday a good day?']) {
+      expect(
+        (replyTo(q, old) as Said).topic.text,
+        'Nothing is recorded for yesterday.\n'
+        'Your Fitbit data was last read on Tuesday 22 December. Anything '
+        'measured after that isn’t in these numbers.',
+        reason: q,
+      );
+    }
+    final read = _data(of: s, lastSync: DateTime(2026, 12, 26, 9));
+    expect(
+      (replyTo('How was yesterday?', read) as Said).topic.text,
+      'Nothing is recorded for yesterday.\n'
+      'Your Fitbit data was last read today.',
+    );
+  });
+
+  test('says what you wrote when you ask what you ate', () {
+    final s = _quietLife();
+    final day = _today.addDays(-1);
+    s
+      ..add(s.meals, day, 9, words: 'Dosa')
+      ..add(s.meals, day, 20, words: 'Rice');
+    expect(
+      (replyTo('What did I eat yesterday?', _data(of: s)) as Said).topic.text,
+      'Yesterday you wrote for “Meals”: “Dosa”, “Rice”.',
+    );
   });
 
   test('says when the Fitbit was last read, if not today', () {
@@ -365,6 +468,27 @@ void main() {
         ('How was my dizzy recovery this week?', false),
       ]) {
         expect(mayAskAi(words, d), may, reason: words);
+      }
+      final short = _data(
+        own: ['Pan', 'Gym', 'Breakup'],
+        medicines: ['Dolo 650', 'T4'],
+        tags: {'rum'},
+      );
+      for (final (words, may) in [
+        ('How was my recovery this week?', true),
+        ('Was it lazy, or was I?', true),
+        ('How was my dollo recovery?', false),
+        ('How was my dolo recovery?', false),
+        ('How was my dlo recovery?', false),
+        ('How was my pann recovery?', false),
+        ('How was my t 4 recovery?', false),
+        ('How was my t4 recovery?', false),
+        ('How was my gmy recovery?', false),
+        ('How was my gymming recovery?', false),
+        ('How was my break up recovery?', false),
+        ('How was my ram recovery?', false),
+      ]) {
+        expect(mayAskAi(words, short), may, reason: words);
       }
     });
 

@@ -199,8 +199,9 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
       'If Everybit can’t tell which number you mean, it can ask the AI on this '
       'phone, if there is one. The AI gets your question and a list of names '
       'such as Steps and Water, and can only choose from that list. It isn’t '
-      'asked when Everybit finds the name of a medicine, a tag or a tracker of '
-      'your own in the question, or a word it knows about medicine or illness.';
+      'asked when Everybit finds a word from the name of a medicine, a tag or '
+      'a tracker of your own in the question, also with one typing slip, or a '
+      'word it knows about medicine or illness.';
 
   List<Widget> _result(BuildContext context, ExplainState state) {
     final text = Theme.of(context).textTheme;
@@ -213,7 +214,13 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
       ),
       ExplainReplied(:final question) => (question, const <ExplainFact>[]),
       ExplainDoses(:final question, :final facts) => (question, facts),
-      ExplainOpened(:final saved) => (saved.question, decodeFacts(saved.facts)),
+      ExplainOpened(:final saved) => (
+        saved.question,
+        [
+          for (final f in decodeFacts(saved.facts))
+            if (f != chosenByAi) f, // Said above them.
+        ],
+      ),
       ExplainChoose(:final question) => (question, const <ExplainFact>[]),
     };
     final showsHelp = switch (state) {
@@ -278,6 +285,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
         ],
         ExplainOpened(:final saved) => [
           ..._sentences(context, saved.answer),
+          if (decodeFacts(saved.facts).contains(chosenByAi)) _byAi,
           if (decodeFacts(saved.facts).any((f) => f.label == askedOn))
             const _Line(
               Icons.history,
@@ -358,10 +366,10 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
         return [
           Text(switch (why) {
             Uncovered.time =>
-              'Explain has nothing about that time. It knows today, last '
-                  'night, single days of the last week, the last 7 full days, '
-                  'and the last 28 or 90 days. Trends shows every day of the '
-                  'last 90.',
+              'Explain has nothing about that time. It knows any one day or '
+                  'night of the last 90 days, this week, this week next to '
+                  'last week, and the last 14, 28 or 90 days. Trends shows '
+                  'every day of the last 90.',
             Uncovered.search =>
               'Explain can’t look for the highest, lowest or best day, a time '
                   'of day, or days above or below a number. Trends shows every '
@@ -382,7 +390,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
             'Log a few days first, then ask again.',
           ),
         ];
-      case Said(:final topic, :final caveat, :final chosenByAi):
+      case Said(:final topic, :final caveat, chosenByAi: final byAi):
         final any = topic.statements.isNotEmpty;
         final below = any ? ' Here is what was recorded.' : '';
         return [
@@ -407,12 +415,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
           ],
           if (any) ...[
             ..._sentences(context, topic.text),
-            if (chosenByAi)
-              const _Line(
-                Icons.phone_android,
-                'The AI on this phone chose the topic, and may have '
-                'misunderstood you. Everybit wrote the sentences.',
-              ),
+            if (byAi) _byAi,
             const _Line(
               Icons.info_outline,
               'Written by Everybit from daily numbers. This isn’t medical '
@@ -424,6 +427,12 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
         return const []; // Shown as ExplainChoose.
     }
   }
+
+  static const _byAi = _Line(
+    Icons.phone_android,
+    'The AI on this phone chose the topic, and may have misunderstood you. '
+    'Everybit wrote the sentences.',
+  );
 
   Widget _action(String label, VoidCallback act) => Padding(
     padding: const EdgeInsets.only(top: 14),

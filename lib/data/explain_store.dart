@@ -30,9 +30,14 @@ class ExplainStore {
 
   /// Keeps an answer, with the day it was given and the days it looked at.
   /// The same answer on the same day is kept once.
-  Future<Explanation> add(ExplainTopic topic, LocalDay today) async {
+  Future<Explanation> add(
+    ExplainTopic topic,
+    LocalDay today, {
+    bool byAi = false,
+  }) async {
     final facts = encodeFacts([
       (label: askedOn, value: fullDate(today, today)),
+      if (byAi) chosenByAi,
       ...topic.facts,
     ]);
     final same =
