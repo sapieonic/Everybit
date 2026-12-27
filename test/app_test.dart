@@ -12,6 +12,7 @@ import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
 import 'package:everybit/ui/theme.dart';
+import 'package:everybit/ui/tracker_tile.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -131,6 +132,86 @@ void main() {
     await tap(tester, button('Save'));
     expect(await repo.entriesOn(today), isEmpty);
     expect(await repo.entriesOn(today.addDays(-1)), hasLength(2));
+  });
+
+  testWidgets('a tile says how the day stands', (tester) async {
+    await start(tester);
+    Finder tile(String name) => find.ancestor(
+      of: find.text(name, skipOffstage: false),
+      matching: find.byType(TrackerTile, skipOffstage: false),
+    );
+    String says(String name) => tester
+        .widgetList<RichText>(
+          find.descendant(
+            of: tile(name),
+            matching: find.byWidgetPredicate(
+              (w) => w is RichText && w.text.toPlainText().length > 1,
+            ),
+            skipOffstage: false,
+          ),
+        )
+        .last
+        .text
+        .toPlainText();
+    double level(String name) => tester
+        .widget<FractionallySizedBox>(
+          find.descendant(
+            of: tile(name),
+            matching: find.byType(FractionallySizedBox, skipOffstage: false),
+            skipOffstage: false,
+          ),
+        )
+        .heightFactor!;
+    Future<void> goal(String name, String unit, GoalKind kind, double n) async {
+      final t = (await repo.trackers()).singleWhere((t) => t.name == name);
+      await repo.updateTracker(
+        t,
+        TrackerDraft(
+          name: name,
+          type: TrackerType.amount,
+          unit: unit,
+          goalKind: kind,
+          goalValue: n,
+        ),
+      );
+    }
+
+    Future<void> log(String name, {double? number, String? words}) async {
+      final t = (await repo.trackers()).singleWhere((t) => t.name == name);
+      await repo.addEntry(
+        t,
+        at: Moment.fromLocal(now),
+        number: number,
+        words: words,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    expect(says('Coffee'), '0 cups');
+    expect(says('Meals'), 'Not yet');
+    expect(says('Mood'), 'Not yet');
+
+    await goal('Water', 'ml', GoalKind.atLeast, 2000);
+    await goal('Coffee', 'cup', GoalKind.atMost, 2);
+    await tester.pumpAndSettle();
+    expect((says('Water'), level('Water')), ('0 of 2 L', 0));
+    expect(says('Coffee'), '0 of at most 2 cups');
+    await log('Water', number: 500);
+    expect((says('Water'), level('Water')), ('0.5 of 2 L', .25));
+    await log('Water', number: 2000);
+    expect((says('Water'), level('Water')), ('2.5 of 2 L, goal met', 1));
+    await log('Coffee', number: 2);
+    expect(says('Coffee'), '2 of at most 2 cups');
+    await log('Coffee', number: 1);
+    expect(says('Coffee'), '3 of at most 2 cups, 1 cup over');
+    await log('Meals', words: 'Dosa');
+    expect(says('Meals'), '1 logged');
+    await log('Mood', number: 4);
+    expect(says('Mood'), '4 of 5');
+
+    await tester.tap(find.byTooltip('Previous day'));
+    await tester.pumpAndSettle();
+    expect(says('Meals'), 'Not logged');
   });
 
   testWidgets('a usual is logged in two taps from Today, and undone', (
