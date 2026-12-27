@@ -22,6 +22,7 @@ Schedule schedule(
   String first = '2026-01-01',
   String? last,
   Set<int> weekdays = const {1, 2, 3, 4, 5, 6, 7},
+  String dose = '1 tablet',
 }) => Schedule(
   id: '$medicine $first $times',
   medicineId: medicine,
@@ -29,6 +30,7 @@ Schedule schedule(
   lastDay: last == null ? null : LocalDay.parse(last),
   times: [for (final t in times) ClockTime.parse(t)],
   weekdays: weekdays,
+  dose: dose,
 );
 
 Dose dose(
@@ -180,6 +182,26 @@ void main() {
     // Tonight's, taken early, does count.
     final evening = count(at(26, 20), all(26));
     expect((evening.taken, evening.total, evening.percent), (13, 14, 92));
+  });
+
+  test('each day shows the dose of its own schedule', () {
+    final schedules = [
+      schedule('a', ['09:00'], last: '2026-12-24', dose: 'half'),
+      schedule('a', ['09:00'], first: '2026-12-26', dose: 'two'),
+    ];
+    List<String> texts(int d, [List<Dose> doses = const []]) => [
+      for (final x in on(
+        LocalDay(2026, 12, d),
+        now: at(26, 12),
+        schedules: schedules,
+        doses: doses,
+      ))
+        '${x.medicine.name} ${x.dose}',
+    ];
+    expect(texts(24), ['a half']);
+    expect(texts(26), ['a two']);
+    // An answer on a day that no schedule covers any more.
+    expect(texts(25, [dose('a', '2026-12-25', '09:00')]), ['a half']);
   });
 
   test('skipped and not answered stay apart', () {

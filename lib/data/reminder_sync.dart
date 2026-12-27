@@ -1,4 +1,5 @@
 import '../domain/day.dart';
+import '../domain/doses.dart';
 import '../domain/reminder_plan.dart';
 import '../platform/reminders.dart';
 import 'medicine_store.dart';
@@ -63,19 +64,31 @@ Future<void> syncReminders(
       now: wall,
     );
 
-    Future<void> show(int id, Reminder r, LocalDay day) {
+    /// With the words it should have for the dose of [day].
+    Reminder worded(Reminder r, LocalDay day) {
       final m = medicines.firstWhere((m) => m.id == r.medicineId);
-      return phone.show(
-        id,
-        r.named(m.name, m.dose),
-        stays: r.endOf(day).difference(Moment.fromLocal(now()).wall),
-        zone: zone,
-        exact: access.exact,
-      );
+      final rules = schedules.where((s) => s.medicineId == m.id);
+      return r.named(m.name, doseOn(day, rules) ?? m.dose);
     }
+
+    Future<void> show(int id, Reminder r, LocalDay day) => phone.show(
+      id,
+      worded(r, day),
+      stays: r.endOf(day).difference(Moment.fromLocal(now()).wall),
+      zone: zone,
+      exact: access.exact,
+    );
 
     for (final MapEntry(key: id, value: r) in missed.entries) {
       await show(id, r, today);
+    }
+    // One that came before you changed the name or the dose.
+    final outdated = [
+      for (final s in open)
+        if (worded(s.reminder, s.reminder.dayShownAt(wall)) != s.reminder) s,
+    ];
+    for (final s in outdated) {
+      await show(s.id, s.reminder, s.reminder.dayShownAt(wall));
     }
     // This also drops the ones that repeat, so they are set again below.
     for (final s in settled) {
@@ -101,7 +114,7 @@ Future<void> syncReminders(
       all: all && round == 0,
       careful: careful,
     );
-    if (changes.isEmpty && settled.isEmpty) {
+    if (changes.isEmpty && settled.isEmpty && outdated.isEmpty) {
       // One that Android delivered late would also leave late. Now that none
       // is overdue, showing it again, without a sound, puts that right.
       for (final s in all ? open : const <ShownReminder>[]) {

@@ -30,6 +30,7 @@ enum DoseState {
 class DueDose {
   DueDose({
     required this.medicine,
+    required this.dose,
     required this.day,
     required this.due,
     required this.answer,
@@ -37,6 +38,9 @@ class DueDose {
   });
 
   final Medicine medicine;
+
+  /// How much it was on that day, such as "1 tablet".
+  final String dose;
   final LocalDay day;
   final ClockTime due;
 
@@ -75,6 +79,17 @@ Schedule? currentSchedule(Iterable<Schedule> schedules) => schedules.isEmpty
     ? null
     : schedules.reduce((a, b) => a.firstDay.compareTo(b.firstDay) >= 0 ? a : b);
 
+/// How much of one medicine a dose of [day] is, from all of its schedules.
+///
+/// Undoing a change keeps the answers you gave since, so an answer can be on a
+/// day without a schedule. It then goes by the last one that had begun.
+String? doseOn(LocalDay day, Iterable<Schedule> schedules) =>
+    (schedules.where((s) => appliesOn(s, day)).firstOrNull ??
+            currentSchedule(
+              schedules.where((s) => s.firstDay.compareTo(day) <= 0),
+            ))
+        ?.dose;
+
 /// Every dose of [day], in the order they are due.
 ///
 /// An answer always shows, even when the schedule no longer has that time, so
@@ -93,14 +108,14 @@ List<DueDose> dosesOn(
       for (final d in doses)
         if (d.medicineId == m.id && d.day == day) d.due: d,
     };
-    final times = {
-      ...timesOn(day, schedules.where((s) => s.medicineId == m.id)),
-      ...answers.keys,
-    };
+    final rules = schedules.where((s) => s.medicineId == m.id);
+    final times = {...timesOn(day, rules), ...answers.keys};
+    final dose = doseOn(day, rules) ?? m.dose;
     for (final t in times.toList()..sort(compareInDay)) {
       found.add(
         DueDose(
           medicine: m,
+          dose: dose,
           day: day,
           due: t,
           answer: answers[t],

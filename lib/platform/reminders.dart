@@ -112,6 +112,14 @@ ScheduledReminder readReminder(
   );
 }
 
+/// Reads back a reminder on the screen. Android gives only what it shows, and
+/// the dose is the end of that. See [Reminder.text].
+Reminder? readShown(String? tag, {String? name, String? text}) {
+  final bare = Reminder.parse(tag);
+  if (bare == null || text == null || !text.startsWith(bare.text)) return bare;
+  return bare.named(name ?? '', text.substring(bare.text.length));
+}
+
 /// Carries a clock time and the name of the phone's zone to Android, which
 /// turns them into a moment itself, each time anew. That is how 09:00 stays
 /// 09:00 when the clocks change. Looking the zone up in the timezone package
@@ -213,7 +221,10 @@ class PhoneReminders implements Reminders {
   @override
   Future<List<ShownReminder>> shown() async => [
     for (final a in await (await _plugin).getActiveNotifications())
-      if ((a.id, Reminder.parse(a.tag)) case (final id?, final reminder?))
+      if ((a.id, readShown(a.tag, name: a.title, text: a.body)) case (
+        final id?,
+        final reminder?,
+      ))
         (id: id, reminder: reminder),
   ];
 

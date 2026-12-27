@@ -1,5 +1,6 @@
 import 'package:drift_dev/api/migrations_native.dart';
 import 'package:everybit/data/database.dart';
+import 'package:everybit/domain/medicine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'generated_migrations/schema.dart';
@@ -37,6 +38,42 @@ void main() {
     expect((await db.select(db.usuals).getSingle()).label, 'Glass');
     expect((await db.select(db.settings).getSingle()).value, 'yes');
     expect(await db.select(db.medicines).get(), isEmpty);
+    await db.close();
+  });
+
+  test('version 2 gives every schedule the dose of its medicine', () async {
+    final v2 = await verifier.schemaAt(2);
+    v2.rawDatabase.execute('''
+      INSERT INTO medicines (id, name, dose, sort_order, created_at)
+        VALUES ('a', 'Iron', '1 tablet', 0, 1), ('b', 'Zinc', '2 drops', 1, 1);
+      INSERT INTO schedules
+          (id, medicine_id, first_day, last_day, times, weekdays)
+        VALUES
+          ('a1', 'a', '2026-12-01', '2026-12-09', '["09:00"]', '[1,7]'),
+          ('a2', 'a', '2026-12-10', NULL, '["21:00","01:00"]', '[2]'),
+          ('b1', 'b', '2026-12-02', NULL, '["09:00"]', '[3]');
+      INSERT INTO doses (id, medicine_id, day, due, status, at, offset_minutes,
+          created_at, updated_at)
+        VALUES ('d', 'a', '2026-12-06', '09:00', 'taken', 5, 330, 5, 5);
+    ''');
+    final db = EverybitDatabase(v2.newConnection());
+    expect(
+      [
+        for (final s in await db.select(db.schedules).get())
+          '${s.id} ${s.medicineId} ${s.firstDay} ${s.lastDay} ${s.times} '
+              '${s.weekdays} ${s.dose}',
+      ],
+      [
+        'a1 a 2026-12-01 2026-12-09 [09:00] {1, 7} 1 tablet',
+        'a2 a 2026-12-10 null [21:00, 01:00] {2} 1 tablet',
+        'b1 b 2026-12-02 null [09:00] {3} 2 drops',
+      ],
+    );
+    expect((await db.select(db.medicines).get()).map((m) => m.dose), [
+      '1 tablet',
+      '2 drops',
+    ]);
+    expect((await db.select(db.doses).getSingle()).status, DoseStatus.taken);
     await db.close();
   });
 

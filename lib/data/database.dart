@@ -236,7 +236,8 @@ class Medicines extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
 
-  /// As you would say it, such as "1 tablet".
+  /// As you would say it, such as "1 tablet". This is how you take it now. What
+  /// a day shows is the dose of its schedule.
   TextColumn get dose => text()();
   BoolColumn get remind => boolean().withDefault(const Constant(true))();
 
@@ -249,8 +250,8 @@ class Medicines extends Table {
   Set<Column> get primaryKey => {id};
 }
 
-/// When a medicine is due. Changing the times ends one schedule and starts
-/// another, so that past days keep the doses they really had.
+/// When a medicine is due, and how much. Changing either ends one schedule and
+/// starts another, so that past days keep the doses they really had.
 @DataClassName('Schedule')
 @TableIndex(name: 'schedules_by_medicine', columns: {#medicineId})
 class Schedules extends Table {
@@ -262,6 +263,9 @@ class Schedules extends Table {
   TextColumn get lastDay => text().map(const DayConverter()).nullable()();
   TextColumn get times => text().map(const ClockTimesConverter())();
   TextColumn get weekdays => text().map(const WeekdaysConverter())();
+
+  /// How much each time, such as "1 tablet".
+  TextColumn get dose => text()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -334,7 +338,7 @@ class EverybitDatabase extends _$EverybitDatabase {
   EverybitDatabase(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   /// Runs again when the widget or a reminder was saving at the same moment, so
   /// [action] must only touch the database.
@@ -375,6 +379,21 @@ class EverybitDatabase extends _$EverybitDatabase {
           await m.createTable(doses);
           await m.createIndex(dosesByDay);
           await m.createTable(explanations);
+        } else if (from < 3) {
+          // Version 2 knew only one dose per medicine, so that is what all of
+          // its days get.
+          await m.alterTable(
+            TableMigration(
+              schedules,
+              newColumns: [schedules.dose],
+              columnTransformer: {
+                schedules.dose: const CustomExpression<String>(
+                  '(SELECT m.dose FROM medicines m '
+                  'WHERE m.id = schedules.medicine_id)',
+                ),
+              },
+            ),
+          );
         }
         await customStatement('PRAGMA user_version = $to');
       });

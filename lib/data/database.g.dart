@@ -3165,7 +3165,8 @@ class Medicine extends DataClass implements Insertable<Medicine> {
   final String id;
   final String name;
 
-  /// As you would say it, such as "1 tablet".
+  /// As you would say it, such as "1 tablet". This is how you take it now. What
+  /// a day shows is the dose of its schedule.
   final String dose;
   final bool remind;
 
@@ -3489,6 +3490,15 @@ class $SchedulesTable extends Schedules
         type: DriftSqlType.string,
         requiredDuringInsert: true,
       ).withConverter<Set<int>>($SchedulesTable.$converterweekdays);
+  static const VerificationMeta _doseMeta = const VerificationMeta('dose');
+  @override
+  late final GeneratedColumn<String> dose = GeneratedColumn<String>(
+    'dose',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3497,6 +3507,7 @@ class $SchedulesTable extends Schedules
     lastDay,
     times,
     weekdays,
+    dose,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3522,6 +3533,14 @@ class $SchedulesTable extends Schedules
       );
     } else if (isInserting) {
       context.missing(_medicineIdMeta);
+    }
+    if (data.containsKey('dose')) {
+      context.handle(
+        _doseMeta,
+        dose.isAcceptableOrUnknown(data['dose']!, _doseMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_doseMeta);
     }
     return context;
   }
@@ -3564,6 +3583,10 @@ class $SchedulesTable extends Schedules
           data['${effectivePrefix}weekdays'],
         )!,
       ),
+      dose: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}dose'],
+      )!,
     );
   }
 
@@ -3593,6 +3616,9 @@ class Schedule extends DataClass implements Insertable<Schedule> {
   final LocalDay? lastDay;
   final List<ClockTime> times;
   final Set<int> weekdays;
+
+  /// How much each time, such as "1 tablet".
+  final String dose;
   const Schedule({
     required this.id,
     required this.medicineId,
@@ -3600,6 +3626,7 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     this.lastDay,
     required this.times,
     required this.weekdays,
+    required this.dose,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3626,6 +3653,7 @@ class Schedule extends DataClass implements Insertable<Schedule> {
         $SchedulesTable.$converterweekdays.toSql(weekdays),
       );
     }
+    map['dose'] = Variable<String>(dose);
     return map;
   }
 
@@ -3639,6 +3667,7 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           : Value(lastDay),
       times: Value(times),
       weekdays: Value(weekdays),
+      dose: Value(dose),
     );
   }
 
@@ -3654,6 +3683,7 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       lastDay: serializer.fromJson<LocalDay?>(json['lastDay']),
       times: serializer.fromJson<List<ClockTime>>(json['times']),
       weekdays: serializer.fromJson<Set<int>>(json['weekdays']),
+      dose: serializer.fromJson<String>(json['dose']),
     );
   }
   @override
@@ -3666,6 +3696,7 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       'lastDay': serializer.toJson<LocalDay?>(lastDay),
       'times': serializer.toJson<List<ClockTime>>(times),
       'weekdays': serializer.toJson<Set<int>>(weekdays),
+      'dose': serializer.toJson<String>(dose),
     };
   }
 
@@ -3676,6 +3707,7 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     Value<LocalDay?> lastDay = const Value.absent(),
     List<ClockTime>? times,
     Set<int>? weekdays,
+    String? dose,
   }) => Schedule(
     id: id ?? this.id,
     medicineId: medicineId ?? this.medicineId,
@@ -3683,6 +3715,7 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     lastDay: lastDay.present ? lastDay.value : this.lastDay,
     times: times ?? this.times,
     weekdays: weekdays ?? this.weekdays,
+    dose: dose ?? this.dose,
   );
   Schedule copyWithCompanion(SchedulesCompanion data) {
     return Schedule(
@@ -3694,6 +3727,7 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       lastDay: data.lastDay.present ? data.lastDay.value : this.lastDay,
       times: data.times.present ? data.times.value : this.times,
       weekdays: data.weekdays.present ? data.weekdays.value : this.weekdays,
+      dose: data.dose.present ? data.dose.value : this.dose,
     );
   }
 
@@ -3705,14 +3739,15 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           ..write('firstDay: $firstDay, ')
           ..write('lastDay: $lastDay, ')
           ..write('times: $times, ')
-          ..write('weekdays: $weekdays')
+          ..write('weekdays: $weekdays, ')
+          ..write('dose: $dose')
           ..write(')'))
         .toString();
   }
 
   @override
   int get hashCode =>
-      Object.hash(id, medicineId, firstDay, lastDay, times, weekdays);
+      Object.hash(id, medicineId, firstDay, lastDay, times, weekdays, dose);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3722,7 +3757,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           other.firstDay == this.firstDay &&
           other.lastDay == this.lastDay &&
           other.times == this.times &&
-          other.weekdays == this.weekdays);
+          other.weekdays == this.weekdays &&
+          other.dose == this.dose);
 }
 
 class SchedulesCompanion extends UpdateCompanion<Schedule> {
@@ -3732,6 +3768,7 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
   final Value<LocalDay?> lastDay;
   final Value<List<ClockTime>> times;
   final Value<Set<int>> weekdays;
+  final Value<String> dose;
   final Value<int> rowid;
   const SchedulesCompanion({
     this.id = const Value.absent(),
@@ -3740,6 +3777,7 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     this.lastDay = const Value.absent(),
     this.times = const Value.absent(),
     this.weekdays = const Value.absent(),
+    this.dose = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SchedulesCompanion.insert({
@@ -3749,12 +3787,14 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     this.lastDay = const Value.absent(),
     required List<ClockTime> times,
     required Set<int> weekdays,
+    required String dose,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        medicineId = Value(medicineId),
        firstDay = Value(firstDay),
        times = Value(times),
-       weekdays = Value(weekdays);
+       weekdays = Value(weekdays),
+       dose = Value(dose);
   static Insertable<Schedule> custom({
     Expression<String>? id,
     Expression<String>? medicineId,
@@ -3762,6 +3802,7 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     Expression<String>? lastDay,
     Expression<String>? times,
     Expression<String>? weekdays,
+    Expression<String>? dose,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3771,6 +3812,7 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
       if (lastDay != null) 'last_day': lastDay,
       if (times != null) 'times': times,
       if (weekdays != null) 'weekdays': weekdays,
+      if (dose != null) 'dose': dose,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3782,6 +3824,7 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     Value<LocalDay?>? lastDay,
     Value<List<ClockTime>>? times,
     Value<Set<int>>? weekdays,
+    Value<String>? dose,
     Value<int>? rowid,
   }) {
     return SchedulesCompanion(
@@ -3791,6 +3834,7 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
       lastDay: lastDay ?? this.lastDay,
       times: times ?? this.times,
       weekdays: weekdays ?? this.weekdays,
+      dose: dose ?? this.dose,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3824,6 +3868,9 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
         $SchedulesTable.$converterweekdays.toSql(weekdays.value),
       );
     }
+    if (dose.present) {
+      map['dose'] = Variable<String>(dose.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3839,6 +3886,7 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
           ..write('lastDay: $lastDay, ')
           ..write('times: $times, ')
           ..write('weekdays: $weekdays, ')
+          ..write('dose: $dose, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -7293,6 +7341,7 @@ typedef $$SchedulesTableCreateCompanionBuilder = SchedulesCompanion Function({
   Value<LocalDay?> lastDay,
   required List<ClockTime> times,
   required Set<int> weekdays,
+  required String dose,
   Value<int> rowid,
 });
 typedef $$SchedulesTableUpdateCompanionBuilder = SchedulesCompanion Function({
@@ -7302,6 +7351,7 @@ typedef $$SchedulesTableUpdateCompanionBuilder = SchedulesCompanion Function({
   Value<LocalDay?> lastDay,
   Value<List<ClockTime>> times,
   Value<Set<int>> weekdays,
+  Value<String> dose,
   Value<int> rowid,
 });
 
@@ -7365,6 +7415,11 @@ class $$SchedulesTableFilterComposer
         builder: (column) => ColumnWithTypeConverterFilters(column),
       );
 
+  ColumnFilters<String> get dose => $composableBuilder(
+    column: $table.dose,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$MedicinesTableFilterComposer get medicineId {
     final $$MedicinesTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -7423,6 +7478,11 @@ class $$SchedulesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get dose => $composableBuilder(
+    column: $table.dose,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$MedicinesTableOrderingComposer get medicineId {
     final $$MedicinesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7470,6 +7530,9 @@ class $$SchedulesTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<Set<int>, String> get weekdays =>
       $composableBuilder(column: $table.weekdays, builder: (column) => column);
+
+  GeneratedColumn<String> get dose =>
+      $composableBuilder(column: $table.dose, builder: (column) => column);
 
   $$MedicinesTableAnnotationComposer get medicineId {
     final $$MedicinesTableAnnotationComposer composer = $composerBuilder(
@@ -7529,6 +7592,7 @@ class $$SchedulesTableTableManager
                 Value<LocalDay?> lastDay = const Value.absent(),
                 Value<List<ClockTime>> times = const Value.absent(),
                 Value<Set<int>> weekdays = const Value.absent(),
+                Value<String> dose = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SchedulesCompanion(
                 id: id,
@@ -7537,6 +7601,7 @@ class $$SchedulesTableTableManager
                 lastDay: lastDay,
                 times: times,
                 weekdays: weekdays,
+                dose: dose,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7547,6 +7612,7 @@ class $$SchedulesTableTableManager
                 Value<LocalDay?> lastDay = const Value.absent(),
                 required List<ClockTime> times,
                 required Set<int> weekdays,
+                required String dose,
                 Value<int> rowid = const Value.absent(),
               }) => SchedulesCompanion.insert(
                 id: id,
@@ -7555,6 +7621,7 @@ class $$SchedulesTableTableManager
                 lastDay: lastDay,
                 times: times,
                 weekdays: weekdays,
+                dose: dose,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

@@ -226,16 +226,17 @@ Iterable<Reminder> _planOne(
     for (final s in schedules)
       if (s.lastDay == null || s.lastDay!.compareTo(today) >= 0) ...s.times,
   }.toList()..sort(compareInDay);
-  Reminder at(ClockTime t, {int? weekday, LocalDay? day}) => Reminder(
+  // [first] is the first day it comes on.
+  Reminder at(ClockTime t, LocalDay first, {required bool repeats}) => Reminder(
     medicineId: m.id,
     due: t,
     name: m.name,
-    dose: m.dose,
-    weekday: weekday,
-    day: day,
+    dose: doseOn(first, schedules) ?? m.dose,
+    weekday: repeats ? first.date.weekday : null,
+    day: repeats ? null : first,
   );
   for (final t in times) {
-    final weekly = <int>[];
+    final weekly = <LocalDay>[];
     final once = <LocalDay>[];
     final start = dueWall(today, t).isAfter(now) ? today : today.addDays(1);
     for (var i = 0; i < 7; i++) {
@@ -251,16 +252,17 @@ Iterable<Reminder> _planOne(
         (s) => s.lastDay == null && appliesOn(s, first) && s.times.contains(t),
       );
       if (goesOn && wanted.length == coming.length) {
-        weekly.add(first.date.weekday);
+        weekly.add(first);
       } else {
         once.addAll(wanted);
       }
     }
-    for (final w in weekly..sort()) {
-      yield at(t, weekday: w);
+    weekly.sort((a, b) => a.date.weekday.compareTo(b.date.weekday));
+    for (final d in weekly) {
+      yield at(t, d, repeats: true);
     }
     for (final d in once..sort()) {
-      yield at(t, day: d);
+      yield at(t, d, repeats: false);
     }
   }
 }

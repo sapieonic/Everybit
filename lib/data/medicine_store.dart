@@ -98,7 +98,7 @@ class MedicineStore {
           createdAt: _stamp(),
         );
         await db.into(db.medicines).insert(medicine);
-        await _reschedule(medicine.id, d.times, d.weekdays);
+        await _reschedule(medicine.id, d.times, d.weekdays, d.dose);
         return (
           medicine,
           Undoable(
@@ -116,12 +116,12 @@ class MedicineStore {
         );
       });
 
-  /// Saves changes, and returns the first day the new times count for, or null
-  /// when the times stayed the same.
+  /// Saves changes, and returns the first day a new dose or new times count
+  /// for, or null when those stayed the same. The name has no days: a new one
+  /// is a correction.
   ///
-  /// New times count from today, except in one case: you already answered a
-  /// dose today at a time that is now gone. Asking for the moved dose as well
-  /// could have you take it twice, so then they start tomorrow.
+  /// They count from today, unless that would change what today already had.
+  /// See [_reschedule].
   Future<(LocalDay?, Undoable)> update(Medicine old, MedicineDraft draft) =>
       _change(old.id, (now) async {
         final d = _checked(draft);
@@ -139,10 +139,17 @@ class MedicineStore {
         final rule = currentSchedule(await _schedulesOf(now.id));
         if (rule != null &&
             _same(rule.times, d.times) &&
-            _same(rule.weekdays, d.weekdays)) {
+            _same(rule.weekdays, d.weekdays) &&
+            rule.dose == d.dose) {
           return null;
         }
-        return _reschedule(now.id, d.times, d.weekdays, running: !now.stopped);
+        return _reschedule(
+          now.id,
+          d.times,
+          d.weekdays,
+          d.dose,
+          running: !now.stopped,
+        );
       });
 
   /// Ends the doses still to come. Those already due or answered today stay.
@@ -152,25 +159,29 @@ class MedicineStore {
       await _write(m.id, const MedicinesCompanion(stopped: Value(true)));
       final rule = currentSchedule(await _schedulesOf(m.id));
       if (rule != null) {
-        await _reschedule(m.id, rule.times, rule.weekdays, running: false);
+        await _reschedule(
+          m.id,
+          rule.times,
+          rule.weekdays,
+          rule.dose,
+          running: false,
+        );
       }
     });
     return undo;
   }
 
-  /// Starts a stopped medicine again, with the times it had. The days in
-  /// between stay empty.
-  Future<Undoable> restart(Medicine m) async {
-    final (_, undo) = await _change(m.id, (now) async {
-      if (!now.stopped) return;
-      final rule = currentSchedule(await _schedulesOf(m.id));
-      if (rule == null) throw InvalidValue('Add at least one time first.');
-      if (now.remind) await _checkRoom(rule.times.length, m.id);
-      await _write(m.id, const MedicinesCompanion(stopped: Value(false)));
-      await _reschedule(m.id, rule.times, rule.weekdays);
-    });
-    return undo;
-  }
+  /// Starts a stopped medicine again, with the times it had, and returns the
+  /// first day they count for. The days in between stay empty.
+  Future<(LocalDay?, Undoable)> restart(Medicine m) =>
+      _change(m.id, (now) async {
+        if (!now.stopped) return null;
+        final rule = currentSchedule(await _schedulesOf(m.id));
+        if (rule == null) throw InvalidValue('Add at least one time first.');
+        if (now.remind) await _checkRoom(rule.times.length, m.id);
+        await _write(m.id, const MedicinesCompanion(stopped: Value(false)));
+        return _reschedule(m.id, rule.times, rule.weekdays, rule.dose);
+      });
 
   /// Runs a change to one medicine. Undo puts it and its schedules back
   /// exactly, and leaves every answer alone.
@@ -205,18 +216,25 @@ class MedicineStore {
   Future<void> _write(String id, MedicinesCompanion values) =>
       (db.update(db.medicines)..where((m) => m.id.equals(id))).write(values);
 
-  /// Makes [times] on [weekdays] the way a medicine is taken from now on, and
-  /// returns the first day they count for. With [running] false, only what was
-  /// already due or answered today stays, and the times are kept for a restart
-  /// as a schedule whose last day is before its first.
+  /// Makes [dose] at [times] on [weekdays] the way a medicine is taken from now
+  /// on, and returns the first day that counts for. With [running] false, only
+  /// what was already due or answered today stays, and the rest is kept for a
+  /// restart as a schedule whose last day is before its first.
   ///
   /// A time that has already passed today is not asked for today, unless it
   /// was due anyway. So a medicine added in the evening doesn't start with a
   /// missed morning.
+  ///
+  /// It starts tomorrow, and today stays as it was, when today:
+  /// - has a dose, due or answered, at a time that is now gone. An open one
+  ///   would vanish without a trace. And after one you took, asking for the
+  ///   moved one could have you take it twice.
+  /// - has an answer, and the dose is new. What you took was the old one.
   Future<LocalDay> _reschedule(
     String id,
     List<ClockTime> times,
-    Set<int> weekdays, {
+    Set<int> weekdays,
+    String dose, {
     bool running = true,
   }) async {
     final now = _wall, today = LocalDay.ofWall(now);
@@ -232,16 +250,21 @@ class MedicineStore {
     final rule = weekdays.contains(today.date.weekday)
         ? times.toSet()
         : <ClockTime>{};
-    final moved =
+    final oldDose = doseOn(today, old) ?? dose;
+    final wait =
         running &&
-        before.any((t) => answered.contains(t) && !times.contains(t));
+        (before.any(
+              (t) => (passed(t) || answered.contains(t)) && !rule.contains(t),
+            ) ||
+            (answered.isNotEmpty && dose != oldDose));
+    final doseToday = running && !wait ? dose : oldDose;
     final Set<ClockTime> forToday;
     if (!running) {
       forToday = {
         for (final t in before)
           if (passed(t) || answered.contains(t)) t,
       };
-    } else if (moved) {
+    } else if (wait) {
       forToday = before;
     } else {
       forToday = {
@@ -250,7 +273,7 @@ class MedicineStore {
       };
     }
 
-    // An older schedule that already has just these times today can run on
+    // An older schedule that already has just these doses today can run on
     // until tonight. Otherwise it ends yesterday, and today gets its own.
     var covered = forToday.isEmpty;
     for (final s in old) {
@@ -260,7 +283,10 @@ class MedicineStore {
         await (db.delete(db.schedules)..where((x) => x.id.equals(s.id))).go();
       } else if (s.lastDay == null || s.lastDay!.compareTo(today) >= 0) {
         final keeps =
-            !covered && appliesOn(s, today) && _same(s.times, forToday);
+            !covered &&
+            appliesOn(s, today) &&
+            _same(s.times, forToday) &&
+            s.dose == doseToday;
         covered = covered || keeps;
         await (db.update(db.schedules)..where((x) => x.id.equals(s.id))).write(
           SchedulesCompanion(lastDay: Value(keeps ? today : yesterday)),
@@ -273,6 +299,7 @@ class MedicineStore {
       LocalDay? last,
       Iterable<ClockTime> times,
       Set<int> weekdays,
+      String dose,
     ) => db
         .into(db.schedules)
         .insert(
@@ -283,17 +310,20 @@ class MedicineStore {
             lastDay: last,
             times: times.toList()..sort(),
             weekdays: weekdays,
+            dose: dose,
           ),
         );
 
     // Today needs no schedule of its own when the new one gives the same.
-    if (running && _same(forToday, rule)) {
-      await add(today, null, times, weekdays);
+    if (running && _same(forToday, rule) && doseToday == dose) {
+      await add(today, null, times, weekdays, dose);
       return today;
     }
-    if (!covered) await add(today, today, forToday, {today.date.weekday});
-    await add(tomorrow, running ? null : today, times, weekdays);
-    return moved ? tomorrow : today;
+    if (!covered) {
+      await add(today, today, forToday, {today.date.weekday}, doseToday);
+    }
+    await add(tomorrow, running ? null : today, times, weekdays, dose);
+    return wait ? tomorrow : today;
   }
 
   static bool _same(Iterable<Object> a, Iterable<Object> b) =>

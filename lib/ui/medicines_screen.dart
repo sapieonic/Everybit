@@ -378,7 +378,7 @@ class _DoseRow extends ConsumerWidget {
       children: [
         Text(name, style: text.titleMedium),
         Text(
-          '${dose.medicine.dose}, ${formatClock(context, dose.due)}',
+          '${dose.dose}, ${formatClock(context, dose.due)}',
           style: text.bodyMedium,
         ),
         Text(_status(context, ref), style: text.bodySmall),

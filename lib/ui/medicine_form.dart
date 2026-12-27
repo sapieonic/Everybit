@@ -4,7 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../data/medicine_store.dart';
-import '../data/repository.dart' show Undoable;
 import '../domain/day.dart';
 import '../domain/doses.dart';
 import '../domain/medicine.dart';
@@ -114,8 +113,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
       old == null
           ? '$name added'
           : from != null && from != ref.read(todayProvider)
-          ? '$name saved. You already answered a dose today, so the new times '
-                'start tomorrow.'
+          ? '$name saved. Today’s doses stay as they are, and the change '
+                'starts tomorrow.'
           : '$name saved',
       undo: undo,
     );
@@ -128,17 +127,23 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
     }
     final m = _old!, store = ref.read(medicineStoreProvider);
     setState(() => _busy = true);
-    final Undoable? undo = await trySaving(
-      messenger,
-      () => m.stopped ? store.restart(m) : store.stop(m),
-    );
+    LocalDay? from;
+    final undo = await trySaving(messenger, () async {
+      if (!m.stopped) return store.stop(m);
+      final (first, undo) = await store.restart(m);
+      from = first;
+      return undo;
+    });
     if (!mounted) return;
     setState(() => _busy = false);
     if (undo == null) return;
     context.pop();
     showMessage(
       messenger,
-      m.stopped
+      from != null && from != ref.read(todayProvider)
+          ? '${shorten(m.name)} started again, from tomorrow. Today’s doses '
+                'stay as they are.'
+          : m.stopped
           ? '${shorten(m.name)} started again'
           : '${shorten(m.name)} stopped. Its history is kept.',
       undo: undo,
@@ -219,9 +224,13 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
                   gap,
                   TextField(
                     controller: _dose,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'How much each time',
                       hintText: '1 tablet',
+                      helperText: _old == null
+                          ? null
+                          : 'Earlier days keep the dose they had.',
+                      helperMaxLines: 3,
                     ),
                   ),
                   gap,

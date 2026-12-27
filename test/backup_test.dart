@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:cryptography/dart.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:everybit/backup/backup_codec.dart';
 import 'package:everybit/backup/backup_service.dart';
 import 'package:everybit/data/database.dart';
@@ -26,7 +27,7 @@ Future<List<String>> dump(Repository r) async => [
   ...fields(await r.db.select(r.db.preferences).get()),
 ];
 
-/// What came with version 2 of the backup.
+/// What came after version 1 of the backup.
 Future<void> fillMore(Repository r) async {
   final db = r.db;
   final t = DateTime.utc(2026, 12, 20, 3, 30);
@@ -57,6 +58,7 @@ Future<void> fillMore(Repository r) async {
             lastDay: last,
             times: const [ClockTime(9, 0), ClockTime(21, 5)],
             weekdays: const {1, 3, 7},
+            dose: last == null ? '1 tablet' : 'half a tablet',
           ),
         );
   }
@@ -171,6 +173,37 @@ void main() {
     expect(await target.db.select(target.db.doses).get(), isEmpty);
   });
 
+  test('a backup made by version 0.2.0 still restores', () async {
+    final service = BackupService(target);
+    // From before each schedule had its own dose.
+    final old = File('test/fixtures/backup_v2.bin').readAsBytesSync();
+    await service.restore(await service.open(old, 'version two'));
+    await fillMore(source);
+    await source.db
+        .update(source.db.schedules)
+        .write(const SchedulesCompanion(dose: Value('1 tablet')));
+    final a = target.db, b = source.db;
+    expect(await a.select(a.schedules).get(), hasLength(2));
+    expect(
+      fields(await a.select(a.schedules).get()),
+      fields(await b.select(b.schedules).get()),
+    );
+    expect(
+      fields(await a.select(a.doses).get()),
+      fields(await b.select(b.doses).get()),
+    );
+    expect(await a.select(a.entries).get(), isNotEmpty);
+  });
+
+  test('says it is version 3, so that 0.2.0 refuses it', () async {
+    // 0.2.0 would restore it, and lose the dose of every earlier day.
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    expect((await BackupCodec.unlock(file, password))['data_version'], 3);
+  });
+
   test('Fitbit data stays when you restore', () async {
     await fill(source);
     final file = await BackupService(
@@ -280,6 +313,7 @@ void main() {
 
   test('a file whose contents do not add up is refused', () async {
     await fill(source);
+    await fillMore(source);
     final service = BackupService(source, cost: quick);
     final good = await BackupCodec.unlock(
       await service.export(password, at: madeAt),
@@ -298,6 +332,8 @@ void main() {
       (m) => m['trackers'][0]['type'] = 'mystery',
       (m) => m['entries'][0]['day'] = '2026-02-31',
       (m) => m.remove('usuals'),
+      (m) => m['schedules'][0].remove('dose'),
+      (m) => m['schedules'][0]['medicine'] = 'nobody',
     ]) {
       await expectLater(
         service.open(await with_(change), password),
