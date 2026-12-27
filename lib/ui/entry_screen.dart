@@ -33,6 +33,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
   final _note = TextEditingController();
   final _tags = TextEditingController();
   final _usualName = TextEditingController();
+  final _usualNameKey = GlobalKey();
   Tracker? _tracker;
   Entry? _old;
   double? _choice; // Yes/no or rating.
@@ -298,10 +299,11 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
                 style: text.bodySmall,
               ),
               value: _saveUsual,
-              onChanged: (v) => setState(() => _saveUsual = v),
+              onChanged: _keepAsUsual,
             ),
             if (_saveUsual)
               TextField(
+                key: _usualNameKey,
                 controller: _usualName,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: const InputDecoration(
@@ -313,6 +315,22 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         ),
       ),
     );
+  }
+
+  void _keepAsUsual(bool keep) {
+    setState(() => _saveUsual = keep);
+    if (!keep) return;
+    // The name comes last, where Save and the keyboard would hide it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final name = _usualNameKey.currentContext;
+      if (name != null) {
+        Scrollable.ensureVisible(
+          name,
+          alignment: 1,
+          duration: const Duration(milliseconds: 200),
+        );
+      }
+    });
   }
 
   void _addTag(String tag) {

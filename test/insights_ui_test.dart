@@ -172,7 +172,7 @@ void main() {
           ]);
         },
       );
-      expect(find.text('Today, Sat 26 Dec, synced 15:40'), findsOneWidget);
+      expect(find.text('Today, Sat 26 Dec\nsynced 15:40'), findsOneWidget);
       expect(find.textContaining('Slept 7 h 14 min'), findsOneWidget);
       expect(find.text('8,214 steps'), findsOneWidget);
       expect(find.textContaining('Resting'), findsNothing);
@@ -189,7 +189,7 @@ void main() {
     testWidgets('a sync on another day says which day', (tester) async {
       await start(tester, before: () => synced(DateTime(2026, 12, 25, 23, 5)));
       expect(
-        find.text('Today, Sat 26 Dec, synced Fri 25 Dec, 23:05'),
+        find.text('Today, Sat 26 Dec\nsynced Fri 25 Dec, 23:05'),
         findsOneWidget,
       );
       await tap(tester, find.byTooltip('Previous day'));
@@ -276,6 +276,12 @@ void main() {
       await tap(tester, find.byTooltip('Next day'));
       await tap(tester, find.byTooltip('Next day'));
       expect(find.text('Last night, to Sat 26 Dec'), findsOneWidget);
+      // Any other night is in the calendar.
+      await tap(tester, find.text('Last night, to Sat 26 Dec'));
+      await tap(tester, find.text('25'));
+      await tap(tester, find.text('OK'));
+      expect(find.text('Night to Fri 25 Dec'), findsOneWidget);
+      await tap(tester, find.byTooltip('Next day'));
       await tap(tester, find.text('Explain'));
       expect(find.text('Last night you slept 7 h 14 min.'), findsOneWidget);
       semantics.dispose();
@@ -320,6 +326,20 @@ void main() {
       expect(find.byType(TrendChart), findsOneWidget);
       expect(find.textContaining('There are none in the app'), findsOneWidget);
       expect(find.text('Set up a score'), findsNothing);
+    });
+
+    testWidgets('a screen reader gets what to show apart from the rest', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester);
+      final picker = tester.getSemantics(
+        find.byType(DropdownButtonFormField<String>).first,
+      );
+      expect(picker.label, startsWith('What to show'));
+      expect(picker.label, isNot(contains('Average')));
+      expect(picker.rect.height, lessThan(100));
+      semantics.dispose();
     });
 
     testWidgets('the number and the time you choose are remembered', (

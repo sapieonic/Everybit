@@ -215,26 +215,11 @@ class _DayPicker extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: 'Previous day',
-              onPressed: () => show(day.addDays(-1)),
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Expanded(
-              child: Text(
-                name == date ? date : '$name, $date',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ),
-            IconButton(
-              tooltip: 'Next day',
-              onPressed: day == today ? null : () => show(day.addDays(1)),
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
+        DayRow(
+          label: name == date ? date : '$name, $date',
+          day: day,
+          today: today,
+          onChanged: show,
         ),
         if (day != today)
           TextButton(

@@ -502,6 +502,55 @@ void main() {
       expect(await repo.entriesOn(today), isEmpty);
     });
 
+    testWidgets('Add means now, whatever an open Add was for', (tester) async {
+      await start(tester);
+      for (final calendar in [false, true]) {
+        await tester.tap(find.byTooltip('Previous day'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+        await tester.pumpAndSettle();
+        expect(find.text('Add to yesterday'), findsOneWidget);
+        if (calendar) {
+          await tester.tap(find.byTooltip('Change the day'));
+          await tester.pumpAndSettle();
+        }
+        await open(tester, HomeScreenTarget.add);
+        expect(find.byType(Dialog), findsNothing);
+        expect(find.text('Add to today'), findsOneWidget);
+        await tester.tap(find.text('250 ml'));
+        await tester.pumpAndSettle();
+        // The old one is gone, not waiting underneath.
+        await tester.tap(find.text('Close'));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Add to'), findsNothing);
+      }
+      expect(await repo.entriesOn(today), hasLength(2));
+      expect(await repo.entriesOn(today.addDays(-1)), isEmpty);
+    });
+
+    testWidgets('Add keeps a half-typed entry for another day', (tester) async {
+      await start(tester);
+      await tester.tap(find.byTooltip('Previous day'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Meals'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField).first, 'Dosa');
+      await tester.pumpAndSettle();
+      await open(tester, HomeScreenTarget.add);
+      expect(find.text('Add to today'), findsOneWidget);
+      await tester.tap(find.text('250 ml'));
+      await tester.pumpAndSettle();
+      expect(await repo.entriesOn(today), hasLength(1));
+
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+      expect(find.text('Dosa'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+      await tester.pumpAndSettle();
+      final meal = (await repo.entriesOn(today.addDays(-1))).single;
+      expect(meal.words, 'Dosa');
+    });
+
     testWidgets('Today closes other screens, but not a half-typed one', (
       tester,
     ) async {

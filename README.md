@@ -10,6 +10,16 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 - **Explain**, which says in plain sentences what your numbers show. Everybit writes every sentence itself, so it works on every phone. If it can't tell which number a typed question is about, it can ask the AI on the phone, if there is one. The AI gets that question and a list of topic names, and can only choose from that list. It isn't asked when Everybit finds a word from the name of a medicine, a tag or a tracker of your own in the question, also with one typing slip, or a word it knows about medicine or illness.
 - **A backup file** locked with your password. It holds everything you enter yourself, but not the copy of your Fitbit data.
 
+### Where the app differs from the plan
+
+- The first trackers are Water, Coffee, Meals and Mood. The plan drew Meal, Drink, Mood, Stomach and Note. You can add any of those yourself.
+- Only trackers that record words have tags.
+- Today's headline counts what you logged. It doesn't say what is still missing, such as "dinner to log".
+- Sleep looks like every other screen. The plan drew it dark.
+- Exercise shows as minutes a day. The kind of workout and its distance are stored, but not shown.
+- The reminder to back up is a tile on Today, not a notification.
+- "Earlier answers" in Explain keeps answers about your numbers. It leaves out how many doses you took, and answers that first say what they can't tell you, as for "Is my sleep normal?".
+
 ## Read this before you install a new version
 
 Your entries live only inside the app. Removing the app removes them.

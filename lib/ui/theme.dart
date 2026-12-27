@@ -74,7 +74,8 @@ ThemeData everybitTheme(Brightness brightness) {
   final light = brightness == Brightness.light;
   final p = light ? Palette.light : Palette.dark;
   final ink = light ? const Color(0xFF2B0F1C) : const Color(0xFFFFE9DE);
-  final hot = light ? const Color(0xFFCF1846) : const Color(0xFFFF7D96);
+  // A shade darker than the icon's, so that it can be read on [Palette.sun].
+  final hot = light ? const Color(0xFFC91744) : const Color(0xFFFF7D96);
   final onHot = light ? Colors.white : const Color(0xFF2B0F1C);
   final page = light ? Colors.white : const Color(0xFF241119);
   final raised = light ? const Color(0xFFFFF6F1) : const Color(0xFF331923);

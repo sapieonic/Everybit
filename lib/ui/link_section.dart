@@ -32,23 +32,27 @@ class Picker<T extends Object> extends StatelessWidget {
   final ValueChanged<T> onChanged;
 
   @override
-  Widget build(BuildContext context) => DropdownButtonFormField<T>(
-    // The field keeps its own value, so another one needs another field.
-    key: ValueKey((label, value)),
-    initialValue: value,
-    isExpanded: true,
-    itemHeight: null, // Grows with large text.
-    decoration: InputDecoration(labelText: label),
-    items: [
-      for (final MapEntry(:key, value: name) in options.entries)
-        DropdownMenuItem(
-          value: key,
-          child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
-        ),
-    ],
-    onChanged: (v) {
-      if (v != null && v != value) onChanged(v);
-    },
+  Widget build(BuildContext context) => Semantics(
+    // Or a screen reader takes the text around it for part of the button.
+    container: true,
+    child: DropdownButtonFormField<T>(
+      // The field keeps its own value, so another one needs another field.
+      key: ValueKey((label, value)),
+      initialValue: value,
+      isExpanded: true,
+      itemHeight: null, // Grows with large text.
+      decoration: InputDecoration(labelText: label),
+      items: [
+        for (final MapEntry(:key, value: name) in options.entries)
+          DropdownMenuItem(
+            value: key,
+            child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+          ),
+      ],
+      onChanged: (v) {
+        if (v != null && v != value) onChanged(v);
+      },
+    ),
   );
 }
 
