@@ -353,11 +353,13 @@ class LinkResult {
     LinkState.tooEarly => 'Too early to say',
     LinkState.notComparable => 'Can’t be compared fairly',
     LinkState.noClearGap => 'No clear difference',
-    LinkState.clear =>
-      outcome == DayMetric.asleepMinutes
-          ? 'You slept ${formatGap(outcome, _gap)} '
-                '${_gap > 0 ? 'longer' : 'less'} the night after'
-          : '${healthLabel(outcome)} was $difference the $_when after',
+    LinkState.clear => switch (outcome) {
+      DayMetric.asleepMinutes || DayMetric.awakeMinutes =>
+        'You ${outcome == DayMetric.asleepMinutes ? 'slept' : 'were awake'} '
+            '${formatGap(outcome, _gap)} '
+            '${_gap > 0 ? 'longer' : 'less'} the night after',
+      _ => '${healthLabel(outcome)} was $difference the $_when after',
+    },
   };
 
   String get _when => switch (outcome) {

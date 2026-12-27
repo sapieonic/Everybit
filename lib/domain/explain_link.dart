@@ -35,29 +35,17 @@ AskedLink? askedLink(
   ClockFormat clock = clock24,
 }) {
   final q = plainWords(question);
-  final compares = asksForLink(question);
   final outcome = _outcome(q);
-  if (outcome == null && !compares) return null;
-  final order = _orderIn(q, _names(days, trackers));
+  // "What affects my mood?" is about no night, so there is nothing to compare.
+  if (outcome == null) return null;
   // "Does sleep affect my mood?" is the other way round.
+  final order = _orderIn(q, _names(days, trackers));
   if (order == _Order.nightFirst) return null;
-  // "Is my mood better after lunch?" is about no night.
-  if (outcome == null && RegExp(r'\b(better|worse)\b').hasMatch(q)) {
-    return null;
-  }
   // "Did my mood and my sleep change this week?" asks for the week.
-  // So does "Was my mood better this week?"
-  if ((!compares || outcome == null) &&
+  if (!asksForLink(question) &&
       RegExp(r'\b(this|last|past) week\b|\bchanged?\b').hasMatch(q)) {
     return null;
   }
-  // "How much coffee after 3 pm?" and "days without coffee" ask for an amount.
-  if (outcome == null &&
-      RegExp(r'^(how (many|much|often)|days)\b').hasMatch(q)) {
-    return null;
-  }
-  // The other numbers belong to the day itself, and not to the night after it.
-  if (outcome == null && _otherNumber.hasMatch(q)) return null;
 
   final named = [
     for (final t in trackers)
@@ -68,10 +56,6 @@ AskedLink? askedLink(
   ].where((n) => n.score > 0).toList();
   if (named.isEmpty) return null;
   final best = named.reduce((a, b) => b.score > a.score ? b : a);
-  // "Does coffee affect my mood?" is about two trackers and no night.
-  if (outcome == null && named.where((n) => n.score == best.score).length > 1) {
-    return null;
-  }
   // Only one can be compared. "Late coffee" doesn't name "Coffee" as well.
   final words = nameWords(best.name);
   final others = [
@@ -83,13 +67,7 @@ AskedLink? askedLink(
         n.name,
   ];
   AskedLink compare(Habit h) => (
-    result: findLink(
-      h,
-      outcome ?? DayMetric.asleepMinutes,
-      days,
-      trackers,
-      clock: clock,
-    ),
+    result: findLink(h, outcome, days, trackers, clock: clock),
     name: best.name,
     others: others,
     isHabitFirst: order == _Order.habitFirst,
@@ -156,8 +134,11 @@ _Order _orderIn(String q, Set<String> names) {
     if (order(cause, effect) case final o?) return o;
   }
   if (_verb.firstMatch(q) case final m?) {
-    final (cause, effect) = split(m);
-    if (order(cause, effect) case final o?) return o;
+    final (cause, all) = split(m);
+    // In "Does my heart rate increase after smoking?", nothing increases the
+    // smoking. What comes after such a word is no effect.
+    final end = _condition.firstMatch(all)?.start ?? all.length;
+    if (order(cause, all.substring(0, end)) case final o?) return o;
   }
   for (final m in _condition.allMatches(q)) {
     final (effect, cause) = split(m);
@@ -182,6 +163,7 @@ final _passive = RegExp(
   r'\b(a |the )?(result|effect|because) of\b',
 );
 final _verb = RegExp(
+  r'\bhelp(s|ed)? with\b|'
   r'\b(affect|impact|influence|change|lower|raise|cause|improve|help|hurt|'
   r'make|give|trigger|cost|ruin|reduce|increase|worsen|bring( on)?|lead to|'
   r'result in|mean)(s|d|ed)?\b|\bleads to\b',
@@ -215,11 +197,6 @@ const _outcomes = [
   (r'heart ?(rate|beat)?|pulse|resting', DayMetric.restingHeartRate),
   (r'sleep|sleeps|sleeping|slept|asleep|nights?', DayMetric.asleepMinutes),
 ];
-
-final _otherNumber = RegExp(
-  r'\b(steps?|walk(ed|ing)?|exercise|workouts?|calories|weigh(t|ed)?|fat|'
-  r'distance|floors?|temperature|vo2|fitness|active)\b',
-);
 
 /// "after 3 pm", "past 15:00", or just "late".
 int? _time(String question) {

@@ -14,7 +14,7 @@ import 'trends.dart';
 
 /// A comparison of days with and without a habit, in the words of Trends.
 ExplainTopic topicFromLink(LinkResult r, {String? question}) {
-  final outcome = lowerFirst(healthLabel(r.outcome));
+  final outcome = healthNoun(r.outcome);
   Statement say(String part, String text) => Statement(
     subject: 'health:${r.outcome.code}',
     period: '${LinkResult.nights} days/$part',

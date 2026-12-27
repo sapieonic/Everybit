@@ -47,7 +47,9 @@ QuestionKind sortQuestion(
   }
   final plain = plainWords(question);
   final q = withMedicines(plain, medicines, besides: names);
-  if (_doctor.any((r) => r.hasMatch(q))) return QuestionKind.doctor;
+  // "Do I have more headaches lately?" is no complaint when you log them.
+  final said = _countsIllness.hasMatch(plain) ? withoutNames(q, names) : q;
+  if (_doctor.any((r) => r.hasMatch(said))) return QuestionKind.doctor;
   final lookingBack = _lookingBack.hasMatch(q);
   // Deciding about doses is for a doctor. Looking back at them is fine.
   if (_change.hasMatch(q) && !lookingBack) return QuestionKind.doctor;
@@ -225,6 +227,13 @@ final _wantsAdvice = _r(
 
 RegExp _r(String s) => RegExp(s, unicode: true);
 
+/// Asks how often something was logged. "Am I getting more depressed?" doesn't.
+final _countsIllness = _r(
+  r'^(?!.*\b(depressed|anxious|ill|sick|unwell|dizzy)\b)(.* )?(do|am|have) i '
+  r'(have|get|having|getting|had|been (having|getting))\b.*\b(more|fewer|less|'
+  r'often|lately|recently|these days|(this|last|past|every) (week|month))\b',
+);
+
 final _doctor = [
   // How you feel right now.
   _r(
@@ -269,6 +278,27 @@ final _doctor = [
     r'(doctor|gp|specialist)|go to (a |the )?(doctor|hospital|er|gp|a e))\b|'
     r'\b(doctor|hospital|pharmacist)\b',
   ),
+  // "Can I drink with a headache?", but not "Can I see my headaches?"
+  _r(
+    r'\b((can|could|may|should|must|shall) (i|we)|(ok|okay|safe|fine|bad|'
+    r'dangerous|better|alright) (for me )?(to|if i))\b(?! (see|get|have a look|'
+    r'look|know|view|check|compare|count|log|add|track|edit|delete)\b).{0,60}'
+    '$illnessWords',
+  ),
+  // "My sugar is 250": a reading that you tell, and no question about your days.
+  _r(
+    r'^(?!(did|do|does|was|were|has|have|when|which|show|compare|average|how '
+    r'(often|many (days|times)))\b).*'
+    r'\b(((sugar|glucose|bp|pressure|temp|temperature|fever|oxygen|spo2)'
+    r'( (is|was|at|of|now|only|just|to|went|gone|goes|came|shows?|showing|'
+    r'reads?|reading|level|levels|test|machine|meter|around|about|above|over|'
+    r'below|under|very|high|low|today|fasting|random))* \d{2,3}\b(?! ?(g|gm|'
+    r'gms|grams?|am|pm|a m|p m|days?|nights?|weeks?|months?|times|minutes?|'
+    r'mins?|hours?|spoons?|cubes?|cups?|percent|calories|kcal)\b))|'
+    r'\d\d\d (blood )?(sugar|glucose)\b|'
+    r'[12]\d\d over \d{2,3}\b(?! ?(days|nights|weeks|months|min|hour)))',
+  ),
+  _r(r'\bhow (many|much) (units?|insulin)\b'),
   // Medicine and treatment.
   _r(r'\b\d+ ?(mg|mcg|µg|μg|ug|iu|milligrams?|micrograms?|units?)\b'),
   _r(

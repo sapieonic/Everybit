@@ -283,6 +283,7 @@ void main() {
       'Safe',
       'Heavy dinner',
       'Cold shower',
+      'Blackout curtains',
       'Beach walk',
       'Numbers game',
       'Ironing',
@@ -333,6 +334,7 @@ void main() {
         s.health[day.addDays(1)] = {
           DayMetric.asleepMinutes: out ? 350.0 : 440.0,
           DayMetric.restingHeartRate: out ? 63.0 : 58.0,
+          DayMetric.awakeMinutes: out ? 55.0 : 25.0,
         };
       }
       return s;
@@ -347,6 +349,10 @@ void main() {
       expect(r.withName, 'Ate out: yes');
       expect(r.headline, 'You slept 1 h 30 min less the night after');
       expect(topicFromLink(r).text, contains(r.headline));
+      expect(
+        ask('Do I wake up more after eating out?')?.headline,
+        'You were awake 30 min longer the night after',
+      );
     });
 
     test('compares the number that was named', () {
@@ -355,7 +361,6 @@ void main() {
         ('Is my HRV worse after I ate out?', DayMetric.variability),
         ('Do I wake up more after eating out?', DayMetric.awakeMinutes),
         ('Less deep sleep after eating out?', DayMetric.deepMinutes),
-        ('Does eating out affect me?', DayMetric.asleepMinutes),
       ]) {
         expect(ask(words)?.outcome, metric, reason: words);
       }
@@ -418,6 +423,11 @@ void main() {
         'Does coffee affect my mood?',
         'Does coffee affect my steps?',
         'Does walking affect my sleep?',
+        // Nobody asked about a night.
+        'Does eating out affect me?',
+        'What affects my mood?',
+        'Coffee after lunch',
+        'Is my mood worse after eating out?',
       ]) {
         expect(ask(q), isNull, reason: q);
       }

@@ -30,7 +30,9 @@ const medicineWords =
 /// Being ill, or signs of it.
 const illnessWords =
     r"\b(((head|back|stomach|tooth|ear|belly|tummy|muscle) ?)?aches?|migraines?|aching|achy|pains?|painful|sore\w*|"
-    r'hurts?(?! (my|the) (sleep|mood|hrv|steps|numbers|score)\b)|'
+    r'(?<!\b(sleep|mood|hrv|heart rate) (?=hurt by\b))'
+    r'hurts?(?! ((my|the) )?((deep|rem|light|resting) )?(sleep|mood|hrv|steps|'
+    r'numbers|score|heart rate)\b)|'
     r'hurting|cramps?|dizz\w+|light ?headed\w*|faint\w*|giddy|vertigo|'
     r'numb(ness)?|tingl\w+|nause\w+|vomit\w*|throwing up|diarrh\w+|constipat\w+|'
     r'fever\w*|chills|cough\w*|sneez\w+|wheez\w+|rash(es)?|itch\w*|hives|'
@@ -53,7 +55,8 @@ const illnessWords =
     r'blurr(y|ed) (vision|eyes?|sight)|double vision|seeing double|asthma|'
     r'poison\w*|overdos\w*|(floor|toilet|drain|oven|bathroom) cleaner|bleach|'
     r'kerosene|pesticide|hyperventilat\w+|unconscious\w*|collaps\w+|wounds?|'
-    r'epi ?pen|blackouts?|convulsions?|suffocat\w+|chok(ed|es|ing)|'
+    r'epi ?pen|blackouts?(?! (curtain|blind|shade)s?\b)|convulsions?|'
+    r'suffocat\w+|chok(ed|es|ing)|'
     r"colds?(?! (week|day|night|drink|water|shower|plunge|bath|brew|coffee|"
     r'weather|room)s?\b))\b';
 
@@ -165,7 +168,8 @@ const _shortDays = {'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'};
 /// [word], and what it may be made from.
 Set<String> _bases(String word) => {
   word,
-  if (RegExp(r'^(.{2,})ie[sd]$').firstMatch(word) case final m?) '${m[1]}y',
+  // Also "crie", which is what [nameWords] leaves of "cries".
+  if (RegExp(r'^(.{2,})ie[sd]?$').firstMatch(word) case final m?) '${m[1]}y',
   if (RegExp(r'^(.{3,})(ing|ed)$|^(.{4,})(ion|ment)$').firstMatch(word)
       case final m?)
     if (m[1] ?? m[3]! case final root) ...{
@@ -220,7 +224,9 @@ String withMedicines(
     q = [
       for (final word in q.split(' '))
         telling.any(
-              (w) => nameWords(word).contains(w) || slips && sameWord(word, w),
+              (w) =>
+                  nameWords(word).contains(w) ||
+                  slips && !_notSlips.contains(word) && sameWord(word, w),
             )
             ? 'medicine'
             : word,
@@ -228,6 +234,13 @@ String withMedicines(
   }
   return q;
 }
+
+/// Ordinary words that look like a slip in the name of a common medicine, such
+/// as Amlong, Creatine, Concerta, Lyrica, Abilify or Aleve.
+const _notSlips = {
+  'along', 'among', 'creating', 'creative', 'creator', 'concert', 'concerts', //
+  'lyric', 'lyrics', 'ability', 'alive', 'singular',
+};
 
 final _everyday = RegExp(
   r'^(water|coffee|tea|milk|juice|meals?|food|mood|sleep|heart|blood|weight|'
