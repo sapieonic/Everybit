@@ -181,6 +181,20 @@ void main() {
       );
     });
 
+    test('an evening part joins the night from 20:00, up to two hours before '
+        'the rest', () {
+      LocalDay dayOfEarly(DateTime start, DateTime end, DateTime rest) =>
+          sums.daysOfSleep([
+            saved(berlin, HealthKind.sleep, rest, t(26, 7), id: 'rest'),
+            saved(berlin, HealthKind.sleep, start, end, id: 'early'),
+          ])['early']!;
+      final evening = LocalDay(2026, 12, 25);
+      expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 1)), day);
+      expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 1, 1)), evening);
+      expect(dayOfEarly(t(25, 19, 59), t(25, 23), t(26, 1)), evening);
+      expect(dayOfEarly(t(25, 19), t(26, 0, 10), t(26, 1)), day);
+    });
+
     test('readings before midnight belong to the morning after', () {
       final late = saved(
         berlin,

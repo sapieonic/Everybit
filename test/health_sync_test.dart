@@ -1,13 +1,16 @@
 import 'dart:async';
+import 'dart:convert';
 
-import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/health_store.dart';
 import 'package:everybit/data/health_sync.dart';
+import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/health_connection.dart';
+import 'package:everybit/domain/sleep.dart';
 import 'package:everybit/platform/health_source.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -708,15 +711,18 @@ void main() {
     expect(await sync.run(), isNull);
     expect(calls, isNot(contains('changes heart_rate')));
     expect(calls, contains('changes steps'));
-    // Every day is there, and the old ones weren't read again.
+    // Every day is there. What is new was read first, and the older days were
+    // compared a piece at a time.
     expect(await days(), [
       today.addDays(-20),
       today,
       today.addDays(1),
       today.addDays(9),
     ]);
-    for (final r in source.reads.where((r) => r.kind == heart)) {
-      expect(now.difference(r.from).inDays, lessThanOrEqualTo(12));
+    final reads = source.reads.where((r) => r.kind == heart);
+    expect(now.difference(reads.first.from).inDays, lessThanOrEqualTo(12));
+    for (final r in reads) {
+      expect(r.to.difference(r.from).inDays, lessThanOrEqualTo(16));
     }
 
     // After more than two weeks, the older days follow in pieces.
@@ -724,6 +730,403 @@ void main() {
     source.put(pulse('d', -12, 95));
     expect(await sync.run(), isNull);
     expect(await days(), contains(today.addDays(12)));
+  });
+
+  group('heart rate that arrives late during a pause', () {
+    const heart = HealthKind.heartRate;
+    void pulse(String id, int back, [double bpm = 60]) => source.put(
+      SourceRecord(
+        app: googleHealthApp,
+        id: id,
+        kind: heart,
+        start: t(back, 10),
+        end: t(back, 11),
+        detail: HeartDetail([(second: 0, bpm: bpm)]).encode(),
+      ),
+    );
+    Future<double?> average(int back) =>
+        number(back, DayMetric.averageHeartRate);
+    Future<KindSync> state() async => (await store.kindSyncs())[heart]!;
+
+    /// How often a day 200 days ago was read since the last time.
+    int looks() {
+      // Every read starts a day early, for what crosses midnight.
+      final day = t(200, 10), dayBefore = t(201, 10);
+      final n = source.reads
+          .where(
+            (r) =>
+                r.kind == heart &&
+                r.from.isBefore(dayBefore) &&
+                r.to.isAfter(day),
+          )
+          .length;
+      source.reads.clear();
+      return n;
+    }
+
+    test('is found within the last 30 days, also when edited or deleted, but '
+        'not one that is hidden', () async {
+      pulse('hidden', 28);
+      pulse('edited', 15);
+      pulse('deleted', 14);
+      await connect();
+      await sync.run();
+      later(const Duration(days: 4));
+      pulse('new', 20, 70);
+      pulse('edited', 15, 80);
+      source.delete('deleted');
+      expect(await sync.run(), isNull);
+      expect(await average(20), 70);
+      expect(await average(15), 80);
+      expect(await average(14), isNull);
+      expect(await average(28), 60);
+      expect((await state()).recheckTo, isNull);
+    });
+
+    test('is found further back too, but not looked for more than once a week, '
+        'and not forgotten', () async {
+      source.history = HistoryAccess.on;
+      await connect();
+      await sync.run();
+      looks();
+
+      later(const Duration(days: 3));
+      pulse('a', 200, 61);
+      await sync.run();
+      expect(await average(200), 61);
+      expect(looks(), 1);
+
+      // Again, so soon that it has to wait.
+      later(const Duration(days: 3));
+      pulse('b', 201, 62);
+      await sync.run();
+      expect(await average(201), isNull);
+      expect(looks(), 0);
+      expect((await state()).owed, isTrue);
+
+      // The app was closed, and from now on it is opened every day.
+      sync = HealthSync(source, store, now: () => now);
+      for (var i = 0; i < 5; i++) {
+        later(const Duration(days: 1));
+        await sync.run();
+      }
+      expect(await average(201), 62);
+      expect(looks(), 1);
+      expect((await state()).owed, isFalse);
+      for (var i = 0; i < 9; i++) {
+        later(const Duration(days: 1));
+        await sync.run();
+      }
+      expect(looks(), 0);
+    });
+
+    test('is found although every look back is interrupted, with a new pause '
+        'in between', () async {
+      source.history = HistoryAccess.on;
+      await connect();
+      await sync.run();
+      pulse('a', 330, 61);
+      var pieces = 0;
+      source.before = (call) async {
+        if (call == 'read heart_rate' &&
+            source.reads.last.to.isBefore(t(30, 0)) &&
+            ++pieces > 6) {
+          throw const HealthSourceException(HealthTrouble.busy);
+        }
+      };
+      for (var i = 0; i < 4; i++) {
+        later(const Duration(days: 3));
+        // By now, the look back has passed this day.
+        if (i == 2) pulse('b', 60, 62);
+        pieces = 0;
+        sync = HealthSync(source, store, now: () => now);
+        await sync.run();
+        // It carried on instead of starting again.
+        expect(await average(330), i < 3 ? isNull : 61, reason: '$i');
+        if (i == 2) expect(await average(60), isNull);
+      }
+      source.before = null;
+      for (var i = 0; i < 8; i++) {
+        later(const Duration(days: 1));
+        await sync.run();
+      }
+      expect(await average(60), 62);
+    });
+
+    for (final off in [false, true]) {
+      test('is found on the first day in reach, although it was further back '
+          'before${off ? ', and heart rate was off' : ''}', () async {
+        source.history = HistoryAccess.on;
+        pulse('a', 45);
+        await connect();
+        await sync.run();
+        source.history = HistoryAccess.off;
+        if (off) {
+          source.granted.remove(heart);
+          later(const Duration(hours: 1));
+          await sync.run();
+          source.granted.add(heart);
+        }
+        later(const Duration(days: 3));
+        pulse('a', 26, 70);
+        // Without the permission, this can't be told from the visible end of a
+        // record that began out of reach.
+        await sync.run();
+        expect(await average(26), isNull);
+        source.history = HistoryAccess.on;
+        later(const Duration(hours: 1));
+        await sync.run();
+        expect(await average(26), 70);
+        expect(await average(45), isNull);
+      });
+    }
+
+    test('is found although something else has gone without a word', () async {
+      source.history = HistoryAccess.on;
+      pulse('gone', 200);
+      await connect();
+      await sync.run();
+      source.history = HistoryAccess.off;
+      // Everything older has to be compared, and can't be yet.
+      later(const Duration(days: 16));
+      await sync.run();
+      // This arrives when it is already too old to be shown, but is not as old
+      // as what was left to compare.
+      later(const Duration(days: 12));
+      pulse('late', 8, 70);
+      source.deleteUnannounced('gone');
+      await sync.run();
+      expect(await average(8), isNull);
+      source.history = HistoryAccess.on;
+      later(const Duration(hours: 1));
+      await sync.run();
+      expect(await average(200), isNull);
+      expect(await average(8), 70);
+    });
+
+    test('waits for the history permission', () async {
+      source.history = HistoryAccess.on;
+      await connect();
+      await sync.run();
+      source.history = HistoryAccess.off;
+      later(const Duration(days: 3));
+      pulse('a', 200, 61);
+      await sync.run();
+      expect(await average(200), isNull);
+      later(const Duration(days: 1));
+      source.history = HistoryAccess.on;
+      await sync.run();
+      expect(await average(200), 61);
+    });
+
+    test('was missed by an earlier version, and is found once', () async {
+      source.history = HistoryAccess.on;
+      pulse('near', 20);
+      pulse('far', 200);
+      await connect();
+      await sync.run();
+      // As that version left it.
+      await db.delete(db.healthRecords).go();
+      await db.delete(db.healthDays).go();
+      final old = jsonDecode((await state()).encode()) as Map
+        ..remove('owed')
+        ..remove('looked');
+      await store.saveSync(heart, KindSync.decode(jsonEncode(old)));
+      expect((await state()).owed, isFalse);
+      await (db.delete(
+        db.settings,
+      )..where((s) => s.key.equals('health_caught_up'))).go();
+
+      later(const Duration(hours: 1));
+      looks();
+      sync = HealthSync(source, store, now: () => now);
+      expect(await sync.run(), isNull);
+      expect(await average(20), 60);
+      expect(await average(200), 60);
+      expect(looks(), 1);
+      for (var i = 0; i < 9; i++) {
+        later(const Duration(days: 1));
+        await sync.run();
+      }
+      expect(looks(), 0);
+    });
+  });
+
+  group('a night with a part that ended before midnight', () {
+    SourceRecord part(
+      String id,
+      DateTime start,
+      int minutes, {
+      HealthKind kind = sleep,
+    }) => SourceRecord(
+      app: googleHealthApp,
+      id: id,
+      kind: kind,
+      start: start,
+      end: start.add(Duration(minutes: minutes)),
+      detail: stages([(SleepStage.light, minutes)]),
+    );
+    late SourceRecord early, rest;
+    setUp(() {
+      early = part('early', t(2, 22), 100);
+      rest = part('rest', t(1, 0, 30), 360);
+    });
+
+    /// Asleep on the day before and on the day you woke up, as the totals and
+    /// as the Sleep screen say.
+    Future<(double?, double?)> asleep() async {
+      final all = <double?>[];
+      for (final back in [2, 1]) {
+        final total = await number(back, DayMetric.asleepMinutes);
+        final night = DaySleep.of(
+          await store.watchSleep(today.addDays(-back)).first,
+        ).night;
+        expect(night?.asleep.toDouble(), total, reason: '$back days ago');
+        all.add(total);
+      }
+      return (all.first, all.last);
+    }
+
+    Future<void> next() async {
+      later(const Duration(hours: 1));
+      expect(await sync.run(), isNull);
+    }
+
+    test(
+      'is one night, with its readings and its place on the day line',
+      () async {
+        source.put(early);
+        source.put(rest);
+        for (final (id, at, value) in [
+          ('v1', t(2, 22, 30), 40.0),
+          ('v2', t(1, 3), 60.0),
+        ]) {
+          source.put(
+            SourceRecord(
+              app: googleHealthApp,
+              id: id,
+              kind: HealthKind.variability,
+              start: at,
+              end: at,
+              number: value,
+            ),
+          );
+        }
+        await connect();
+        await sync.run();
+        expect(await asleep(), (null, 460.0));
+        expect(await number(1, DayMetric.variability), 50);
+        expect(await number(2, DayMetric.variability), isNull);
+        final evening = await InsightsStore(db)
+            .watchReadings(today.addDays(-2))
+            .first;
+        expect(evening.where((r) => r.kind == sleep).map((r) => r.id), [
+          'early',
+          'rest',
+        ]);
+      },
+    );
+
+    test('is put together whichever part comes first', () async {
+      await connect();
+      source.put(early);
+      await sync.run();
+      expect(await asleep(), (100.0, null));
+      source.put(rest);
+      await next();
+      expect(await asleep(), (null, 460.0));
+
+      source.delete('early');
+      await next();
+      expect(await asleep(), (null, 360.0));
+      source.put(early);
+      await next();
+      expect(await asleep(), (null, 460.0));
+    });
+
+    test('comes apart when the other part goes, moves or shrinks', () async {
+      source.put(early);
+      source.put(rest);
+      await connect();
+      await sync.run();
+      source.delete('rest');
+      await next();
+      expect(await asleep(), (100.0, null));
+
+      source.put(rest);
+      await next();
+      expect(await asleep(), (null, 460.0));
+      // Now more than two hours later.
+      source.put(part('rest', t(1, 1, 45), 300));
+      await next();
+      expect(await asleep(), (100.0, 300.0));
+      source.put(rest);
+      await next();
+      expect(await asleep(), (null, 460.0));
+      // The early part ends sooner than two hours before the rest.
+      source.put(part('early', t(2, 22), 20));
+      await next();
+      expect(await asleep(), (20.0, 360.0));
+    });
+
+    test('has any number of parts, and a nap before 20:00 is none', () async {
+      source.put(part('nap', t(2, 19, 30), 45));
+      source.put(part('a', t(2, 20, 30), 30));
+      source.put(part('b', t(2, 22), 60));
+      source.put(rest);
+      await connect();
+      await sync.run();
+      expect(await asleep(), (null, 450.0));
+      final before = DaySleep.of(
+        await store.watchSleep(today.addDays(-2)).first,
+      );
+      expect(before.naps.single.asleep, 45);
+      // Without the part in the middle, the first is too long before the rest.
+      source.delete('b');
+      await next();
+      expect(await number(1, DayMetric.asleepMinutes), 360);
+    });
+
+    test('that an earlier version split is put together once', () async {
+      source.put(early);
+      source.put(rest);
+      await connect();
+      await sync.run();
+      // As that version left it.
+      Future<void> split() async {
+        final evening = today.addDays(-2);
+        await (db.update(db.healthRecords)..where((r) => r.id.equals('early')))
+            .write(HealthRecordsCompanion(day: Value(evening)));
+        await (db.update(db.healthDays)
+              ..where((d) => d.metric.equalsValue(DayMetric.asleepMinutes)))
+            .write(const HealthDaysCompanion(value: Value(360)));
+        await db
+            .into(db.healthDays)
+            .insert(
+              HealthDay(
+                day: evening,
+                metric: DayMetric.asleepMinutes,
+                value: 100,
+              ),
+            );
+      }
+
+      await split();
+      await (db.delete(
+        db.settings,
+      )..where((s) => s.key.equals('health_caught_up'))).go();
+      expect(await asleep(), (100.0, 360.0));
+      // Even if Health Connect has nothing to say.
+      source.availability = HealthAvailability.missing;
+      later(const Duration(hours: 1));
+      await sync.run();
+      expect(await asleep(), (null, 460.0));
+
+      await split();
+      later(const Duration(hours: 1));
+      await sync.run();
+      expect(await asleep(), (100.0, 360.0));
+    });
   });
 
   test('months of data that arrive at once are all read', () async {
@@ -874,6 +1277,48 @@ void main() {
     expect(await stepsOn(25), isNull);
     expect(await first, isNull);
     expect(await stepsOn(25), 7);
+  });
+
+  test('Sync now, asked for while an automatic sync looks for what is new, '
+      'comes before the older days too', () async {
+    source.put(walk('a', 0, 100));
+    await connect();
+    final reading = Completer<void>(), gate = Completer<void>();
+    source.before = (call) async {
+      if (call != 'read steps') return;
+      if (source.reads.last.to.isBefore(t(5, 0))) {
+        // The older days take for ever.
+        await gate.future;
+      } else if (!reading.isCompleted) {
+        reading.complete();
+        await Future<void>.delayed(Duration.zero);
+      }
+    };
+    final first = sync.run();
+    await reading.future;
+    final asked = [sync.run(force: true), sync.run(force: true)];
+    for (final a in asked) {
+      expect(await a.timeout(const Duration(seconds: 5)), isNull);
+    }
+    expect(await stepsOn(0), 100);
+    gate.complete();
+    expect(await first, isNull);
+  });
+
+  test('Sync now is answered when the sync before it fails', () async {
+    source.put(walk('a', 0, 100));
+    await connect();
+    late Future<HealthProblem?> asked;
+    var failed = false;
+    source.before = (call) async {
+      if (failed) return;
+      failed = true;
+      asked = sync.run(force: true);
+      throw const HealthSourceException(HealthTrouble.busy);
+    };
+    await sync.run();
+    expect(await asked.timeout(const Duration(seconds: 5)), isNull);
+    expect(await stepsOn(0), 100);
   });
 
   test('a new source doesn’t wait for the older days of the last', () async {

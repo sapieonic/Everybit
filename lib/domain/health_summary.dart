@@ -15,7 +15,8 @@ typedef _Span = ({DateTime from, DateTime to});
 ///   is shared between the two days by time.
 /// * Exercise: the minutes covered by workouts, so that two overlapping
 ///   workouts don't count twice.
-/// * Sleep: the night you woke up from that day, by the rules of [DaySleep].
+/// * Sleep: the night you woke up from that day, by the rules of [DaySleep],
+///   also when it has a part that ended before midnight.
 ///   Naps are not in it. The Sleep screen lists them separately.
 /// * Average heart rate: the average of the day's minutes, so that a workout
 ///   measured every second doesn't outweigh the rest of the day.
@@ -82,6 +83,11 @@ class HealthSummary {
   /// counts towards the day it ends.
   static bool countsWhereItEnds(HealthKind kind) =>
       kind == HealthKind.sleep || _atNight.contains(kind);
+
+  /// The day each of these [sleep] records counts towards, by its ID. A record
+  /// at the edge may need one from outside the list, so leave some room.
+  Map<String, LocalDay> daysOfSleep(List<HealthRecord> sleep) =>
+      DaySleep.daysOf(sleep, (r) => _dayAt(r, r.endAt));
 
   /// Every day whose numbers may change when [r] is added, edited or deleted.
   Set<LocalDay> daysTouchedBy(HealthRecord r) {
