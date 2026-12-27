@@ -11,12 +11,41 @@ import 'health_providers.dart';
 import 'health_tiles.dart';
 import 'insight_providers.dart';
 import 'medicines_screen.dart';
+import 'period_view.dart';
 import 'providers.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
 
+/// One day, or the week or month around it.
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(todayPageProvider.select((p) => p.view));
+    return Column(
+      children: [
+        // Stays in place, so that a screen reader doesn't lose it.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+          child: ViewSwitch(
+            view: view,
+            onChanged: ref.read(todayPageProvider.notifier).show,
+          ),
+        ),
+        Expanded(
+          child: switch (view.period) {
+            null => const _DayView(),
+            final kind => PeriodView(kind, key: ValueKey(kind)),
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _DayView extends ConsumerWidget {
+  const _DayView();
 
   /// Leaves room for the Add button that floats over the end of the list.
   static const _padding = EdgeInsets.fromLTRB(20, 4, 20, 96);
@@ -50,7 +79,7 @@ class TodayScreen extends ConsumerWidget {
           : date,
       day: day,
       today: today,
-      onChanged: ref.read(shownDayProvider.notifier).show,
+      onChanged: ref.read(todayPageProvider.notifier).openDay,
     );
     if (trackers == null || entries == null) {
       return ListView(padding: _padding, children: [header]);
@@ -80,7 +109,8 @@ class TodayScreen extends ConsumerWidget {
             alignment: Alignment.centerLeft,
             child: TextButton(
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              onPressed: () => ref.read(shownDayProvider.notifier).show(today),
+              onPressed: () =>
+                  ref.read(todayPageProvider.notifier).openDay(today),
               child: const Text('Back to today'),
             ),
           ),
