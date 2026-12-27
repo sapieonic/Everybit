@@ -12,6 +12,8 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 
 ### Where the app differs from the plan
 
+- The plan let the AI put a trend into words. Everybit writes every sentence itself, and the AI may only choose the topic, because it could get numbers wrong. See Explain above.
+- There is one score of your own, for sleep and recovery together, instead of two.
 - The first trackers are Water, Coffee, Meals and Mood. The plan drew Meal, Drink, Mood, Stomach and Note. You can add any of those yourself.
 - Only trackers that record words have tags.
 - Today's headline counts what you logged. It doesn't say what is still missing, such as "dinner to log".
