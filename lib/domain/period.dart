@@ -398,7 +398,7 @@ class PeriodSummary {
     final slept = sleep.valueOn(on.single);
     return MoodDay._(
       names(isWeek ? 'EEEE' : 'EEEE d'),
-      slept == null ? rating : '$rating, slept ${sleep.formatAxis(slept)}',
+      slept == null ? rating : '$rating, slept ${sleep.format(slept)}',
       on.single.day,
     );
   }
@@ -713,11 +713,9 @@ class AverageFigure extends Figure {
   /// As short as it can be below the same number with its unit.
   String _brief(double v, double? beside) {
     final full = metric.format(v, beside);
-    if (health == DayMetric.asleepMinutes) {
-      // Only the wide card of a week has room for the last "min".
-      return _of.period.kind == PeriodKind.week ? full : metric.formatAxis(v);
-    }
-    return _isMl ? full : full.split(' ').first;
+    return _isMl || health == DayMetric.asleepMinutes
+        ? full
+        : full.split(' ').first;
   }
 
   /// On how many of the days you logged it you kept to the goal.
@@ -900,7 +898,7 @@ class WorkoutFigure extends Figure {
   String _shortOf(DailySummary d, double most) => shortMinutes(_value(d)!);
 
   String _sum(List<DailySummary> of) =>
-      _metric.formatAxis(of.fold(0.0, (sum, d) => sum + (_value(d) ?? 0)));
+      _metric.format(of.fold(0.0, (sum, d) => sum + (_value(d) ?? 0)));
   int _worn(List<DailySummary> of) => of.where((d) => wasWorn(d.health)).length;
 
   @override

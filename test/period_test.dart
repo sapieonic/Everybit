@@ -391,7 +391,7 @@ void main() {
         };
       }
       final f = of(summary(s, period: lastWeek), 'health:exercise_minutes');
-      expect(f.big, ('1 h 20', 'in all'));
+      expect(f.big, ('1 h 20 min', 'in all'));
       expect(f.lines, ['On 2 of 5 days worn']);
       // Worn on one day the week before, that is no fair total.
       s.health[dec(8)] = {DayMetric.exerciseMinutes: 30};
@@ -692,7 +692,7 @@ void main() {
       final found = days({14: 2, 16: 3, 18: 5})!;
       expect(
         (found.best.title, found.best.detail, found.best.day),
-        ('Friday', 'Mood 5, slept 8 h 13', dec(18)),
+        ('Friday', 'Mood 5, slept 8 h 13 min', dec(18)),
       );
       expect((found.hardest.title, found.hardest.detail), ('Monday', 'Mood 2'));
       final month = days({14: 2, 18: 5, 23: 3}, period: Period.month(today))!;

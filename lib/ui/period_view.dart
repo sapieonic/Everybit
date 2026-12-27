@@ -480,6 +480,28 @@ class FigureCard extends StatelessWidget {
       letterSpacing: -.2,
       color: colours.on,
     );
+    final number = Text.rich(
+      TextSpan(
+        text: big,
+        style: bold(text.titleLarge)?.copyWith(
+          fontSize: 24,
+          height: 1.2,
+          letterSpacing: -.6,
+          color: colours.on,
+        ),
+        children: [
+          if (small != null)
+            TextSpan(
+              text: ' $small',
+              style: text.bodyLarge?.copyWith(
+                fontSize: 14,
+                letterSpacing: 0,
+                color: colours.on,
+              ),
+            ),
+        ],
+      ),
+    );
     return Semantics(
       container: true,
       child: _Card(
@@ -489,28 +511,11 @@ class FigureCard extends StatelessWidget {
         icon: glyph.icon,
         name: figure.name,
         children: [
-          Text.rich(
-            TextSpan(
-              text: big,
-              style: bold(text.titleLarge)?.copyWith(
-                fontSize: 24,
-                height: 1.2,
-                letterSpacing: -.6,
-                color: colours.on,
-              ),
-              children: [
-                if (small != null)
-                  TextSpan(
-                    text: ' $small',
-                    style: text.bodyLarge?.copyWith(
-                      fontSize: 14,
-                      letterSpacing: 0,
-                      color: colours.on,
-                    ),
-                  ),
-              ],
-            ),
-          ),
+          if (oneColumn(context))
+            number
+          else
+            // "7 h 6 min a night" stays on one line in half the width.
+            FittedBox(fit: BoxFit.scaleDown, child: number),
           const SizedBox(height: 10),
           Padding(padding: const EdgeInsets.only(right: 4), child: chart),
           const SizedBox(height: 8),
