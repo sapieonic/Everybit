@@ -299,7 +299,7 @@ class Tile extends StatelessWidget {
                           Text(
                             detail!,
                             style: text.bodySmall?.copyWith(color: colours?.on),
-                            maxLines: 3,
+                            maxLines: 6,
                             overflow: TextOverflow.ellipsis,
                           ),
                       ],

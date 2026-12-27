@@ -459,15 +459,18 @@ class _Card extends StatelessWidget {
   );
 }
 
+/// Keeps a number on one line with the word after it: "3 skipped", and a time
+/// such as "8 h 38 min" whole.
+String _together(String line) => line.replaceAllMapped(
+  RegExp(r'(\d( h)?) (?=\S)'),
+  (m) => '${m[1]!.replaceAll(' ', '\u00a0')}\u00a0',
+);
+
 /// One figure of a period: its number, its days, and at most two short lines.
 class FigureCard extends StatelessWidget {
   const FigureCard(this.figure, {super.key, required this.chart});
   final Figure figure;
   final Widget chart;
-
-  /// Keeps a number on one line with the word after it: "3 skipped".
-  static String _together(String line) =>
-      line.replaceAllMapped(RegExp(r'(\d) '), (m) => '${m[1]}\u00a0');
 
   @override
   Widget build(BuildContext context) {
@@ -515,7 +518,11 @@ class FigureCard extends StatelessWidget {
             number
           else
             // "7 h 6 min a night" stays on one line in half the width.
-            FittedBox(fit: BoxFit.scaleDown, child: number),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: number,
+            ),
           const SizedBox(height: 10),
           Padding(padding: const EdgeInsets.only(right: 4), child: chart),
           const SizedBox(height: 8),
@@ -557,7 +564,7 @@ class _MoodCard extends StatelessWidget {
                   ?.copyWith(fontSize: 20, height: 1.2),
             ),
             Text(
-              of.detail,
+              _together(of.detail),
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: theme.textTheme.bodySmall?.copyWith(color: p.softOnTint),

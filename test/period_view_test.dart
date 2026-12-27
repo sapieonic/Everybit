@@ -665,6 +665,12 @@ void main() {
       matching: find.text(text, findRichText: true),
     );
     expect(big('7 h a night'), findsOneWidget);
+    expect(
+      tester.getTopLeft(big('8,000 a day')).dx,
+      lessThanOrEqualTo(
+        tester.getTopLeft(find.byIcon(Icons.directions_walk_rounded)).dx + 1,
+      ),
+    );
     expect(big('8,000 a day'), findsOneWidget);
   });
 }
