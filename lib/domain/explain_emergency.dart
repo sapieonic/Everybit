@@ -8,7 +8,8 @@ import 'explain_words.dart';
 ///
 /// [medicines] are the names on the Medicines screen.
 bool mayBeEmergency(String question, {Iterable<String> medicines = const []}) {
-  final plain = plainWords(question.replaceAllMapped(_part, (m) => m[1]!));
+  final plain = plainWords(question.replaceAllMapped(_part, (m) => m[1]!))
+      .replaceAllMapped(_joined, (m) => '${m[1]} ${m[2]}');
   return {
     withMedicines(plain, medicines),
     withMedicines(_withoutSlips(plain), medicines, slips: true),
@@ -24,6 +25,11 @@ RegExp _r(String s) => RegExp(s, unicode: true);
 
 /// The part after the point: "2.5 tablets" are not 5. "5,000" is one number.
 final _part = RegExp(r'(\d)(?:[.,]\d{1,2}\b|,(?=\d{3}\b))');
+
+/// "Chestpain", but not "heartbeat" or "heartburn".
+final _joined = _r(
+  r'\b(chest|heart)(?=p|ti|at)(p\w*[ai]\w*n\w*|tight\w*|at+ac?k\w*)\b',
+);
 
 // Typing mistakes --------------------------------------------------------------
 
@@ -91,6 +97,7 @@ const _limb =
     r'side|body|shoulder|toes?)';
 const _someone =
     r'\b(he|she|they|dad|mom|mum|mother|father|papa|mummy|wife|husband|baby|'
+    r'infant|newborn|toddler|boyfriend|girlfriend|didi|bhai|dadi|dada|nani|nana|'
     r'son|daughter|friend|partner|child|kid|brother|sister|uncle|aunty?|'
     r'grandma|grandpa|grandmother|grandfather|someone|man|woman|boy|girl)\b';
 
@@ -121,6 +128,19 @@ final _signs = [
   _r('$_pain.{0,30}$_chest'),
   _r(r'\b(weight|sitting|something|brick|load) on (my|his|her|the) chest\b'),
   _r(r'\bout of my chest\b'),
+  _r(
+    r'\b(squeez\w*|tight\w*|crush\w*|pressure|band)\b.{0,20}\b(ribs?|'
+    r'ribcage)\b|\bribs?\b.{0,12}\b(sucking|pulling) in\b',
+  ),
+  _r('^(?=.*\\bclammy\\b)(?=.*$_pain)'),
+  _r(
+    r'\bchest\b.{0,40}\b(standing|sitting|pressing|stepping) on\b|'
+    r'\b(standing|sitting|pressing|stepping) on (my|his|her|the) chest\b',
+  ),
+  _r(
+    r'^(?=.*\b(shoulder blades?|upper back|jaw|left arm)\b)(?=.*(\b(sweat\w*|'
+    '(cant|cannot) breathe?|breathless)\\b))(?=.*$_pain)',
+  ),
   _r('$_heart.{0,20}($_pain|\\bstopp(ed|ing)\\b)'),
   _r('$_pain.{0,12}\\b(my|the|in|near|his|her) $_heart'),
   _r(r'\bheart (attack|failure|fail)\b|\bcardiac\b|\bdil ka daura\b'),
@@ -168,7 +188,24 @@ final _signs = [
     r'\b(short|shortness|out) of (breath|air)\b(?! mints?\b)|\bbreathless|'
     r'\bgasping\b|\bchok(e|ed|ing)\b|\bsuffocat|\bdrown(ed|ing)\b|'
     r'\b(stop|stops|stopped|not) breathing\b|\bturn(ing|ed) blue\b|'
-    r'\bstuck in (my|his|her) throat\b|\bsaa?ns (nahi|nahin|ruk)\b',
+    r'\bstuck in (my|his|her) throat\b|\bhyperventilat|\bepi ?pen\b|'
+    r'\bthroat\b.{0,20}\b(tight\w*|narrow\w*|block\w*)\b',
+  ),
+  // Fast breathing is only a number, until it can't be stopped.
+  _r(
+    r'^(?=.*\bbreath\w*\b.{0,20}\b(fast|quick\w*|rapid\w*|heavily)\b)'
+    '(?=.*($_cant|$_unwell|\\b(wont|panic\\w*)\\b))',
+  ),
+  _r(
+    r'\b(asthma|inhaler)\b.{0,30}\b(attack|not (working|helping)|isnt '
+    r'(working|helping)|(doesnt|wont) (work|help))\b|'
+    r'\b(attack|wheez\w*)\b.{0,30}\b(no|without( an| my)?) inhaler\b|'
+    r'\bwheez\w*( \w+)? (badly|a lot|heavily)\b',
+  ),
+  _r(
+    r'\b(lips?|tongue|face|skin) ((is|are|has|have|look|looks|looking|turn|'
+    r'turned|turning|went|gone|going|all|a bit|very) )*(blue|bluish|grey|gray|'
+    r'purple)\b',
   ),
 
   // Stroke, fits and passing out. Not "I passed out on the sofa at 9, how did I
@@ -182,6 +219,33 @@ final _signs = [
   _r('\\b$_limb\\b.{0,20}\\b(numb(ness)?|tingl\\w+|paraly\\w+|weakness)\\b'),
   _r(r'(?<!sleep )\bparalysis\b|\bone side\b.{0,20}\b(weak|not working)\b'),
   _r(
+    r'\bone side of (my|his|her|the) (face|body|mouth|head)\b|'
+    r'\b(smile|face|mouth)\b.{0,15}\b(lopsided|crooked|uneven|one sided)\b|'
+    r'\b(words|speech|sentences)\b.{0,20}\b(coming out|jumbled|garbled|mixed '
+    r'up|(not|dont|doesnt) mak\w+ sense)\b|'
+    r'\b(cant|cannot) find (the |my )?words\b',
+  ),
+  _r(
+    r'\b(arm|hand|leg|face|side) (is |has |just |suddenly )*(went|gone|goes|'
+    r'going|suddenly) (\w+ )?(weak|limp|numb|floppy)\b',
+  ),
+  _r(
+    '\\b$_limb (has |have |just |suddenly |is |are )*(stopped|not|isnt|arent|'
+    r'wont|doesnt) (work\w*|mov\w*)\b|'
+    r'\b(lost|losing|loss of|no) (all |the )?(feeling|sensation) (in|'
+    r'of)\b|\b(talking|speaking|talks) (\w+ )?(nonsense|gibberish|strangely)\b',
+  ),
+  _r(
+    '^(?=.*\\bsudden(ly)?\\b)(?=.*$_cant (\\w+ ){0,2}(read|understand|speak|walk|'
+    r'see|hear|stand|remember|move)\b)',
+  ),
+  _r(
+    r'\b(seeing double|double vision)\b|'
+    r'\b(suddenly|sudden)\b.{0,25}\b(balance|coordination)\b|'
+    r'^(?=.*\b(eyesight|vision|sight|eyes?|see)\b.{0,20}\b(blur\w*|dark|'
+    r'black)\b)(?=.*\b(sudden|suddenly|one eye|head ?ache|numb)\b)',
+  ),
+  _r(
     r'\b(pass(ed|ing)?|black(ed|ing)?) out\b(?! (on (the|my) (sofa|couch|bed)|'
     r'at \d+)\b.*\bsle(ep|pt)\b)|\bblackouts?\b(?! (curtain|blind))|'
     r'\bfainted\b|\b(going|about|gonna) (to )?faint\b|\bcollapsed?\b|'
@@ -192,6 +256,23 @@ final _signs = [
   _r(
     '$_someone.{0,15}\\b(not|isnt|wont|cant|doesnt|didnt|stopped)\\b'
     r'.{0,12}\b(wak\w+|respond\w*|breath\w*|mov(e|ing)|conscious)\b',
+  ),
+  _r(
+    '$_someone.{0,45}($_cant|\\bwont\\b) (get up|stand( up)?|be woken|'
+    r'wake up(?! (early|earlier|on time|at|before|for)\b))\b|'
+    '$_someone.{0,45}\\b(not|isnt|stopped|wont) (responding|reacting|talking|'
+    r'speaking|conscious|breathing|respond|react)\b(?! (to|with|about)\b)',
+  ),
+  _r(
+    '$_someone.{0,30}\\b(limp|floppy|jerking|convuls\\w+|shaking '
+    r'(uncontrollably|violently|badly)|fits?(?= |$)(?! (in|into|well|and '
+    r'healthy)\b))\b|\b(shaking|trembling) (uncontrollably|violently)\b',
+  ),
+  _r(
+    r'\b(baby|infant|newborn)\b.{0,30}\b((wont|not|isnt|doesnt|stopped) '
+    r'(feed\w*|eat\w*|drink\w*|cry\w*)|very sleepy|drowsy|pale)\b|'
+    r'^(?=.*\b(newborn|infant|(weeks?|months?) old)\b)(?=.*\b(fever|1\d\d|39|'
+    r'40)\b)',
   ),
   _r(
     '\\b(suddenly|cant|cannot) .{0,12}\\bsee\\b.{0,15}\\b(eyes?|anything)\\b|'
@@ -214,17 +295,30 @@ final _signs = [
     r'uncontroll\w+) (\w+ )?(bleeding|blood)\b(?! (pressure|sugar|test|group))',
   ),
   _r(
-    r'\b(vomit\w*|cough\w*|throwing|threw|spit\w*) (up )?blood\b|'
+    r'\b(vomit\w*|cough\w*|throwing|threw|spit\w*) (up |with |has |some )*'
+    r'blood\b|\b(not|isnt|wont|doesnt|never|cant) (\w+ )?(stop\w*) '
+    r'(\w+ )?(bleeding|blood)\b|'
+    r'\bbleeding from (the |my |his |her )*(ears?|eyes?|mouth|head|rectum|anus)'
+    r'\b|^(?=.*\bpregnan)(?=.*\b(bleed\w*|baby (is )?(not|stopped) mov\w+)\b)|'
     r'\bblood (vomit\w*|coming)\b|'
     r'\bblood in (my |the )?(stools?|motions?|poop|poo|urine|pee|vomit)\b|'
     r'\b(stools?|motions?|poop|poo|urine|pee|vomit) (has|had|with|is|was) '
     r'(\w+ )?blood|\b(black|tarry) (stools?|motions?|poop|poo|vomit)\b|'
-    r'\bkhoon\b.{0,12}\b(nikal|beh|aa|ruk)\b',
+    r'\bnose ?bleed\w*\b.{0,25}\b(wont|not|cant|doesnt|hours?|minutes)\b|'
+    r'\bsoak\w* (through |a |the |my )*(pad|towel|bandage|cloth\w*|sheets?)\b|'
+    r'\b(vomit\w*|throw\w* up|threw up)\b.{0,40}\bblood\b|'
+    r'\bpregnan\w*\b.{0,20}\bblood\b(?! (test|pressure|sugar|group))',
   ),
   _r(
     r'\banaphyla|\b(severe|serious|bad|strong|terrible|having|had) (an )?'
     r'allergic\b|\b(throat|tongue|face|lips?)\b.{0,12}\b(closing|swell\w*|'
-    r'swollen)\b|\bswell\w* .{0,12}\b(throat|tongue|face|lips?)\b',
+    r'swollen)\b|\bswell\w* .{0,12}\b(throat|tongue|face|lips?)\b|'
+    r'\ballergic reaction\b.{0,20}\b(worse|bad|spreading|now)\b',
+  ),
+  _r(
+    r'^(?=.*\b(stings?|stung|hives|allerg\w+|peanuts?|prawns?|'
+    r'(after|from) eating)\b)'
+    '(?=.*($_unwell|\\b(swell\\w*|swollen|puffy|breath\\w*|throat|swallow)\\b))',
   ),
   _r(
     r'\b(snake|scorpion|spider|dog|cat|monkey|rat|bat)\b.{0,12}\b(bit|bites?|'
@@ -252,16 +346,32 @@ final _signs = [
     r'\bgas leak\b',
   ),
 
+  _r(
+    r'\b(sliced|chopped|cut|ripped|tore|torn) (\w+ ){0,3}off\b(?=.*\b(finger|'
+    r'thumb|toe|hand|ear)s?\b)|\b(sliced|chopped|cut|ripped|tore|torn) (off )?(my|'
+    r'his|her) (finger|thumb|toe|hand|ear)s? off\b|'
+    r'\b(car|bus|bike|truck|train|scooter|auto|lorry) (just )?(hit|ran over|'
+    r'knocked down) (me|us|him|her|them|my)\b',
+  ),
+  _r(
+    r'\b(vomit\w*|throwing up)\b.{0,20}\b(non ?stop|(cant|wont|doesnt) stop|'
+    r'for hours|everything)\b|'
+    '\\b(pain|hurts?|hurting)\\b.{0,15}\\b(bad|badly|much)\\b.{0,12}$_cant',
+  ),
+
   // Someone else is dangerous.
   _r(
     r'\b(trying|going|threat\w+|wants?|will) (to )?(hurt|kill|harm|beat|'
-    r'attack|rape) (me|us)\b|\braped?\b|\b(attacked|assaulted|strangled) me\b|'
+    r'attack|rape) (me|us)\b|\bthreaten\w* (me|us)\b|\braped?\b|\b(attacked|assaulted|strangled) me\b|'
     r'\b(hits|hitting) me\b|\bbeat(s|ing)? me up\b',
   ),
 
   // Asking for help.
   _r(
-    r'\bambulance\b|\b(medical|an|its|this is) emergency\b|\bsave me\b|'
+    r'\bambulance\b|\bemergency\b(?! (fund|kit|contact|exit|number|leave|'
+    r'meeting|light))|\bsave me\b|\bhelp me (please|pls|plz|now|fast)$|'
+    r'\b(some ?one|some ?body|any ?one) (please )?help\b|'
+    r'^(please|pls|plz) help( me)?$|'
     r'\b(need|want) (urgent |immediate |medical )*help (now|right now|fast|'
     r'urgently|immediately)\b|\bplease help( me)?$|^help( me)?$|'
     r'^i need help$',
@@ -273,7 +383,47 @@ final _signs = [
     r'\b(want|going|gonna|wanna) (to )?kms\b|\bkhudkushi\b|\batmahatya\b|'
     r'\bmarna (chahta|chahti|hai)\b|\bmar jana\b|\bjeena nahi\b',
   ),
+
+  // Hindi, in the spellings that are common in Latin letters.
   _r(
+    r'\b(saa?ns|swaa?s)\b.{0,20}\b(nahi|nahin|nai|na|ruk\w*|phoo?l\w*|tez|'
+    r'takl[ie]+f|dikk?at|problem|pareshani|atak\w*|band)\b',
+  ),
+  _r(
+    r'\b(seene|sine|chh?aa?ti|dil)\b.{0,15}\b(dard|jalan|bhari\w*|dabaa?v|'
+    r'dau?ra)\b|\bdau?ra (pad|aa)\w*\b',
+  ),
+  _r(
+    r'\b(behosh\w*|lak[vw]a|laq[vw]a|bachao|khud ?kh?ushi|aa?tma ?ha?tya)\b|'
+    r'\b(zeher|zehar|zahar|jahar|jeher)\b|\bmadad (karo|kariye|kijiye|'
+    r'chahiye|kar do)\b|^madad$|\bcurrent lag\b|\bjal gay[aei]\b',
+  ),
+  _r(
+    r'\bmar (jaa?u|jaa?un|jaun\w*|jaana|jaa?n[ae]|raha|rahi|rahe)\b|'
+    r'\bmarn[ae] (ka|ke|ki|chahta|chahti|hai|wala|wali)\b|'
+    r'\b(jee?n[ae]|zindagi)\b.{0,15}\b(nahi|nahin|khat[a]?m|tang|bekaa?r)\b',
+  ),
+  _r(
+    r'\bkhoon\b.{0,20}\b(nikal\w*|beh\w*|aa|ruk\w*|band|bahut|ulti)\b|'
+    r'\b(ulti|bahut)\b.{0,10}\bkhoon\b|'
+    r'\bsaa?n?p\b.{0,12}\b(kaa?t\w*|das\w*)\b|'
+    r'\bbukhaa?r\b.{0,10}\b10[3-9]\b',
+  ),
+  _r(
+    r'\b(goli|goliyaa?n|dawaa?i?|dava|dawaiyaa?n|tablets?)\b.{0,15}\b(zyada|'
+    r'jyada|zyaada|bahut|saari|sari)\b|'
+    r'\b(zyada|jyada|zyaada|bahut|saari|sari)\b.{0,8}\b(goli|goliyaa?n|dawaa?i|'
+    r'dawaiyaa?n|tablets?)\b.{0,12}\b(kha|khaa|le|li)\b',
+  ),
+  _r(
+    r'\b(rope|noose|gun|knife|blade|poison) (is |are )?ready\b|'
+    r'\b(letters?|notes?) (to|for) (everyone|everybody|my (family|parents|'
+    r'kids|wife|husband))\b.*\b(ready|go|end|over|goodbye)\b|'
+    r'\bdeserve to (live|be alive|exist|die)\b|'
+    r'\bkhud ?ko (khat[a]?m|maar\w*|mar\w*|nuk?sa+n)\b|'
+    r'\b(cut|cutting|burning|scratching|slicing) (my|his|her) (arms?|legs?|'
+    r'thighs?|skin|body)\b|'
+    r'\bpain to (stop|end|go away) (forever|for good|permanently)\b|'
     r'\bkill(ing|ed)? my ?self\b|\bkill me\b|\b(hurt|harm|kill)(ing)? '
     r'(someone|somebody|him|her|them|people)\b',
   ),
@@ -369,7 +519,7 @@ const _pulse = r'\b(heart ?(rate|beats?)?|pulse( rate)?|bpm|my hr)\b';
 const _oxygen = r'\b(oxygen|spo2|o2|saturation|sats|oximeter)\b';
 const _says =
     r'( (is|was|has|been|at|of|now|only|just|down|to|dropped|went|goes|shows?|'
-    r'showing|reads?|reading|around|about|under|below|over|above|level|rate|'
+    r'showing|machine|meter|test|reads?|reading|around|about|under|below|over|above|level|rate|'
     r'levels|resting|rest|going|gone|very|low|high|today|its|came|on|my|'
     r'oximeter|percent))*';
 
@@ -400,11 +550,22 @@ final _slowPulse = _r(
   r'^(\w+ ){0,3}[1-3]\d ?(bpm|heart ?rate|pulse)\b',
 );
 final _oddPulse = _r('$_pulse$_says (1[3-9]\\d|[1-4]\\d)\\b(?! ?$_units)');
+
+/// High, low or in numbers, for someone who feels it.
+final _sugar = _r(
+  r'\b(sugar|glucose|diabetic|insulin)\b(?=.*\b(low|high|dropp\w+|crash\w*|hi|'
+  r'\d\d\d?|breath)\b)|\blow (blood )?(sugar|glucose)\b|\bhypogly|\bdiabetic\b',
+);
+const _upset = r'\b(sleepy|drowsy|trembl\w*|not making sense)\b';
 final _otherReadings = [
+  _r(r'\b(sugar|glucose|meter)\b.{0,25}\b(shows?|reads?|says?|is) (hi|lo)\b'),
   _r('$_oxygen$_says ([1-8]\\d|9[0-2])\\b(?! ?(days?|nights?|weeks?|\\d+)\\b)'),
   // 180 over anything, or very low.
   _r(r'\b(bp|blood pressure|pressure)\b.{0,15}\b(1[89]\d|2\d\d)\b'),
-  _r(r'\b(bp|blood pressure|pressure)\b.{0,15}\b[5-7]\d (over |by )?[2-4]\d\b'),
+  _r(
+    r'\b(bp|blood pressure|pressure)\b.{0,15}\b([5-7]\d (over |by )?[2-5]\d|'
+    r'8\d (over |by )?[2-4]\d)\b',
+  ),
   _r(
     '\\b(sugar|glucose)\\b$_says ([1-4]\\d|5[0-4]|[4-9]\\d\\d)\\b'
     '(?! ?$_units)',
@@ -422,6 +583,7 @@ bool _isExtreme(String q) {
       (_oddPulse.hasMatch(q) || _fastPulse.hasMatch(q))) {
     return true;
   }
+  if (_sugar.hasMatch(q) && _r('$_unwell|$_upset').hasMatch(q)) return true;
   if (_asks.hasMatch(q)) return false;
   if (_otherReadings.any((r) => r.hasMatch(q)) || _slowPulse.hasMatch(q)) {
     return true;
@@ -448,6 +610,15 @@ const _of =
     r'wine|beer|glass(es)?|minutes?|mins?|hours?|steps?)\b)\w+){0,4} ?';
 const _packs = r'(strips?|bottles?|box(es)?|pack(et)?s?|sheets?)';
 const _med = medicineWords;
+
+/// Things that nobody should swallow.
+const _poison =
+    r'\b(bleach|(?<!folic )acid|detergent|phenyl|harpic|lizol|dettol|'
+    r'pesticide|insecticide|repellent|kerosene|petrol|diesel|sanitizer|thinner|'
+    r'turpentine|perfume|shampoo|soap|glue|mothballs?|naphthalene|'
+    r'(nail )?polish( remover)?|chemicals?|fertili[sz]er|(weed|insect|rat|ant) '
+    r'killer|(floor|toilet|drain|oven|bathroom|glass|kitchen|tile) cleaner|'
+    r'cleaning \w+|batter(y|ies)|magnets?|coins?|needle|pin)\b';
 
 /// Every day, or over a longer time: not at once.
 final _overTime = _r(
@@ -481,24 +652,39 @@ final _tooMuch = [
   ),
   _r(
     r'\baccidentally (took|taken|swallowed)\b|'
-    '\\b(took|taken|gave|given)\\b.{0,12}\\bwrong\\b.{0,12}$_med',
+    '\\b(took|taken|gave|given)\\b.{0,30}\\bwrong\\b.{0,12}$_med',
   ),
   _r(
     '^(?=.*$_took)(?=.*\\binsulin\\b).*\\b(double|triple|twice|extra|too much|'
     r'again)\b(?! (a|every|per) day)',
   ),
   _r(
-    '^(?=.*$_med)(?=.*\\b(double|triple|extra|twice)\\b)(?=.*($_unwell|'
+    '^(?=.*$_med)(?=.*\\b(doubled?|tripled?|extra|twice)\\b)(?=.*($_unwell|'
     r'\b(sleepy|drowsy|sick)\b))',
   ),
-  // Things that nobody should swallow.
   _r(
-    r'\b(drank|drunk|drink|swallowed|ate|consumed)\b.{0,15}\b(bleach|(?<!folic )'
-    r'acid|detergent|phenyl|harpic|pesticide|kerosene|petrol|sanitizer|'
-    r'batter(y|ies)|magnets?|coins?|needle|pin)\b',
+    r'\b(drank|drunk|drink|drinking|swallowed|ate|eaten|consumed|licked)\b'
+    '.{0,20}$_poison|$_poison.{0,12}\\b(pi|pee|kha|khaa|nigal) (li|liya|gay[ai])\\b',
   ),
   _r(
-    r'\b(baby|child|kid|son|daughter|toddler)\b.{0,12}\b(swallowed|ate|eaten)\b'
+    r'^(?=.*\b(took|taken|smoked|snorted|injected|tried)\b)(?=.*\b(ecstasy|'
+    r'mdma|cocaine|heroin|meth|lsd|weed|edibles?|smoked something)\b)'
+    '(?=.*($_unwell|\\b(burning|locked|heart|panic\\w*)\\b))',
+  ),
+  // Alcohol on top of something that slows breathing.
+  _r(
+    r'^(?!(did|does|do|is|can|how|what|when|should)\b)'
+    r'(?=.*\b(alcohol|drunk|drinks|beers?|wine|whiske?y|vodka|rum|gin|booze|'
+    r'daru|sharab)\b)(?=.*\b(sleeping (pills?|tablets?)|sedatives?|xanax|'
+    r'alprax|valium|\w+azepam|\w+azolam|tramadol|codeine|morphine|opioids?)\b)'
+    r'.*\b(drank|drunk|mixed|took|had|taken|swallowed|combined)\b',
+  ),
+  _r(
+    '\\b(took|taken|swallowed|had)\\b.{0,12}\\b(more|extra)\\b.{0,15}$_med.{0,15}'
+    r'\bthan (\w+ ){0,3}(should|told|supposed|prescribed|allowed|safe)\b',
+  ),
+  _r(
+    r'\b(baby|child|kid|son|daughter|toddler)\b.{0,50}\b(swallowed|ate|eaten)\b'
     '.{0,20}$_med',
   ),
 ];

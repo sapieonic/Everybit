@@ -4,6 +4,7 @@ import 'package:everybit/domain/daily.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/explain_question.dart';
 import 'package:everybit/domain/explain_reply.dart';
+import 'package:everybit/domain/explain_words.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/statements.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -449,6 +450,214 @@ void main() {
       expect(r.topic.statements.every((s) => s.isMissing), isTrue, reason: q);
       expect(r.topic.text, isNot(contains(' 0')), reason: q);
     }
+  });
+
+  group('with names of your own in the question,', () {
+    final s = SampleDays(last: _today, count: 119, seed: 3);
+    final alcohol = s.tracker('Alcohol', .amount, unit: 'drink');
+    s.trackers.add(alcohol);
+    for (var ago = 0; ago < 119; ago += 2) {
+      s.add(alcohol, _today.addDays(-ago), 21, number: 2);
+    }
+    final d = _data(
+      of: s,
+      own: ['Headache', 'Iron press'],
+      medicines: [],
+      tags: {'travel'},
+    );
+
+    test('a medicine or an illness still goes to a doctor', () {
+      for (final q in [
+        'how many paracetamol for headache',
+        'paracetamol for headache?',
+        'is my headache a tumour',
+        'how long after alcohol before a sleeping pill',
+        'is alcohol bad with sleeping pills',
+        'how long after coffee before a sleeping pill?',
+        'does coffee cause my high blood pressure',
+        'coffee with my antibiotics okay?',
+        'I had coffee with my xanax',
+        'does alcohol cancel metoprolol',
+        'Did I drink alcohol with my sleeping tablets?',
+        'mood and antidepressants',
+        'what meals for diabetes',
+        'headache and blurry vision',
+        'Am I an alcoholic?',
+      ]) {
+        expect(_kind(replyTo(q, d)), 'doctor', reason: q);
+      }
+    });
+
+    test('they can still be counted and compared', () {
+      for (final q in [
+        'how many headaches last week',
+        'How many headaches did I have this week?',
+        'Did I have a headache yesterday?',
+        'no headache',
+        'Is my headache getting better?',
+        'how much alcohol this week',
+        'Did I do iron press yesterday?',
+        'Do I sleep worse after alcohol?',
+      ]) {
+        expect(_kind(replyTo(q, d)), 'said', reason: q);
+      }
+      expect(_kind(replyTo('Did I take my tablets today?', d)), 'doses');
+    });
+  });
+
+  test('asked what a night does to a habit, it says it can’t compare that', () {
+    // A headache on every day after a short night, and on no other.
+    final s = SampleDays(last: _today, count: 119);
+    s.entries.clear();
+    s.health.clear();
+    final random = Random(3);
+    final headache = s.tracker('Headache', .yesNo);
+    s.trackers.add(headache);
+    for (var ago = 0; ago < 119; ago++) {
+      final day = _today.addDays(-ago), short = random.nextInt(3) == 0;
+      s.health[day] = {DayMetric.asleepMinutes: short ? 330.0 : 450.0};
+      s
+        ..add(headache, day, 12, number: short ? 1 : 0)
+        ..add(s.coffee, day, 9, number: short ? 2 : 1);
+    }
+    final d = _data(of: s, own: []);
+    for (final q in [
+      'Do I get headaches when I sleep less?',
+      'Does lack of sleep give me headaches?',
+      'Do I get a headache after a short night?',
+      'Do I get a headache after sleeping badly?',
+      'Is a headache caused by poor sleep?',
+      'Does my headache depend on my sleep?',
+      'Do headaches come after short nights?',
+      'Is my headache because of bad sleep?',
+      'Does poor sleep cause my headaches?',
+      'Do I drink more coffee after a bad night?',
+      'After a bad night, do I drink more coffee?',
+      'Does a bad night make me drink more coffee?',
+      'Does my mood get worse from bad sleep?',
+      'Does a high heart rate give me a headache?',
+    ]) {
+      final r = replyTo(q, d);
+      expect(_kind(r), 'pair', reason: q);
+      expect((r as Said).topic.text, isNot(contains('90 days')), reason: q);
+    }
+    // The other way round it can.
+    const note = 'This looks at the night after, not the night before.';
+    for (final (q, isSure) in [
+      ('Do I sleep worse after a headache?', true),
+      ('Does a headache hurt my sleep?', true),
+      ('Do I sleep better without coffee?', true),
+      ('Does coffee after 4 pm affect my sleep?', true),
+      ('When I have a headache, do I sleep worse?', true),
+      ('Is my sleep affected by coffee?', true),
+      ('Is my headache linked to my sleep?', false),
+      ('coffee vs sleep', false),
+    ]) {
+      final text = (replyTo(q, d) as Said).topic.text;
+      expect(text, contains('over the last 90 days'), reason: q);
+      expect(text.contains(note), !isSure, reason: q);
+    }
+  });
+
+  test('says when only one of two habits was compared', () {
+    String ask(String q) => (replyTo(q, data) as Said).topic.text;
+    expect(
+      ask('Do coffee and eating out affect my sleep?'),
+      endsWith(
+        'This is only about “Coffee”. Explain compares one thing at a time, '
+        'so ask about “Ate out” separately.',
+      ),
+    );
+    expect(ask('Does coffee affect my sleep?'), isNot(contains('only about')));
+  });
+
+  test('points to Trends only for what Trends has', () {
+    final d = _data(own: ['Smoke'], tags: {'travel'});
+    for (final (q, isThere) in [
+      ('How did I sleep in October?', true),
+      ('How much coffee last month?', true),
+      ('What was my best night?', true),
+      ('spo2 this week', false),
+      ('What was my oxygen in October?', false),
+      ('Did I travel last month?', false), // A tag.
+      ('How many meals last month?', false), // Words.
+      ('How many floors last month?', false), // Never measured.
+      ('How much did I smoke last month?', false), // Never logged.
+    ]) {
+      final r = replyTo(q, d);
+      expect(r, isA<NotCovered>(), reason: q);
+      expect((r as NotCovered).isInTrends, isThere, reason: q);
+    }
+  });
+
+  test('sums up the last weeks, or one day by its name', () {
+    for (final q in [
+      'How were my last 14 days?',
+      'How were the last 28 days?',
+    ]) {
+      final r = replyTo(q, data);
+      expect(_kind(r), 'said', reason: q);
+      expect((r as Said).topic.text, contains('comparisons'), reason: q);
+    }
+    for (final q in ['Was Friday a good day?', 'was monday a bad day']) {
+      final r = replyTo(q, data);
+      expect(_kind(r), 'judgement', reason: q);
+      expect((r as Said).topic.statements, hasLength(greaterThan(4)));
+    }
+    expect(_kind(replyTo('Is Friday a good day to move?', data)), 'offTopic');
+  });
+
+  test('a topic you choose keeps the note about causes', () {
+    final r = replyTo('Why was I so off last week?', data) as Unclear;
+    expect(r.about([r.topics.first]).caveat, Caveat.cause);
+    final other = replyTo('How was my recovery this week?', data) as Unclear;
+    expect(other.about([other.topics.first]).caveat, isNull);
+  });
+
+  test('other forms of a name find it, and keep it from the AI', () {
+    for (final (name, q) in [
+      ('Smoke', 'How was my smoking this week?'),
+      ('Smoking', 'How much did I smoke this week?'),
+      ('Vape', 'How was my vaping last week?'),
+      ('Cry', 'How often have I cried this week?'),
+      ('Argue', 'How were my arguments this week?'),
+      ('Swim', 'How was my swimming this week?'),
+      ('X', 'How was my x this week?'),
+    ]) {
+      final d = _data(own: [name], tags: {});
+      final r = replyTo(q, d);
+      expect(_kind(r), 'said', reason: q);
+      expect((r as Said).topic.text, contains('“$name”'), reason: q);
+      expect(mayAskAi(q, d), isFalse, reason: q);
+      final tag = _data(own: [], medicines: [], tags: {name.toLowerCase()});
+      expect(mayAskAi(q, tag), isFalse, reason: q);
+    }
+    for (final (name, q) in [
+      ('Divorce', 'How is my divorcing going this week'),
+      ('Therapy', 'how was my therapist this week'),
+      ('Skipped lunch', 'how was my skipping this week'),
+      ('A', 'was it a lazy week'),
+    ]) {
+      expect(
+        mayAskAi(q, _data(own: [name], tags: {})),
+        isFalse,
+        reason: q,
+      );
+    }
+    // And no name is found where none was meant.
+    for (final (name, q) in [
+      ('Sleeping pill', 'How did I sleep?'),
+      ('Wedding', 'steps on wed'),
+      ('Wine', 'Was I winning this week?'),
+      ('A', 'How was a day like this?'),
+      ('😀', 'How was my recovery this week?'),
+    ]) {
+      expect(howMuchNamed(q, name), 0, reason: q);
+    }
+    expect(
+      mayAskAi('How was my recovery this week?', _data(own: ['😀'])),
+      isTrue,
+    );
   });
 
   group('the AI', () {

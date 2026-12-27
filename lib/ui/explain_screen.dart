@@ -362,28 +362,28 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
             'What it means in general, not about your numbers',
           ),
         ];
-      case NotCovered(:final why):
+      case NotCovered(:final why, :final isInTrends):
+        const trends = ' Trends shows every day of the last 90.';
+        final also = isInTrends ? trends : '';
         return [
           Text(switch (why) {
             Uncovered.time =>
               'Explain has nothing about that time. It knows any one day or '
                   'night of the last 90 days, this week, this week next to '
-                  'last week, and the last 14, 28 or 90 days. Trends shows '
-                  'every day of the last 90.',
+                  'last week, and the last 14, 28 or 90 days.$also',
             Uncovered.search =>
               'Explain can’t look for the highest, lowest or best day, a time '
-                  'of day, or days above or below a number. Trends shows every '
-                  'day of the last 90.',
+                  'of day, or days above or below a number.$also',
             Uncovered.doses =>
               'Explain can’t count doses for that time. It can for today, '
                   'yesterday, the last 7 days and the last 28 days.',
             Uncovered.oxygen =>
-              'Google doesn’t share blood oxygen, so Everybit has none. The '
-                  'Fitbit app may show it.',
+              'Google doesn’t share blood oxygen, so Everybit has none. '
+                  'Google Health may show it.',
           }),
           if (why == Uncovered.doses)
             _action('Open Medicines', () => context.push('/medicines'))
-          else
+          else if (isInTrends)
             _action('Open Trends', () => context.go('/trends')),
         ];
       case NothingYet():

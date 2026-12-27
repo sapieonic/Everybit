@@ -340,7 +340,7 @@ void main() {
 
     final s = eatsOut();
     LinkResult? ask(String q, [SampleDays? of]) =>
-        askedLink(q, (of ?? s).days, (of ?? s).trackers);
+        askedLink(q, (of ?? s).days, (of ?? s).trackers)?.result;
 
     test('gets the comparison from Trends, not this week', () {
       final r = ask('Do I sleep worse after outside food?')!;

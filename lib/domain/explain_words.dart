@@ -30,7 +30,8 @@ const medicineWords =
 /// Being ill, or signs of it.
 const illnessWords =
     r"\b(((head|back|stomach|tooth|ear|belly|tummy|muscle) ?)?aches?|migraines?|aching|achy|pains?|painful|sore\w*|"
-    r'hurts?|hurting|cramps?|dizz\w+|light ?headed\w*|faint\w*|giddy|vertigo|'
+    r'hurts?(?! (my|the) (sleep|mood|hrv|steps|numbers|score)\b)|'
+    r'hurting|cramps?|dizz\w+|light ?headed\w*|faint\w*|giddy|vertigo|'
     r'numb(ness)?|tingl\w+|nause\w+|vomit\w*|throwing up|diarrh\w+|constipat\w+|'
     r'fever\w*|chills|cough\w*|sneez\w+|wheez\w+|rash(es)?|itch\w*|hives|'
     r'swelling|swollen|bleed\w*|palpitations?|seizures?|breathless\w*|'
@@ -49,6 +50,10 @@ const illnessWords =
     r'hypot\w+|hypogly\w+|hypergly\w+|cholesterol|blood (pressure|sugar)|'
     r'strokes?|cancer\w*|tumou?rs?|thyroid|kidney|liver|ulcers?|arthritis|'
     r'gout|epilep\w+|injur\w+|pregnan\w+|reflux|acidity|ibs|pcos|hernia|'
+    r'blurr(y|ed) (vision|eyes?|sight)|double vision|seeing double|asthma|'
+    r'poison\w*|overdos\w*|(floor|toilet|drain|oven|bathroom) cleaner|bleach|'
+    r'kerosene|pesticide|hyperventilat\w+|unconscious\w*|collaps\w+|wounds?|'
+    r'epi ?pen|blackouts?|convulsions?|suffocat\w+|chok(ed|es|ing)|'
     r"colds?(?! (week|day|night|drink|water|shower|plunge|bath|brew|coffee|"
     r'weather|room)s?\b))\b';
 
@@ -99,14 +104,16 @@ bool isCommonWord(String w) =>
       'all', 'about', 'but', 'by', 'we', 'our', 'your', 'lately', 'going',
     }.contains(w);
 
-Set<String> nameWords(String name) {
+///
+/// Single letters say nothing, so they are only there with [letters].
+Set<String> nameWords(String name, {bool letters = false}) {
   var text = plainWords(name);
   for (final (words, one) in _sameThing) {
     text = text.replaceAll(words, one);
   }
   return {
     for (final w in text.split(' '))
-      if (w.length > 1)
+      if (letters && w.isNotEmpty || w.length > 1)
         // "Headaches" is "headache", but "lunches" is "lunch".
         w.endsWith('aches')
             ? w.substring(0, w.length - 1)
@@ -127,13 +134,65 @@ Set<String> tellingWords(String name) => {
 /// How well [question] names a tracker or tag called [name]: 0 for not at all,
 /// 1 when every word is there.
 double howMuchNamed(String question, String name) {
-  final all = nameWords(name), strong = tellingWords(name);
-  final asked = nameWords(question);
-  // A tracker called "Late drink" can only be found by its whole name.
+  final strong = tellingWords(name);
+  // A tracker called "Late drink" or "X" can only be found by its whole name.
   if (strong.isEmpty) {
-    return all.isNotEmpty && asked.containsAll(all) ? 1 : 0;
+    final all = nameWords(name, letters: true);
+    // "A" is in nearly every question, and so are numbers such as "5".
+    return !all.every(RegExp(r'^[ai\d]$').hasMatch) &&
+            nameWords(question, letters: true).containsAll(all)
+        ? 1
+        : 0;
   }
-  return strong.where(asked.contains).length / strong.length;
+  final asked = nameWords(question);
+  return strong.where((w) => asked.any((a) => isFormOf(a, w))).length /
+      strong.length;
+}
+
+/// Whether [a] and [b] are forms of one word: "smoking" and "smoke", "cried"
+/// and "cry", "argument" and "argue".
+///
+/// Not when that word is a common one. "Sleeping pill" isn't meant by "How did
+/// I sleep?", nor "Wedding" by "steps on wed".
+bool isFormOf(String a, String b) =>
+    a == b ||
+    _bases(a)
+        .intersection(_bases(b))
+        .any((w) => !isCommonWord(w) && !_shortDays.contains(w));
+
+const _shortDays = {'mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'};
+
+/// [word], and what it may be made from.
+Set<String> _bases(String word) => {
+  word,
+  if (RegExp(r'^(.{2,})ie[sd]$').firstMatch(word) case final m?) '${m[1]}y',
+  if (RegExp(r'^(.{3,})(ing|ed)$|^(.{4,})(ion|ment)$').firstMatch(word)
+      case final m?)
+    if (m[1] ?? m[3]! case final root) ...{
+      root,
+      '${root}e',
+      if (root.length > 3 && root[root.length - 1] == root[root.length - 2])
+        root.substring(0, root.length - 1),
+    },
+};
+
+/// [question] without the words that name one of [names], so that the rest can
+/// be checked by itself: "paracetamol for headache" is about a medicine, also
+/// when you keep a tracker called Headache.
+String withoutNames(String question, Iterable<String> names) {
+  var q = plainWords(question);
+  for (final name in names) {
+    if (howMuchNamed(q, name) == 0) continue;
+    q = ' $q '.replaceAll(' ${plainWords(name)} ', ' , ').trim();
+    final telling = tellingWords(name);
+    q = [
+      for (final word in q.split(' '))
+        nameWords(word).any((w) => telling.any((t) => isFormOf(w, t)))
+            ? ','
+            : word,
+    ].join(' ');
+  }
+  return q;
 }
 
 /// Puts "medicine" where [q] has the name of one of yours, so that the same

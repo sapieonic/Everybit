@@ -267,6 +267,25 @@ void main() {
     expect(find.text('Trends'), findsWidgets);
   });
 
+  testWidgets('blood oxygen is not in Trends either', (tester) async {
+    await start(tester);
+    await live();
+    await open(tester);
+    await ask(tester, 'What was my oxygen last night?');
+    expect(
+      find.text(
+        'Google doesn’t share blood oxygen, so Everybit has none. Google '
+        'Health may show it.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Open Trends'), findsNothing);
+    await ask(tester, 'How often was I with Priya in October?');
+    expect(find.textContaining('nothing about that time'), findsOneWidget);
+    expect(find.textContaining('Trends shows'), findsNothing);
+    expect(find.text('Open Trends'), findsNothing);
+  });
+
   testWidgets('a judgement is left to a doctor, with the numbers beneath', (
     tester,
   ) async {
@@ -338,6 +357,25 @@ void main() {
       await ask(tester, q);
     }
     expect(ai.prompts, hasLength(1));
+  });
+
+  testWidgets('a chosen topic still says that it can’t say why', (
+    tester,
+  ) async {
+    await start(tester);
+    await live();
+    await open(tester);
+    const why = 'Why was I so off last week?';
+    ai.answers.addAll(['0', '2']);
+    await ask(tester, why);
+    await tap(tester, find.widgetWithText(Tile, 'Steps'));
+    expect(find.textContaining('Everybit can’t say why.'), findsOneWidget);
+    expect(find.textContaining('9,000 steps'), findsWidgets);
+    await ask(tester, why);
+    expect(find.textContaining('Everybit can’t say why.'), findsOneWidget);
+    expect(find.textContaining('chose the topic'), findsOneWidget);
+    // Without its note it would seem to say more than it does.
+    expect(await saved(), isEmpty);
   });
 
   testWidgets('a hostile AI can’t put a word on screen', (tester) async {
