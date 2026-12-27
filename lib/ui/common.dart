@@ -95,15 +95,59 @@ Future<T?> trySaving<T extends Object>(
 /// The space left and right of everything on a screen.
 const sides = 16.0;
 
-/// Room at the end of a list on the four main screens, so that the round Add
-/// button never covers its last line.
-const belowList = 40.0;
+/// Room at the end of a list on the four main screens, so that neither the round
+/// Add button nor a message with Undo covers its last line.
+const belowList = 88.0;
 
 /// Whether two things side by side would leave too little room for their text.
 bool oneColumn(BuildContext context) {
   final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
   return scale >= 1.6 ||
       (scale >= 1.3 && MediaQuery.sizeOf(context).width < 360);
+}
+
+/// The title of a screen beside a button. Large text shrinks to fit, so that no
+/// word is cut off.
+class FittedTitle extends StatelessWidget {
+  const FittedTitle(this.title, {super.key});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(title));
+}
+
+/// A name that may take several lines, made smaller only when a word of it
+/// would otherwise be broken in two, which happens with large text.
+///
+/// It can't be used where something asks for its height in advance, such as in
+/// an [IntrinsicHeight].
+class WholeWords extends StatelessWidget {
+  const WholeWords(this.text, {super.key, required this.style});
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final style = DefaultTextStyle.of(context).style.merge(this.style);
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final widest = painter.minIntrinsicWidth;
+      painter.dispose();
+      final size = style.fontSize ?? 14;
+      return Text(
+        text,
+        // A little less than fits, as text sizes don't scale evenly.
+        style: widest <= box.maxWidth
+            ? style
+            : style.copyWith(fontSize: size * box.maxWidth / widest * .97),
+      );
+    },
+  );
 }
 
 /// The title of a part of a screen, with an optional line below it.

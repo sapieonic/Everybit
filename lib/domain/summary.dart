@@ -152,24 +152,3 @@ double? parseNumber(String text) {
   if (!RegExp(r'^(\d+([.,]\d{0,2})?|[.,]\d{1,2})$').hasMatch(t)) return null;
   return double.tryParse(t.replaceAll(',', '.'));
 }
-
-/// The line at the top of Today.
-String headline(
-  List<DaySummary> summaries,
-  int entryCount, {
-  bool today = true,
-}) {
-  final togo = [
-    for (final s in summaries)
-      if ((s.stillToGo ?? 0) > 0)
-        '${formatAmount(s.stillToGo!, s.tracker.unit)} of ${s.tracker.name.toLowerCase()}',
-  ];
-  if (today && togo.isNotEmpty) return '${togo.take(2).join(' and ')} to go';
-  if (entryCount == 0) {
-    return today ? 'Nothing logged yet today' : 'Nothing logged this day';
-  }
-  final things = entryCount == 1
-      ? '1 thing logged'
-      : '$entryCount things logged';
-  return today ? '$things today' : things;
-}

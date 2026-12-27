@@ -12,6 +12,7 @@ import 'package:everybit/domain/score.dart';
 import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/ui/medicine_providers.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/tab_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -163,9 +164,9 @@ void main() {
     expect(phone.alarms, isNotEmpty);
 
     await tap(tester, find.text('Today'));
-    expect(find.text('1 thing logged today'), findsOneWidget);
+    expect(find.text('thing logged today'), findsOneWidget);
     expect(find.text('1 of 1 taken today'), findsOneWidget);
-    await tap(tester, button('Add'));
+    await tap(tester, find.byType(AddButton));
     expect(find.text('Morning pot'), findsOneWidget);
     await tap(tester, find.text('Close'));
     await tap(tester, find.text('Trends'));

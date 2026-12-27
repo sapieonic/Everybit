@@ -10,6 +10,7 @@ import 'common.dart';
 import 'medicine_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
 /// "1 of 2 taken today", for the top of Medicines and the tile on Today.
 String takenLine(List<DueDose> doses, {required bool today}) {
@@ -42,34 +43,141 @@ String describeTimes(BuildContext context, List<ClockTime> times) {
 String formatClock(BuildContext context, ClockTime t) =>
     formatTime(context, DateTime.utc(2000, 1, 1, t.hour, t.minute));
 
-/// The way in from Today. Takes no space until there is a medicine.
-class MedicinesTile extends ConsumerWidget {
+/// The way in from Today, with a button for a dose that is due. Takes no space
+/// until there is a medicine.
+class MedicinesTile extends ConsumerStatefulWidget {
   const MedicinesTile({super.key, required this.day});
   final LocalDay day;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MedicinesTile> createState() => _MedicinesTileState();
+}
+
+class _MedicinesTileState extends ConsumerState<MedicinesTile> {
+  DateTime? _tapped;
+
+  /// How early a dose can be marked from Today. Were the evening dose offered
+  /// right after the morning one, a second tap on the same spot would mark it.
+  static const _early = Duration(hours: 1);
+
+  @override
+  Widget build(BuildContext context) {
+    final day = widget.day;
     final medicines = ref.watch(medicinesProvider).value;
     final doses = ref.watch(dayDosesProvider(day));
     if (medicines == null || doses == null) return const SizedBox();
     if (doses.isEmpty && medicines.every((m) => m.stopped)) {
       return const SizedBox();
     }
+    final today = day == ref.watch(todayProvider);
+    final next = today
+        ? doses.where((d) => d.answer == null).firstOrNull
+        : null;
+    final canTake =
+        next != null &&
+        next.wall.isBefore(ref.watch(minuteProvider).add(_early));
+    final detail = [
+      if (ref.watch(remindersBlockedProvider)) 'Your phone blocks reminders',
+      if (next != null)
+        next.state == DoseState.due
+            ? '${next.medicine.name} was due at ${formatClock(context, next.due)}'
+            : 'Next is ${next.medicine.name} at '
+                  '${formatClock(context, next.due)}',
+    ].join('\n');
+
+    final p = Palette.of(context);
+    final text = Theme.of(context).textTheme;
+    final wide = oneColumn(context);
+    final button = !canTake
+        ? null
+        : FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(72, 48)),
+            onPressed: () => _take(next),
+            child: Text('Take', semanticsLabel: 'Take ${next.medicine.name}'),
+          );
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Tile(
-        title: 'Medicines',
-        detail:
-            takenLine(doses, today: day == ref.watch(todayProvider)) +
-            (ref.watch(remindersBlockedProvider)
-                ? '\nYour phone blocks reminders'
-                : ''),
-        onTap: () {
-          ref.read(medicineDayProvider.notifier).show(day);
-          context.push('/medicines');
-        },
+      padding: const EdgeInsets.only(top: TileGrid.gap),
+      child: Material(
+        color: p.tint,
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            ref.read(medicineDayProvider.notifier).show(day);
+            context.push('/medicines');
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const TrackerIcon.glyph(Glyph.pill, size: 48),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            takenLine(doses, today: today),
+                            semanticsLabel:
+                                'Medicines, ${takenLine(doses, today: today)}',
+                            style: text.titleMedium,
+                          ),
+                          if (detail.isNotEmpty)
+                            Text(
+                              detail,
+                              style: text.bodySmall?.copyWith(
+                                color: p.softOnTint,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    if (button == null)
+                      const Icon(Icons.chevron_right_rounded)
+                    else if (!wide) ...[
+                      const SizedBox(width: 8),
+                      button,
+                    ],
+                  ],
+                ),
+                if (button != null && wide) ...[
+                  const SizedBox(height: 10),
+                  button,
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
+  }
+
+  Future<void> _take(DueDose dose) async {
+    // Two doses can be due at once. A shaky double tap must not mark both.
+    final now = ref.read(nowProvider)();
+    if (_tapped != null &&
+        now.difference(_tapped!) < const Duration(milliseconds: 800)) {
+      return;
+    }
+    _tapped = now;
+    final messenger = ScaffoldMessenger.of(context);
+    final time = formatTime(context, Moment.fromLocal(now).wall);
+    final undo = await trySaving(
+      messenger,
+      () => ref
+          .read(medicineStoreProvider)
+          .answer(dose.medicine.id, dose.day, dose.due, DoseStatus.taken),
+    );
+    if (undo != null) {
+      showMessage(
+        messenger,
+        '${shorten(dose.medicine.name)} taken at $time',
+        undo: undo,
+      );
+    }
   }
 }
 

@@ -11,7 +11,9 @@ import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/platform/reminders.dart';
 import 'package:everybit/ui/medicine_providers.dart';
+import 'package:everybit/ui/medicines_screen.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/tracker_icon.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -99,6 +101,12 @@ void main() {
   }
 
   Finder button(String text) => find.widgetWithText(FilledButton, text);
+
+  /// The way in from Today.
+  final onToday = find.descendant(
+    of: find.byType(MedicinesTile),
+    matching: find.byType(TrackerIcon),
+  );
   Finder field(String label) => find.widgetWithText(TextField, label);
 
   Future<void> tap(WidgetTester tester, Finder f) async {
@@ -155,7 +163,7 @@ void main() {
   ) async {
     await start(tester);
     phone.allowed = false;
-    expect(find.text('Medicines'), findsNothing);
+    expect(onToday, findsNothing);
     await tap(tester, find.text('Trackers'));
     await tap(tester, find.text('Medicines'));
     expect(find.text('Keep track of your medicines'), findsOneWidget);
@@ -258,7 +266,7 @@ void main() {
     tester,
   ) async {
     await start(tester, before: () => add('Iron', ['21:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     expect(find.text('Reminders may come late'), findsNothing);
     phone.exact = false;
     comeBack(tester);
@@ -292,7 +300,7 @@ void main() {
       },
     );
     expect(find.text('0 of 2 taken today'), findsOneWidget);
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     expect(find.text('Not answered yet'), findsOneWidget);
     expect(find.text('No reminder'), findsOneWidget);
     expect(find.text('0 of 13 doses taken'), findsOneWidget);
@@ -323,11 +331,47 @@ void main() {
     expect(find.text('1 of 2 taken today'), findsOneWidget);
   });
 
+  testWidgets('a dose that is due can be marked on Today itself', (
+    tester,
+  ) async {
+    final take = find.widgetWithText(FilledButton, 'Take');
+    await start(
+      tester,
+      before: () async {
+        await add('Vitamin D', ['09:00']);
+        await add('Iron', ['16:30', '21:00']);
+      },
+    );
+    expect(find.text('Vitamin D was due at 09:00'), findsOneWidget);
+    await tester.tap(take);
+    await tester.pump(const Duration(milliseconds: 100));
+    // A second tap right after it doesn't mark the next one.
+    if (take.evaluate().isNotEmpty) await tester.tap(take);
+    await tester.pumpAndSettle();
+    expect(find.text('Vitamin D taken at 15:40'), findsOneWidget);
+    expect(find.text('1 of 3 taken today'), findsOneWidget);
+    expect(find.text('Next is Iron at 16:30'), findsOneWidget);
+    await tap(tester, find.text('Undo'));
+    expect(find.text('0 of 3 taken today'), findsOneWidget);
+
+    now = now.add(const Duration(minutes: 1));
+    await tap(tester, take);
+    now = now.add(const Duration(minutes: 1));
+    await tap(tester, take);
+    // The evening dose is hours away, so it is not offered yet.
+    expect(find.text('Next is Iron at 21:00'), findsOneWidget);
+    expect(take, findsNothing);
+    // Nor is one from an older day, where a tap can't mean now.
+    await tester.tap(find.byTooltip('Previous day'));
+    await tester.pumpAndSettle();
+    expect(take, findsNothing);
+  });
+
   testWidgets('an answer can get another time, change and be cleared', (
     tester,
   ) async {
     await start(tester, before: () => add('Iron', ['09:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     await tap(tester, button('Taken'));
     await tap(tester, find.text('Change'));
     await tap(tester, find.text('Change the time'));
@@ -355,7 +399,7 @@ void main() {
     tester,
   ) async {
     await start(tester, before: () => add('Iron', ['21:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     expect(
       tester
           .widget<IconButton>(
@@ -386,7 +430,7 @@ void main() {
 
   testWidgets('stopping, and new times that wait for tomorrow', (tester) async {
     await start(tester, before: () => add('Iron', ['09:00', '21:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     await tap(tester, button('Taken').first);
     expect(find.text('1 tablet, every day at 09:00 and 21:00'), findsOne);
     await tap(tester, find.widgetWithText(ListTile, 'Iron'));
@@ -435,7 +479,7 @@ void main() {
 
   testWidgets('a new dose, with earlier days as they were', (tester) async {
     await start(tester, before: () => add('Iron', ['09:00', '21:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     await tap(tester, find.widgetWithText(ListTile, 'Iron'));
     expect(find.text('Earlier days keep the dose they had.'), findsOneWidget);
     await tester.enterText(field('How much each time'), '2 tablets');
@@ -454,7 +498,7 @@ void main() {
 
   testWidgets('Back asks before typed text is lost', (tester) async {
     await start(tester, before: () => add('Iron', ['09:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     await tap(tester, find.widgetWithText(ListTile, 'Iron'));
     await tester.enterText(field('Name'), 'Iron plus');
     await tap(tester, find.text('Cancel'));
@@ -465,14 +509,14 @@ void main() {
 
   testWidgets('a tapped reminder opens Medicines on today', (tester) async {
     await start(tester, before: () => add('Iron', ['09:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     await tap(tester, find.byTooltip('Previous day'));
     phone.tapped.add(null);
     await tester.pumpAndSettle();
     expect(find.text('0 of 1 taken today'), findsOneWidget);
     await tap(tester, find.byTooltip('Back'));
     // It was already open, so there was only one to go back from.
-    expect(find.text('Nothing logged yet today'), findsOneWidget);
+    expect(find.text('things logged today'), findsOneWidget);
     phone.tapped.add(null);
     await tester.pumpAndSettle();
     expect(button('Add a medicine'), findsOneWidget);
@@ -482,7 +526,7 @@ void main() {
     tester,
   ) async {
     await start(tester, before: () => add('Iron', ['09:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     // Any other day is in the calendar.
     await tap(tester, find.text('Today, Sat 26 Dec'));
     await tap(tester, find.text('21'));
@@ -514,7 +558,7 @@ void main() {
     );
     expect(button('Add a medicine'), findsOneWidget);
     await tap(tester, find.byTooltip('Back'));
-    expect(find.text('Nothing logged yet today'), findsOneWidget);
+    expect(find.text('things logged today'), findsOneWidget);
   });
 
   testWidgets('screens and reminders follow the clock, 04:00 included', (
@@ -525,7 +569,7 @@ void main() {
       tester,
       before: () async => m = await add('Iron', ['15:41', '21:00']),
     );
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     expect(find.text('Reminder is on'), findsNWidgets(2));
     now = now.add(const Duration(minutes: 1));
     await tester.pump(const Duration(minutes: 1));
@@ -550,7 +594,7 @@ void main() {
 
   testWidgets('screens and reminders follow a restore', (tester) async {
     await start(tester, before: () => add('Iron', ['09:00', '21:00']));
-    await tap(tester, find.text('Medicines'));
+    await tap(tester, onToday);
     final other = memoryRepo(now: () => now);
     await MedicineStore(other.db, now: () => now).create(
       const MedicineDraft(
@@ -615,7 +659,7 @@ void main() {
         }
       }
 
-      await tap(tester, find.text('Medicines'));
+      await tap(tester, onToday);
       await tester.scrollUntilVisible(
         find.text('Taken at 15:40'),
         200,

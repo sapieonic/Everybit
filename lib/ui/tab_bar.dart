@@ -105,13 +105,18 @@ class AddButton extends StatelessWidget {
       maxScaleFactor: 1.3,
       child: Semantics(
         button: true,
-        child: SizedBox.square(
-          dimension: size,
+        child: Container(
+          width: size,
+          height: size,
+          // A ring of the page's colour lifts it off the bar.
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            color: colours.surface,
+            shape: BoxShape.circle,
+          ),
           child: Material(
             color: colours.primary,
-            shape: CircleBorder(
-              side: BorderSide(color: colours.surface, width: 5),
-            ),
+            shape: const CircleBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: onPressed,
