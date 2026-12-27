@@ -127,18 +127,7 @@ class _TrendSection extends ConsumerWidget {
         find(const HealthTrend(DayMetric.asleepMinutes).id) ??
         metrics.first;
     void choose({String? metricId, int? length}) =>
-        trySaving(ScaffoldMessenger.of(context), () async {
-          await ref
-              .read(insightsStoreProvider)
-              .setPreference(
-                TrendChoice.key,
-                TrendChoice(
-                  metricId: metricId ?? metric.id,
-                  length: length ?? choice.length,
-                ).encode(),
-              );
-          return true;
-        });
+        chooseTrend(context, ref, metricId ?? metric.id, length: length);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

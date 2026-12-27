@@ -4,9 +4,9 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
-import '../domain/health.dart';
 import '../domain/period.dart';
 import 'common.dart';
+import 'health_words.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
 
@@ -16,9 +16,7 @@ import 'tracker_icon.dart';
     DoseFigure() => Glyph.pill,
     WorkoutFigure() => Glyph.gym,
     LoggedFigure() => Glyph.check,
-    AverageFigure(health: DayMetric.asleepMinutes) => Glyph.sleep,
-    AverageFigure(health: DayMetric.steps) => Glyph.walk,
-    AverageFigure(health: DayMetric.restingHeartRate) => Glyph.heart,
+    AverageFigure(:final health?) => glyphOfMetric(health),
     _ => Glyph.ofTracker(f.tracker!),
   };
   // Workouts stand beside sleep, which has the colour of the dumbbell.
@@ -33,11 +31,6 @@ TextStyle? bold(TextStyle? s) => s?.copyWith(
   fontWeight: FontWeight.w700,
   fontVariations: const [FontVariation.weight(700)],
 );
-
-/// Seven days side by side leave little room, so text in them grows less than
-/// elsewhere, as in the calendar for choosing a day.
-Widget _tight(Widget child) =>
-    MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child);
 
 /// Text that shrinks where a number is wider than its day.
 class _Fitted extends StatelessWidget {
@@ -70,7 +63,7 @@ class DayStrip extends StatelessWidget {
     padding: const EdgeInsets.fromLTRB(4, 6, 4, 11),
     child: Column(
       children: [
-        _tight(
+        tightText(
           Row(
             children: [
               for (final day in summary.period.days)
@@ -180,7 +173,7 @@ class DayButton extends StatelessWidget {
 /// A figure on each day of a week, on a card of its colour. A screen reader
 /// reads it as one sentence; the days to open are in [DayStrip].
 class WeekChart extends StatelessWidget {
-  const WeekChart(this.figure, {super.key, this.height = 44});
+  const WeekChart(this.figure, {super.key, required this.height});
   final Figure figure;
   final double height;
 
@@ -200,7 +193,7 @@ class WeekChart extends StatelessWidget {
       label: '${figure.name}, day by day. ${said.join('. ')}.',
       container: true,
       excludeSemantics: true,
-      child: _tight(
+      child: tightText(
         CustomPaint(
           foregroundPainter: switch (figure) {
             AverageFigure(:final goalHeight?) => _GoalLine(
@@ -301,8 +294,8 @@ class _Mark extends StatelessWidget {
 
 /// What the marks in the charts of some figures mean. Names only those that
 /// are there. The charts are read out in words, and need no key for that.
-class ChartKey extends StatelessWidget {
-  const ChartKey(this.figures, {super.key, required this.isWeek});
+class FigureKey extends StatelessWidget {
+  const FigureKey(this.figures, {super.key, required this.isWeek});
   final List<Figure> figures;
 
   /// Only the charts of a week have the line of the goal.
@@ -490,7 +483,7 @@ class MonthCalendar extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 10),
-          _tight(
+          tightText(
             Column(
               children: [
                 ExcludeSemantics(

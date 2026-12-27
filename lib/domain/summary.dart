@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 
 import '../data/database.dart';
 import 'tracker_type.dart';
+import 'units.dart';
 
 /// One tracker's result for one day, worked out from that day's entries.
 class DaySummary {
@@ -57,7 +58,7 @@ class DaySummary {
     switch (tracker.type) {
       case TrackerType.amount:
         var sum = total, goal = tracker.goalValue, unit = tracker.unit ?? '';
-        if (unit.toLowerCase() == 'ml' && (goal ?? sum) >= 1000) {
+        if (inLitres(unit, goal ?? sum)) {
           sum /= 1000;
           goal = goal == null ? null : goal / 1000;
           unit = 'L';
@@ -90,64 +91,10 @@ String formatNumber(double v, [int decimals = 2]) => decimals == 2
     ? _number.format(v)
     : NumberFormat('#,##0.${'#' * decimals}', 'en').format(v);
 
-/// Things you count, one and many. Other units, such as ml, never change.
-const _countable = {
-  'bottle': 'bottles',
-  'bowl': 'bowls',
-  'can': 'cans',
-  'cigarette': 'cigarettes',
-  'cup': 'cups',
-  'drink': 'drinks',
-  'egg': 'eggs',
-  'glass': 'glasses',
-  'mug': 'mugs',
-  'page': 'pages',
-  'piece': 'pieces',
-  'plate': 'plates',
-  'portion': 'portions',
-  'serving': 'servings',
-  'slice': 'slices',
-  'spoon': 'spoons',
-  'step': 'steps',
-  'tablet': 'tablets',
-  'time': 'times',
-};
-
-/// Whether [unit] is for things you count, so that a total makes sense. One of
-/// kilograms, say, would not.
-bool isCounted(String? unit) {
-  final low = unit?.trim().toLowerCase();
-  return _countable.containsKey(low) || _countable.containsValue(low);
-}
-
-const _readings = {
-  'kg', 'kgs', 'lb', 'lbs', 'st', 'cm', 'in', 'inch', 'inches', //
-  '°c', '°f', 'c', 'f', 'bpm', 'mmhg', '%', 'mg/dl', 'mmol/l', 'bmi',
-};
-
-/// Whether [unit] measures how something is at that moment, such as your
-/// weight, rather than how much of it there was.
-bool isReading(String? unit) => _readings.contains(unit?.trim().toLowerCase());
-
-/// The unit as it is said with [v]: "1 cup", "2 cups", whichever was typed.
-String unitFor(double v, String unit) {
-  final low = unit.toLowerCase();
-  // As it is shown: 1.004 is "1 cup".
-  final shown = double.parse(v.toStringAsFixed(2));
-  final many = shown == 0 || shown > 1;
-  for (final MapEntry(key: one, value: more) in _countable.entries) {
-    if (low == (many ? one : more)) {
-      final right = many ? more : one;
-      return unit[0] + right.substring(1);
-    }
-  }
-  return unit;
-}
-
 /// "250 ml", "1.5 L", "2 cups". Millilitres turn into litres from 1,000 up.
 String formatAmount(double v, String? unit, [int decimals = 2]) {
   final u = unit?.trim() ?? '';
-  if (u.toLowerCase() == 'ml' && v >= 1000) {
+  if (inLitres(u, v)) {
     return '${formatNumber(v / 1000, decimals)} L';
   }
   final number = formatNumber(v, decimals);

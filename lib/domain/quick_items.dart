@@ -68,3 +68,16 @@ String shorten(String words) {
   final line = words.trim().replaceAll(RegExp(r'\s+'), ' ').characters;
   return line.length <= 40 ? '$line' : '${line.take(40).string.trimRight()}…';
 }
+
+/// A value in one line, for messages. Also what a usual is called that you gave
+/// no name of its own.
+String shortValue(Tracker t, double? number, String? words) =>
+    shorten(formatValue(t, number, words));
+
+/// Whether [u] is only named after its value, so that its name has to change
+/// along with it.
+bool isNamedAfterValue(Tracker t, Usual u) =>
+    u.label == shortValue(t, u.number, u.words) ||
+    // Up to 0.2.1 it was "2 cup".
+    t.type == TrackerType.amount &&
+        u.label == '${formatNumber(u.number!)} ${t.unit}';

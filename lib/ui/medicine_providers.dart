@@ -27,8 +27,7 @@ final schedulesProvider = StreamProvider<List<Schedule>>(
   (ref) => ref.watch(medicineStoreProvider).watchSchedules(),
 );
 
-typedef _Days = ({LocalDay from, LocalDay to});
-final _answersProvider = StreamProvider.autoDispose.family<List<Dose>, _Days>(
+final _answersProvider = StreamProvider.autoDispose.family<List<Dose>, DaySpan>(
   (ref, days) =>
       ref.watch(medicineStoreProvider).watchDoses(days.from, days.to),
 );
@@ -62,8 +61,12 @@ List<DueDose>? _dosesOf(Ref ref, LocalDay from, LocalDay to) {
   final medicines = ref.watch(medicinesProvider).value;
   final schedules = ref.watch(schedulesProvider).value;
   final answers = ref.watch(_answersProvider((from: from, to: to))).value;
-  final now = ref.watch(minuteProvider);
   if (medicines == null || schedules == null || answers == null) return null;
+  if (medicines.isEmpty) return const [];
+  // Once the last day is over, the time changes nothing any more.
+  final now = to.compareTo(ref.watch(todayProvider)) < 0
+      ? to.addDays(1).wallAt(dayStartHour, 0)
+      : ref.watch(minuteProvider);
   // Sorted by day first, or a month would go through every answer each day.
   final byDay = <LocalDay, List<Dose>>{};
   for (final a in answers) {
@@ -86,10 +89,9 @@ final dayDosesProvider = Provider.autoDispose.family<List<DueDose>?, LocalDay>(
 );
 
 /// The doses of all days in a stretch.
-final daysDosesProvider = Provider.autoDispose
-    .family<List<DueDose>?, ({LocalDay from, LocalDay to})>(
-      (ref, days) => _dosesOf(ref, days.from, days.to),
-    );
+final daysDosesProvider = Provider.autoDispose.family<List<DueDose>?, DaySpan>(
+  (ref, days) => _dosesOf(ref, days.from, days.to),
+);
 
 /// How the current day and the six before it went.
 final weekDosesProvider = Provider.autoDispose<DoseCount?>((ref) {

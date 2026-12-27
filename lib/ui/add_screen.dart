@@ -69,15 +69,15 @@ class _AddScreenState extends ConsumerState<AddScreen> with QuickLog {
             const SectionTitle('Your usuals', detail: 'One tap logs it'),
             TileGrid(
               tiles: [
-                for (final q in quick)
+                for (final (q, glyph) in [
+                  for (final q in quick) (q, Glyph.ofTracker(q.tracker)),
+                ])
                   Tile(
-                    hue: Glyph.ofTracker(q.tracker).hue,
+                    hue: glyph.hue,
                     leading: Icon(
-                      Glyph.ofTracker(q.tracker).icon,
+                      glyph.icon,
                       size: 34,
-                      color: Palette.of(
-                        context,
-                      )[Glyph.ofTracker(q.tracker).hue].on,
+                      color: Palette.of(context)[glyph.hue].on,
                     ),
                     title: q.title,
                     detail: q.detail,

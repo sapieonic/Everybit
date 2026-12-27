@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'common.dart';
 import 'theme.dart';
 
 /// The tabs at the bottom, with room in the middle for [AddButton].
@@ -21,9 +22,8 @@ class TabBarWithGap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.3,
-      child: Material(
+    return tightText(
+      Material(
         color: p.card,
         shape: Border(top: BorderSide(color: p.line)),
         child: SafeArea(
@@ -101,9 +101,8 @@ class AddButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colours = theme.colorScheme;
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.3,
-      child: Semantics(
+    return tightText(
+      Semantics(
         button: true,
         child: Container(
           width: size,

@@ -266,6 +266,26 @@ void main() {
       expect(await only(), w);
     });
 
+    test('the usual amount and the goal follow, unless you typed new '
+        'ones', () async {
+      final w = await repo.createTracker(water);
+      TrackerDraft litres({double? usual, double? goal}) => TrackerDraft(
+        name: 'Water',
+        type: TrackerType.amount,
+        unit: 'L',
+        usualAmount: usual ?? w.usualAmount,
+        goalKind: GoalKind.atLeast,
+        goalValue: goal ?? w.goalValue,
+      );
+      final undo = await repo.updateTracker(w, litres(), factor: 1 / 1000);
+      var now = await only();
+      expect((now.usualAmount, now.goalValue), (.25, 2));
+      await undo.undo();
+      await repo.updateTracker(w, litres(usual: .3, goal: 3), factor: 1 / 1000);
+      now = await only();
+      expect((now.usualAmount, now.goalValue), (.3, 3));
+    });
+
     test('a usual named after its value is renamed with it', () async {
       final w = await repo.createTracker(water);
       await repo.addUsual(w, label: '250 ml', number: 250);
@@ -285,6 +305,19 @@ void main() {
       expect(await usuals(), {('1 cup', 1.0), ('Bottle', 3.0)});
       await undo.undo();
       expect(await usuals(), {('250 ml', 250.0), ('Bottle', 750.0)});
+    });
+
+    test('so is one that an older version named', () async {
+      final t = await repo.createTracker(
+        const TrackerDraft(name: 'Chai', type: TrackerType.amount, unit: 'cup'),
+      );
+      await repo.addUsual(t, label: '2 cup', number: 2);
+      await repo.updateTracker(
+        t,
+        const TrackerDraft(name: 'Chai', type: TrackerType.amount, unit: 'ml'),
+        factor: 150,
+      );
+      expect((await repo.usuals()).single.label, '300 ml');
     });
 
     test(

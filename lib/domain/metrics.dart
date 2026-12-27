@@ -151,3 +151,8 @@ String lowerFirst(String name) =>
     RegExp(r'^\p{Lu}\p{Ll}+(\s|$)', unicode: true).hasMatch(name)
     ? name[0].toLowerCase() + name.substring(1)
     : name;
+
+String capital(String s) => s[0].toUpperCase() + s.substring(1);
+
+/// "1 day", "2 days".
+String countOf(int n, String thing) => n == 1 ? '1 $thing' : '$n ${thing}s';

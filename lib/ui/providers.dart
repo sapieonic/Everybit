@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../backup/backup_service.dart';
 import '../data/database.dart';
@@ -210,3 +211,9 @@ final backupDueProvider = Provider<bool>((ref) {
   final since = ref.watch(lastBackupProvider).value ?? first;
   return ref.read(nowProvider)().difference(since) >= const Duration(days: 7);
 });
+
+/// Reads [provider] before it is needed, and keeps it. Doesn't draw the screen
+/// again when it arrives, as nothing of it shows yet.
+void loadAhead(WidgetRef ref, ProviderListenable<Object?> provider) {
+  ref.watch(provider.select((_) => null));
+}

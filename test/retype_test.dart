@@ -1,6 +1,8 @@
 import 'package:everybit/data/database.dart';
 import 'package:everybit/domain/retype.dart';
+import 'package:everybit/domain/summary.dart';
 import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/domain/units.dart';
 import 'package:everybit/ui/tracker_icon.dart';
 import 'package:everybit/ui/tracker_ideas.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -63,7 +65,7 @@ void main() {
       (words, null, yesNo, w('yes'), n(1)),
     ]) {
       expect(
-        carryOver(tracker(from, unit), to, before),
+        carryOver(tracker(from, unit), tracker(to), before),
         after,
         reason: '$from to $to: $before',
       );
@@ -81,7 +83,7 @@ void main() {
       ('2 cups', null, n(2, '2 cups')),
     ]) {
       expect(
-        carryOver(tracker(words), amount, w(said), unit: unit),
+        carryOver(tracker(words), tracker(amount, unit), w(said)),
         after,
         reason: '$said to $unit',
       );
@@ -96,22 +98,33 @@ void main() {
       ('cup', 1.041666667),
       ('kg', 1234567.89),
     ]) {
-      final said = carryOver(tracker(amount, unit), words, n(v))!;
-      expect(carryOver(tracker(words), amount, said, unit: unit), n(v));
+      final said = carryOver(tracker(amount, unit), tracker(words), n(v))!;
+      expect(carryOver(tracker(words), tracker(amount, unit), said), n(v));
     }
     for (final v in [0, 1]) {
-      final said = carryOver(tracker(yesNo), words, n(v))!;
-      expect(carryOver(tracker(words), yesNo, said), n(v));
+      final said = carryOver(tracker(yesNo), tracker(words), n(v))!;
+      expect(carryOver(tracker(words), tracker(yesNo), said), n(v));
     }
   });
 
   test('amounts convert cleanly and never to nothing', () {
     SavedValue? by(double factor, double v) =>
-        carryOver(tracker(amount, 'ml'), amount, n(v), factor: factor);
+        carryOver(tracker(amount, 'ml'), tracker(amount), n(v), factor: factor);
     expect(by(1 / 3, 1)!.number, .3333333333);
     expect(by(1000, .1)!.number, 100);
     expect(by(1e-6, 1)!.number, greaterThan(0));
     expect(by(1e9, 5), isNull);
+  });
+
+  test('treats a unit alike however it is spelt', () {
+    for (final unit in ['kg', 'Kgs', 'kilo', 'Kilograms', 'pounds', 'Inches']) {
+      expect(isReading(unit), isTrue, reason: unit);
+    }
+    for (final unit in ['g', 'ml', 'cups', '', null]) {
+      expect(isReading(unit), isFalse, reason: unit);
+    }
+    expect(formatAmount(1500, 'millilitres'), '1.5 L');
+    expect(formatAmount(500, 'millilitres'), '500 millilitres');
   });
 
   test('knows which units are the same, and which only you can convert', () {

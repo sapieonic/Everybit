@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show DatabaseConnection;
-import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/home_screen_store.dart';
@@ -23,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// A home screen that remembers what it was told to show.
 class FakeHomeScreen implements HomeScreen {
@@ -424,15 +423,7 @@ void main() {
 
     Future<void> start(WidgetTester tester) async {
       now = noon;
-      repo = Repository(
-        EverybitDatabase(
-          DatabaseConnection(
-            NativeDatabase.memory(),
-            closeStreamsSynchronously: true,
-          ),
-        ),
-        now: () => now,
-      );
+      repo = widgetRepo(now: () => now);
       await repo.addStarters();
       screen = FakeHomeScreen();
       await tester.pumpWidget(

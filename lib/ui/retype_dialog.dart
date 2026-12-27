@@ -1,12 +1,13 @@
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
-import '../domain/quick_items.dart' show shorten;
+import '../domain/quick_items.dart';
 import '../domain/retype.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
+import '../domain/units.dart';
+import 'common.dart';
 
 /// Asks what should happen to the values a tracker already has when it gets
 /// another type or unit. Returns what to multiply amounts by, where 1 keeps
@@ -34,16 +35,17 @@ Future<double?> askAboutValues(
   }
   // Giving "1" a unit, or spelling it another way, changes no meaning.
   if ((old.unit ?? '').isEmpty || sameUnit(old.unit, unit)) return 1;
+  final example = entries.firstOrNull?.number ?? usuals.first.number!;
   // "250 ml" turned into "250" could be anything afterwards.
   if ((unit ?? '').isEmpty) {
-    final one = entries.firstOrNull?.number ?? usuals.first.number!;
     return showDialog<double>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove the unit?'),
         content: Text(
           'You already have ${_howMany(entries, usuals)}. '
-          '${formatAmount(one, old.unit)} becomes ${plainNumber(one)}, without '
+          '${formatAmount(example, old.unit)} becomes ${plainNumber(example)}, '
+          'without '
           'saying of what.',
         ),
         actions: [
@@ -61,7 +63,7 @@ Future<double?> askAboutValues(
   }
   return showDialog<double>(
     context: context,
-    builder: (_) => _UnitDialog(old, next, entries, usuals),
+    builder: (_) => _UnitDialog(old, next, entries, usuals, example),
   );
 }
 
@@ -86,16 +88,16 @@ class _TypeDialog extends StatelessWidget {
     final stuck = <String>[];
     final examples = <String, String>{};
     for (final e in entries) {
-      final before = shorten(formatValue(old, e.number, e.words));
-      final v = carryOver(old, next.type, (
+      final before = shortValue(old, e.number, e.words);
+      final v = carryOver(old, next, (
         number: e.number,
         words: e.words,
         note: null,
-      ), unit: next.unit);
+      ));
       if (v == null) {
         stuck.add(before);
       } else if (examples.length < 3) {
-        final after = shorten(formatValue(next, v.number, v.words));
+        final after = shortValue(next, v.number, v.words);
         examples[before] = v.note == null
             ? after
             : '$after, with the note “${shorten(v.note!)}”';
@@ -121,11 +123,11 @@ class _TypeDialog extends StatelessWidget {
     }
     final gone = <String>[], cut = <String>[];
     for (final u in usuals) {
-      final v = carryOver(old, next.type, (
+      final v = carryOver(old, next, (
         number: u.number,
         words: u.words,
         note: null,
-      ), unit: next.unit);
+      ));
       if (v == null) {
         gone.add(u.label);
       } else if (v.note != null) {
@@ -189,11 +191,20 @@ class _TypeDialog extends StatelessWidget {
 }
 
 class _UnitDialog extends StatefulWidget {
-  const _UnitDialog(this.old, this.next, this.entries, this.usuals);
+  const _UnitDialog(
+    this.old,
+    this.next,
+    this.entries,
+    this.usuals,
+    this.example,
+  );
   final Tracker old;
   final Tracker next;
   final List<Entry> entries;
   final List<Usual> usuals;
+
+  /// One of their amounts, to show what happens.
+  final double example;
 
   @override
   State<_UnitDialog> createState() => _UnitDialogState();
@@ -207,11 +218,6 @@ class _UnitDialogState extends State<_UnitDialog> {
   late final _askNew = isSmallUnit(widget.old.unit);
   late bool _convert = _known != null;
   bool _wrong = false;
-
-  late final double _example =
-      widget.entries.firstOrNull?.number ??
-      widget.usuals.firstOrNull?.number ??
-      1;
 
   @override
   void dispose() {
@@ -228,17 +234,21 @@ class _UnitDialogState extends State<_UnitDialog> {
     return _askNew ? 1 / many : many;
   }
 
-  /// "250 ml becomes 1 cup", or null when the result can't be saved.
+  /// What an amount becomes, or null when that can't be saved.
+  double? _moved(double? amount, double factor) => carryOver(
+    widget.old,
+    widget.next,
+    (number: amount, words: null, note: null),
+    factor: factor,
+  )?.number;
+
+  /// "250 ml becomes 1 cup".
   String? _shown(double factor) {
-    final before = formatAmount(_example, widget.old.unit);
-    final v = carryOver(widget.old, TrackerType.amount, (
-      number: _example,
-      words: null,
-      note: null,
-    ), factor: factor);
-    return v == null
+    final after = _moved(widget.example, factor);
+    return after == null
         ? null
-        : '$before becomes ${formatAmount(v.number!, widget.next.unit)}';
+        : '${formatAmount(widget.example, widget.old.unit)} becomes '
+              '${formatAmount(after, widget.next.unit)}';
   }
 
   void _done() {
@@ -247,18 +257,9 @@ class _UnitDialogState extends State<_UnitDialog> {
       for (final e in widget.entries) e.number,
       for (final u in widget.usuals) u.number,
     ];
-    final fits =
-        factor != null &&
-        values.every(
-          (n) =>
-              carryOver(widget.old, TrackerType.amount, (
-                number: n,
-                words: null,
-                note: null,
-              ), factor: factor) !=
-              null,
-        );
-    if (!fits) return setState(() => _wrong = true);
+    if (factor == null || values.any((n) => _moved(n, factor) == null)) {
+      return setState(() => _wrong = true);
+    }
     Navigator.pop(context, factor);
   }
 
@@ -305,12 +306,8 @@ class _UnitDialogState extends State<_UnitDialog> {
                 child: TextField(
                   controller: _many,
                   autofocus: true,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
-                  ),
-                  inputFormatters: [
-                    FilteringTextInputFormatter.allow(RegExp('[0-9.,]')),
-                  ],
+                  keyboardType: decimalPad,
+                  inputFormatters: [decimalInput],
                   onChanged: (_) => setState(() => _wrong = false),
                   onSubmitted: (_) => _done(),
                   decoration: InputDecoration(

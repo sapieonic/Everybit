@@ -17,22 +17,12 @@ import '../domain/sleep.dart';
 import '../domain/trends.dart';
 import 'common.dart';
 import 'health_providers.dart';
+import 'health_words.dart';
 import 'insight_providers.dart';
 import 'medicine_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
-
-/// "synced 15:40", with the date when that was on another day.
-String syncedText(BuildContext context, DateTime at, DateTime now) {
-  final local = at.toLocal();
-  final time = formatTime(context, local);
-  final sameDay =
-      (local.year, local.month, local.day) == (now.year, now.month, now.day);
-  return sameDay
-      ? 'synced $time'
-      : 'synced ${formatDate(local, now: now)}, $time';
-}
 
 /// The day at a glance: an arc from the evening before to midnight with your
 /// sleep and what you logged, and below it what your Fitbit measured.
@@ -93,7 +83,7 @@ class DayHero extends ConsumerWidget {
       if (next != null) 'Next dose at ${formatTime(context, next)}',
     ].join('. ');
 
-    final large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final large = largeText(context);
     final text = Theme.of(context).textTheme;
     return PlainCard(
       radius: 28,
@@ -245,9 +235,8 @@ class _Arc extends StatelessWidget {
       child: child,
     );
 
-    return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.3,
-      child: Builder(
+    return tightText(
+      Builder(
         builder: (context) {
           final ends = text.bodySmall?.copyWith(fontSize: 13);
           return SizedBox(
@@ -278,7 +267,8 @@ class _Arc extends StatelessWidget {
                 ),
                 for (final g in groups) chip(g.centre, _Chip(g.things)),
                 // Left out where it would cover something else.
-                if (dose != null && taken.every((t) => (t - dose).abs() >= 32))
+                if (dose != null &&
+                    taken.every((t) => (t - dose).abs() >= markGap))
                   chip(
                     dose,
                     Container(
@@ -319,15 +309,7 @@ class _Arc extends StatelessWidget {
                             fit: BoxFit.scaleDown,
                             child: Text(
                               big,
-                              style: text.headlineMedium?.copyWith(
-                                fontSize: 36,
-                                height: 1.2,
-                                letterSpacing: -1.6,
-                                fontWeight: FontWeight.w700,
-                                fontVariations: const [
-                                  FontVariation.weight(700),
-                                ],
-                              ),
+                              style: text.displaySmall?.copyWith(height: 1.2),
                             ),
                           ),
                         ),
@@ -507,10 +489,7 @@ class _Below extends ConsumerWidget {
     // Keeps it at hand for the tap.
     ref.watch(trendChoiceProvider);
     VoidCallback trend(DayMetric metric) => () {
-      trySaving(ScaffoldMessenger.of(context), () async {
-        await chooseTrend(ref, HealthTrend(metric));
-        return true;
-      });
+      chooseTrend(context, ref, HealthTrend(metric).id);
       context.go('/trends');
     };
     final resting = numbers[DayMetric.restingHeartRate];
@@ -519,16 +498,14 @@ class _Below extends ConsumerWidget {
       tiles: [
         if (numbers[DayMetric.steps] case final steps?)
           _Number(
-            hue: Hue.coral,
-            icon: Icons.directions_walk_rounded,
+            glyph: glyphOfMetric(DayMetric.steps),
             big: formatMetric(DayMetric.steps, steps),
             small: soFar ? 'steps so far' : 'steps',
             onTap: trend(DayMetric.steps),
           ),
         if (resting != null)
           _Number(
-            hue: Hue.rose,
-            icon: Icons.favorite_rounded,
+            glyph: glyphOfMetric(DayMetric.restingHeartRate),
             big: usualResting == null
                 ? formatMetric(DayMetric.restingHeartRate, resting)
                 : '${resting.round()}',
@@ -553,16 +530,14 @@ class _Below extends ConsumerWidget {
 
 class _Number extends StatelessWidget {
   const _Number({
-    required this.hue,
-    required this.icon,
+    required this.glyph,
     required this.big,
     required this.small,
     required this.onTap,
     this.beside,
     this.spoken,
   });
-  final Hue hue;
-  final IconData icon;
+  final Glyph glyph;
   final String big;
 
   /// Smaller words after [big], on the same line.
@@ -578,7 +553,7 @@ class _Number extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final colours = Palette.of(context)[hue];
+    final colours = Palette.of(context)[glyph.hue];
     return Material(
       color: colours.block,
       borderRadius: BorderRadius.circular(20),
@@ -598,7 +573,7 @@ class _Number extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Row(
               children: [
-                Icon(icon, size: 24, color: colours.on),
+                Icon(glyph.icon, size: 24, color: colours.on),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(

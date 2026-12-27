@@ -85,3 +85,6 @@ class Moment {
   DateTime get wall => utc.add(offset);
   LocalDay get day => LocalDay.ofWall(wall);
 }
+
+/// Some days in a row, both ends included.
+typedef DaySpan = ({LocalDay from, LocalDay to});

@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:intl/intl.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/repository.dart';
@@ -109,6 +110,23 @@ bool oneColumn(BuildContext context) {
   final media = MediaQuery.of(context);
   return media.size.width / (media.textScaler.scale(10) / 10) < 280;
 }
+
+/// Whether text is so large that what usually fits needs another place.
+///
+/// [tightText] stops growing at the same size, so text in the one can move out
+/// exactly when it would no longer fit.
+bool largeText(BuildContext context) =>
+    MediaQuery.textScalerOf(context).scale(10) > _tightest * 10;
+const _tightest = 1.3;
+
+/// For places with little room, such as seven days side by side: text in them
+/// grows less than elsewhere.
+Widget tightText(Widget child) =>
+    MediaQuery.withClampedTextScaling(maxScaleFactor: _tightest, child: child);
+
+/// The keyboard for an amount with decimals, and what may be typed there.
+const decimalPad = TextInputType.numberWithOptions(decimal: true);
+final decimalInput = FilteringTextInputFormatter.allow(RegExp('[0-9.,]'));
 
 /// A page on its side or on a large screen: no wider than reads well, and in the
 /// middle.
@@ -537,8 +555,7 @@ Future<LocalDay?> pickDay(
     // Typing a date would mean month first, unlike the rest of the app.
     initialEntryMode: DatePickerEntryMode.calendarOnly,
     // Larger than this, the days no longer fit side by side and lose a digit.
-    builder: (_, child) =>
-        MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child!),
+    builder: (_, child) => tightText(child!),
   );
   return picked == null
       ? null

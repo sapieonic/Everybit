@@ -123,12 +123,7 @@ class LinkSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     void save(LinkChoice c) =>
-        trySaving(ScaffoldMessenger.of(context), () async {
-          await ref
-              .read(insightsStoreProvider)
-              .setPreference(LinkChoice.key, c.encode());
-          return true;
-        });
+        savePreference(context, ref, LinkChoice.key, c.encode());
     void setHabit(Habit h) =>
         save(LinkChoice(habit: h, outcome: choice.outcome));
 
@@ -178,7 +173,8 @@ class LinkSection extends ConsumerWidget {
           ),
           if (tracker != null && habit != null)
             _HabitDetails(
-              key: ValueKey((tracker.id, habit.kind)),
+              // A new unit has other numbers, so what the field shows is out of date.
+              key: ValueKey((tracker.id, tracker.unit, habit.kind)),
               tracker: tracker,
               habit: habit,
               usualAmount: _usualAmount(tracker),
@@ -252,8 +248,7 @@ class _HabitDetails extends StatefulWidget {
 class _HabitDetailsState extends State<_HabitDetails> {
   late final _amount = TextEditingController(
     text: widget.habit.kind == HabitKind.atLeast
-        // No thousands separator, which the field would refuse.
-        ? formatNumber(widget.habit.number!).replaceAll(',', '')
+        ? plainNumber(widget.habit.number!)
         : '',
   );
   String? _error;
@@ -319,8 +314,11 @@ class _HabitDetailsState extends State<_HabitDetails> {
           const SizedBox(height: 8),
           TextField(
             controller: _amount,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [LengthLimitingTextInputFormatter(10)],
+            keyboardType: decimalPad,
+            inputFormatters: [
+              decimalInput,
+              LengthLimitingTextInputFormatter(10),
+            ],
             decoration: InputDecoration(
               labelText: 'At least, over the whole day',
               suffixText: t.unit,
@@ -328,7 +326,7 @@ class _HabitDetailsState extends State<_HabitDetails> {
               errorMaxLines: 3,
             ),
             onChanged: (typed) {
-              final n = parseNumber(typed);
+              final n = parseNumber(typed, was: h.number);
               final ok = n != null && n > 0;
               setState(
                 () =>
@@ -376,7 +374,7 @@ class _Result extends StatelessWidget {
     final most = averages.nonNulls.fold(0.0, (a, b) => b > a ? b : a);
     Widget side(LinkSide s) => LabelledBar(
       name: s.name,
-      below: s.count == 1 ? '1 day' : '${s.count} days',
+      below: countOf(s.count, 'day'),
       value: s.average == null ? '–' : formatMetric(r.outcome, s.average!),
       fraction: s.average == null || most <= 0 ? null : s.average! / most,
       colour: Palette.of(context)[glyphOfMetric(r.outcome).hue].deep,

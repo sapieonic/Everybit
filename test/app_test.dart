@@ -1,7 +1,3 @@
-import 'dart:io';
-
-import 'package:drift/drift.dart' show DatabaseConnection;
-import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
 import 'package:everybit/backup/backup_service.dart';
 import 'package:everybit/data/database.dart';
@@ -14,12 +10,12 @@ import 'package:everybit/ui/tab_bar.dart';
 import 'package:everybit/ui/theme.dart';
 import 'package:everybit/ui/tracker_tile.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 void main() {
   late Repository repo;
@@ -28,15 +24,7 @@ void main() {
   var now = DateTime(2026, 12, 26, 15, 40);
   final today = LocalDay(2026, 12, 26);
 
-  setUpAll(() async {
-    final font = FontLoader('Lexend')
-      ..addFont(
-        File('assets/fonts/Lexend.ttf')
-            .readAsBytes()
-            .then((b) => ByteData.sublistView(b)),
-      );
-    await font.load();
-  });
+  setUpAll(loadFont);
 
   Future<void> start(WidgetTester tester) async {
     tester.view.physicalSize = const Size(1080, 2340);
@@ -48,15 +36,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     now = DateTime(2026, 12, 26, 15, 40);
     files = MemoryFiles();
-    repo = Repository(
-      EverybitDatabase(
-        DatabaseConnection(
-          NativeDatabase.memory(),
-          closeStreamsSynchronously: true,
-        ),
-      ),
-      now: () => now,
-    );
+    repo = widgetRepo(now: () => now);
     await repo.addStarters();
     await tester.pumpWidget(
       ProviderScope(
@@ -77,7 +57,6 @@ void main() {
   Finder button(String text) => text == 'Add'
       ? find.widgetWithText(AddButton, text)
       : find.widgetWithText(FilledButton, text);
-  Finder field(String label) => find.widgetWithText(TextField, label);
 
   Future<void> tap(WidgetTester tester, Finder f) async {
     await tester.tap(f);
@@ -1077,11 +1056,6 @@ void main() {
     for (final b in Brightness.values) {
       final theme = everybitTheme(b);
       final p = theme.extension<Palette>()!;
-      double contrast(Color a, Color b) {
-        final l = [a.computeLuminance() + .05, b.computeLuminance() + .05]
-          ..sort();
-        return l.last / l.first;
-      }
 
       final c = theme.colorScheme;
       for (final (front, behind) in [

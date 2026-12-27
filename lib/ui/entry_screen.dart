@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/database.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
@@ -23,6 +23,8 @@ class EntryScreen extends ConsumerStatefulWidget {
 
   final String? trackerId;
   final String? entryId;
+
+  /// Null means now.
   final Moment? at;
 
   @override
@@ -64,11 +66,11 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         ? null
         : await repo.entry(widget.entryId!);
     final id = old?.trackerId ?? widget.trackerId;
-    final tracker = (await repo.trackers()).where((t) => t.id == id);
+    final tracker = id == null ? null : await repo.tracker(id);
     final known = await repo.knownTags();
     if (!mounted) return;
-    if (tracker.isEmpty) return setState(() => _missing = true);
-    setState(() => _fill(tracker.single, old, known));
+    if (tracker == null) return setState(() => _missing = true);
+    setState(() => _fill(tracker, old, known));
     _start = _state;
   }
 
@@ -91,11 +93,6 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       return;
     }
     _chosen = widget.at;
-    final day = ref.read(shownDayProvider);
-    if (_chosen == null && day != ref.read(todayProvider)) {
-      final now = _now;
-      _chosen = Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
-    }
     if (t.type == TrackerType.amount && t.usualAmount != null) {
       _value.text = plainNumber(t.usualAmount!);
       _value.selection = TextSelection(
@@ -172,7 +169,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         change,
         () => repo.addUsual(
           t,
-          label: name.isEmpty ? shorten(formatValue(t, number, words)) : name,
+          label: name.isEmpty ? shortValue(t, number, words) : name,
           number: number,
           words: words,
           tags: _tagList,
@@ -185,7 +182,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     context.pop();
     showMessage(
       messenger,
-      '${t.name}, ${shorten(formatValue(t, number, words))} '
+      '${t.name}, ${shortValue(t, number, words)} '
       '${old == null ? 'added' : 'saved'}'
       '${toDay(at.day, LocalDay.ofWall(_now))}',
       undo: undo,
@@ -197,9 +194,9 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
   Future<void> _editTracker() async {
     final before = _tracker!;
     await context.push('/tracker/${before.id}');
-    final all = await ref.read(repositoryProvider).trackers();
     if (!mounted) return;
-    final now = all.where((t) => t.id == before.id).firstOrNull;
+    final now = await ref.read(repositoryProvider).tracker(before.id);
+    if (!mounted) return;
     if (now == null) return setState(() => _missing = true);
     final untouched = _state == _start;
     setState(() {
@@ -388,8 +385,8 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     TrackerType.amount => TextField(
       controller: _value,
       autofocus: _old == null,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
+      keyboardType: decimalPad,
+      inputFormatters: [decimalInput],
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => _save(),
       style: Theme.of(context).textTheme.headlineSmall,

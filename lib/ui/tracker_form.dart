@@ -1,11 +1,9 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../data/repository.dart';
-import '../domain/retype.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
@@ -34,15 +32,12 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
   GoalKind? _goalKind;
   bool _show = true;
 
-  /// Null means the one that suits the name.
-  Glyph? _icon;
-  bool _iconPicked = false;
+  /// The code of the icon you picked, which this version may not know. Null
+  /// means the one that suits the name.
+  String? _icon;
   bool _busy = false;
   late bool _ready = widget.trackerId == null;
   Tracker? _old;
-
-  /// Names in use, so that the ideas offer something new.
-  Set<String> _names = const {};
 
   /// What was here before you changed anything.
   late Object _start;
@@ -66,13 +61,11 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
 
   Future<void> _load() async {
     final repo = ref.read(repositoryProvider);
-    final found = (await repo.trackers()).where(
-      (t) => t.id == widget.trackerId,
-    );
+    final t = await repo.tracker(widget.trackerId!);
     if (!mounted) return;
-    if (found.isEmpty) return context.pop();
+    if (t == null) return context.pop();
     setState(() {
-      final t = _old = found.single;
+      _old = t;
       _name.text = t.name;
       _unit.text = t.unit ?? '';
       _usual.text = _plain(t.usualAmount);
@@ -80,7 +73,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
       _type = t.type;
       _goalKind = t.goalKind;
       _show = t.showOnToday;
-      _icon = Glyph.values.where((g) => g.code == t.icon).firstOrNull;
+      _icon = t.icon;
       _ready = true;
     });
     _start = _state;
@@ -121,8 +114,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
           ? _number(_goal, 'daily goal', _old?.goalValue)
           : null,
       showOnToday: _show,
-      // An icon this version doesn't know stays, unless you pick another.
-      icon: _icon?.code ?? (_iconPicked ? null : _old?.icon),
+      icon: _icon,
     );
   }
 
@@ -139,11 +131,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
       }
       final factor = await _askAbout(old, draft);
       if (factor == null) return (saved: false, undo: null);
-      final undo = await repo.updateTracker(
-        old,
-        _converted(old, draft, factor),
-        factor: factor,
-      );
+      final undo = await repo.updateTracker(old, draft, factor: factor);
       return (saved: true, undo: undo);
     });
     if (!mounted) return;
@@ -175,34 +163,14 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     );
   }
 
-  /// The usual amount and the goal are converted as well, unless you have just
-  /// typed new ones.
-  static TrackerDraft _converted(Tracker old, TrackerDraft d, double factor) {
-    double? follow(double? typed, double? before) =>
-        typed == null || typed != before ? typed : convert(typed, factor);
-    return TrackerDraft(
-      name: d.name,
-      type: d.type,
-      unit: d.unit,
-      usualAmount: follow(d.usualAmount, old.usualAmount),
-      goalKind: d.goalKind,
-      goalValue: follow(d.goalValue, old.goalValue),
-      showOnToday: d.showOnToday,
-      icon: d.icon,
-    );
-  }
-
   Future<void> _pickIcon() async {
     final choice = await pickIcon(
       context,
-      picked: _icon,
+      picked: Glyph.fromCode(_icon),
       suggested: _suggested,
     );
     if (choice == null || !mounted) return;
-    setState(() {
-      _icon = choice.picked;
-      _iconPicked = true;
-    });
+    setState(() => _icon = choice.picked?.code);
   }
 
   /// The one tapped last.
@@ -212,7 +180,6 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     _idea = idea;
     // The idea comes with its own.
     _icon = null;
-    _iconPicked = true;
     _name.text = idea.name;
     _type = idea.type;
     _unit.text = idea.unit ?? '';
@@ -228,21 +195,20 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     final text = Theme.of(context).textTheme;
     final amount = _type == TrackerType.amount;
     final usuals = _usualsOf(ref.watch(usualsProvider).value);
-    _names = {
+    // So that the ideas offer something new.
+    final names = {
       for (final t in ref.watch(trackersProvider).value ?? const <Tracker>[])
         if (!t.hidden) t.name.toLowerCase(),
     };
     const gap = SizedBox(height: 20);
-    final numbers = [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))];
-    const pad = TextInputType.numberWithOptions(decimal: true);
     final unit = TextField(
       controller: _unit,
       decoration: const InputDecoration(labelText: 'Unit', hintText: 'cup'),
     );
     final usual = TextField(
       controller: _usual,
-      keyboardType: pad,
-      inputFormatters: numbers,
+      keyboardType: decimalPad,
+      inputFormatters: [decimalInput],
       decoration: const InputDecoration(
         labelText: 'Usual amount',
         hintText: '1',
@@ -282,7 +248,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                       ListenableBuilder(
                         listenable: _name,
                         builder: (_, _) => _IconButton(
-                          _icon ?? _suggested,
+                          Glyph.fromCode(_icon) ?? _suggested,
                           onPressed: _pickIcon,
                         ),
                       ),
@@ -308,7 +274,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                       // another. Once you type, they are only in the way.
                       builder: (_, _) =>
                           _name.text.isEmpty || _name.text == _idea?.name
-                          ? _Ideas(taken: _names, chosen: _idea, onTap: _use)
+                          ? _Ideas(taken: names, chosen: _idea, onTap: _use)
                           : const SizedBox(),
                     ),
                   const SectionTitle('What do you record?'),
@@ -378,8 +344,8 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                         valueListenable: _unit,
                         builder: (_, unit, _) => TextField(
                           controller: _goal,
-                          keyboardType: pad,
-                          inputFormatters: numbers,
+                          keyboardType: decimalPad,
+                          inputFormatters: [decimalInput],
                           decoration: InputDecoration(
                             labelText: '${_goalKind!.label}, each day',
                             suffixText: unit.text,

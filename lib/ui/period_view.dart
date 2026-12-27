@@ -9,7 +9,6 @@ import 'period_charts.dart';
 import 'period_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
-import 'tracker_icon.dart';
 
 /// Day, Week or Month, on top of Today.
 class ViewSwitch extends StatelessWidget {
@@ -22,9 +21,8 @@ class ViewSwitch extends StatelessWidget {
     color: Palette.of(context).track,
     shape: const StadiumBorder(),
     clipBehavior: Clip.antiAlias,
-    child: MediaQuery.withClampedTextScaling(
-      maxScaleFactor: 1.3,
-      child: Row(
+    child: tightText(
+      Row(
         children: [
           for (final v in TodayView.values) Expanded(child: _part(context, v)),
         ],
@@ -85,11 +83,11 @@ class PeriodView extends ConsumerWidget {
     };
     final period = around(day);
     final summary = ref.watch(periodProvider(period));
-    final choice = ref.watch(monthChoiceProvider);
-    // Loaded ahead, so that the arrows don't flash an empty screen.
-    ref.watch(periodProvider(period.previous));
+    final choice = ref.watch(preferenceProvider(monthChoiceKey));
+    // So that the arrows don't flash an empty screen.
+    loadAhead(ref, periodProvider(period.previous));
     if (!period.contains(today)) {
-      ref.watch(periodProvider(around(period.last.addDays(1))));
+      loadAhead(ref, periodProvider(around(period.last.addDays(1))));
     }
     final page = ref.read(todayPageProvider.notifier);
     return ListView(
@@ -138,17 +136,16 @@ class PeriodView extends ConsumerWidget {
   ) {
     FigureCard card(Figure f, {bool wide = false}) =>
         FigureCard(f, chart: WeekChart(f, height: wide ? 56 : 44));
-    final sleep = s.ofHealth.where((f) => lookOf(f).$1 == Glyph.sleep);
     return [
       _headline(context, s),
       ..._back(s, page),
       DayStrip(s, onDay: page.openDayFromHere),
-      for (final f in sleep) ...[_gap, card(f, wide: true)],
+      if (s.ofSleep case final sleep?) ...[_gap, card(sleep, wide: true)],
       ..._rest(
         context,
         s,
         page,
-        health: [...s.ofHealth.where((f) => !sleep.contains(f))],
+        health: [...s.ofHealth.where((f) => f != s.ofSleep)],
         card: card,
       ),
     ];
@@ -168,12 +165,7 @@ class PeriodView extends ConsumerWidget {
       FigurePicker(
         figures: s.choices,
         chosen: figure,
-        onChosen: (f) => trySaving(ScaffoldMessenger.of(context), () async {
-          await ref
-              .read(insightsStoreProvider)
-              .setPreference(monthChoiceKey, f.id);
-          return true;
-        }),
+        onChosen: (f) => savePreference(context, ref, monthChoiceKey, f.id),
       ),
     ],
     ..._back(s, page),
@@ -222,7 +214,7 @@ class PeriodView extends ConsumerWidget {
   }) {
     final isWeek = kind == PeriodKind.week;
     final doses = s.ofDoses;
-    final key = ChartKey([
+    final key = FigureKey([
       ...s.ofTrackers,
       ...s.ofHealth,
       ?doses,

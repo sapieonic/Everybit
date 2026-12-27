@@ -210,7 +210,7 @@ class MedicinesScreen extends ConsumerWidget {
     final doses = ref.watch(dayDosesProvider(day));
     // The day before is loaded ahead, so the arrow doesn't flash an empty
     // screen.
-    ref.watch(dayDosesProvider(day.addDays(-1)));
+    loadAhead(ref, dayDosesProvider(day.addDays(-1)));
     final ready = medicines != null && schedules != null && doses != null;
     return Scaffold(
       appBar: AppBar(title: const Text('Medicines')),

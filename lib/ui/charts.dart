@@ -287,7 +287,7 @@ class TrendChart extends StatelessWidget {
     final now = trend.days.last.day.date;
 
     // Fewer lines when the numbers beside them are large.
-    final parts = MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4;
+    final parts = largeText(context) ? 2 : 4;
     final axis = switch (m) {
       TrackerTrend(isYesNo: true) => (low: 0.0, high: 1.0, step: 1.0),
       TrackerTrend(:final tracker) when tracker.type == TrackerType.rating => (

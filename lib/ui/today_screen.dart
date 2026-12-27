@@ -66,19 +66,19 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
     final entries = ref.watch(dayEntriesProvider(day)).value;
     // The days either side are loaded ahead, so the arrows don't flash an empty
     // screen.
-    ref.watch(dayEntriesProvider(day.addDays(-1)));
-    if (day != today) ref.watch(dayEntriesProvider(day.addDays(1)));
+    loadAhead(ref, dayEntriesProvider(day.addDays(-1)));
+    if (day != today) loadAhead(ref, dayEntriesProvider(day.addDays(1)));
     // Fitbit data never holds up your own entries: it fills in when it's there.
     final readings = ref.watch(dayReadingsProvider(day)).value;
-    ref.watch(dayReadingsProvider(day.addDays(-1)));
-    ref.watch(dayNumbersProvider(day.addDays(-1)));
-    ref.watch(daySleepProvider(day.addDays(-1)));
+    loadAhead(ref, dayReadingsProvider(day.addDays(-1)));
+    loadAhead(ref, dayNumbersProvider(day.addDays(-1)));
+    loadAhead(ref, daySleepProvider(day.addDays(-1)));
     final isToday = day == today;
     final synced = isToday ? ref.watch(healthLastSyncProvider).value : null;
 
     final header = DayRow(
       // In full, unless large text would break the words.
-      label: MediaQuery.textScalerOf(context).scale(10) > 13
+      label: largeText(context)
           ? formatDate(day.date, now: today.date)
           : DateFormat(
               day.date.year == today.date.year
@@ -89,7 +89,7 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
           ? [
               'Today',
               if (synced != null)
-                syncedText(context, synced, ref.read(nowProvider)()),
+                _syncedText(context, synced, ref.read(nowProvider)()),
             ].join(', ')
           : dayName(day, today) == 'Yesterday'
           ? 'Yesterday'
@@ -181,6 +181,17 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
       ],
     );
   }
+}
+
+/// "synced 15:40", with the date when that was on another day.
+String _syncedText(BuildContext context, DateTime at, DateTime now) {
+  final local = at.toLocal();
+  final time = formatTime(context, local);
+  final sameDay =
+      (local.year, local.month, local.day) == (now.year, now.month, now.day);
+  return sameDay
+      ? 'synced $time'
+      : 'synced ${formatDate(local, now: now)}, $time';
 }
 
 class _EntryRow extends StatelessWidget {

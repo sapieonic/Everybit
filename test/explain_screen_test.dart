@@ -1,9 +1,6 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:drift/drift.dart'
-    show DatabaseConnection, OrderingTerm, driftRuntimeOptions;
-import 'package:drift/native.dart';
+import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/explain_store.dart';
@@ -25,6 +22,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// Replies with whatever the test puts in [answers]: words, or a problem.
 class FakeAi implements PhoneAi {
@@ -93,16 +91,7 @@ void main() {
   late ShakyStore store;
   final now = DateTime(2026, 12, 26, 15, 40);
 
-  setUpAll(() async {
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    final font = FontLoader('Lexend')
-      ..addFont(
-        File('assets/fonts/Lexend.ttf')
-            .readAsBytes()
-            .then((b) => ByteData.sublistView(b)),
-      );
-    await font.load();
-  });
+  setUpAll(loadFont);
 
   Future<void> start(
     WidgetTester tester, {
@@ -117,15 +106,7 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     ai = FakeAi();
-    repo = Repository(
-      EverybitDatabase(
-        DatabaseConnection(
-          NativeDatabase.memory(),
-          closeStreamsSynchronously: true,
-        ),
-      ),
-      now: () => now,
-    );
+    repo = widgetRepo(now: () => now);
     store = ShakyStore(repo.db, now: () => now);
     await repo.addStarters();
     await tester.pumpWidget(

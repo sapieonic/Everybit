@@ -1,9 +1,4 @@
-import 'dart:io';
-
-import 'package:drift/drift.dart' show DatabaseConnection, driftRuntimeOptions;
-import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
-import 'package:everybit/data/database.dart';
 import 'package:everybit/data/medicine_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
@@ -26,6 +21,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_phone.dart';
 import 'sample_days.dart';
+import 'widget_helpers.dart';
 
 void main() {
   late Repository repo;
@@ -34,16 +30,7 @@ void main() {
   var now = DateTime(2026, 12, 26, 15, 40);
   final today = LocalDay(2026, 12, 26);
 
-  setUpAll(() async {
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    final font = FontLoader('Lexend')
-      ..addFont(
-        File('assets/fonts/Lexend.ttf')
-            .readAsBytes()
-            .then((b) => ByteData.sublistView(b)),
-      );
-    await font.load();
-  });
+  setUpAll(loadFont);
 
   /// Tall by default, so that a whole list is built.
   Future<void> start(
@@ -66,15 +53,7 @@ void main() {
     addTearDown(platform.clearAllTestValues);
     now = DateTime(2026, 12, 26, 15, 40);
     phone = FakePhone(() => Moment.fromLocal(now).wall);
-    repo = Repository(
-      EverybitDatabase(
-        DatabaseConnection(
-          NativeDatabase.memory(),
-          closeStreamsSynchronously: true,
-        ),
-      ),
-      now: () => now,
-    );
+    repo = widgetRepo(now: () => now);
     await repo.addStarters();
     await before?.call();
     await tester.pumpWidget(
@@ -103,7 +82,6 @@ void main() {
   );
   Finder choice(String name) =>
       find.descendant(of: find.byType(ViewSwitch), matching: find.text(name));
-  Finder button(String text) => find.widgetWithText(FilledButton, text);
   Future<void> back(WidgetTester tester) async {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -118,13 +96,6 @@ void main() {
         (await repo.trackers())[tracker],
         at: Moment.fromPhoneWall(day.wallAt(9, 0)),
         number: amount,
-      );
-  Future<void> measured(LocalDay day, Map<DayMetric, double> numbers) =>
-      repo.db.batch(
-        (b) => b.insertAll(repo.db.healthDays, [
-          for (final MapEntry(key: metric, :value) in numbers.entries)
-            HealthDay(day: day, metric: metric, value: value),
-        ]),
       );
 
   /// Every kind of card, over two months.
@@ -227,6 +198,19 @@ void main() {
     expect((shown(tester), left), (TodayView.day, 0));
     await back(tester);
     expect(left, 1);
+  });
+
+  testWidgets('the week and month before are there at once', (tester) async {
+    await start(tester, before: fill);
+    for (final (view, word) in [('Week', 'week'), ('Month', 'month')]) {
+      await tap(tester, choice(view));
+      await tester.tap(find.byTooltip('Previous $word'));
+      // A single frame, with no time to read anything.
+      await tester.pump();
+      expect(find.text('Back to this $word'), findsOneWidget);
+      expect(find.byType(FigureCard), findsWidgets);
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('arrows go back and never into the future', (tester) async {
@@ -662,12 +646,6 @@ void main() {
   testWidgets('cards and the calendar can be read in each of their colours', (
     tester,
   ) async {
-    double contrast(Color a, Color b) {
-      final l = [a.computeLuminance() + .05, b.computeLuminance() + .05]
-        ..sort();
-      return l.last / l.first;
-    }
-
     for (final b in Brightness.values) {
       await tester.pumpWidget(
         MaterialApp(
@@ -702,11 +680,11 @@ void main() {
     await start(
       tester,
       before: () async {
-        await measured(LocalDay(2026, 12, 25), {
+        await saveNumbers(repo, LocalDay(2026, 12, 25), {
           DayMetric.asleepMinutes: 400,
           DayMetric.steps: 8000,
         });
-        await measured(today, {
+        await saveNumbers(repo, today, {
           DayMetric.asleepMinutes: 440,
           DayMetric.steps: 100,
         });
@@ -729,7 +707,7 @@ void main() {
 
   testWidgets('the key names only the marks that are there', (tester) async {
     Finder key(String name) =>
-        find.descendant(of: find.byType(ChartKey), matching: find.text(name));
+        find.descendant(of: find.byType(FigureKey), matching: find.text(name));
     await start(tester, before: () => log(LocalDay(2026, 12, 22), 500));
     await tap(tester, choice('Week'));
     expect(key('nothing logged'), findsOneWidget);

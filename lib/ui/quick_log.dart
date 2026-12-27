@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
 import '../domain/quick_items.dart';
-import '../domain/summary.dart';
 import 'common.dart';
 import 'providers.dart';
 
@@ -46,7 +45,7 @@ mixin QuickLog<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       return showMessage(messenger, WhenField.notYet);
     }
     final time = chosen == null ? '' : ' at ${formatTime(context, at.wall)}';
-    final value = shorten(formatValue(q.tracker, q.number, q.words));
+    final value = shortValue(q.tracker, q.number, q.words);
     final saved = await trySaving(
       messenger,
       () => ref

@@ -124,9 +124,6 @@ class HealthConnection {
   });
 }
 
-/// Some days in a row, both ends included.
-typedef DaySpan = ({LocalDay from, LocalDay to});
-
 /// How far the saved copy of one kind has got.
 class KindSync {
   const KindSync({

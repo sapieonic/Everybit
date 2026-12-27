@@ -1,7 +1,3 @@
-import 'dart:io';
-
-import 'package:drift/drift.dart' show DatabaseConnection, driftRuntimeOptions;
-import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
 import 'package:everybit/backup/backup_service.dart';
 import 'package:everybit/data/database.dart';
@@ -15,13 +11,13 @@ import 'package:everybit/ui/day_hero.dart';
 import 'package:everybit/ui/medicines_screen.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tracker_icon.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_phone.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 void main() {
   late Repository repo;
@@ -30,16 +26,7 @@ void main() {
   var now = DateTime(2026, 12, 26, 15, 40);
   final today = LocalDay(2026, 12, 26);
 
-  setUpAll(() async {
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
-    final font = FontLoader('Lexend')
-      ..addFont(
-        File('assets/fonts/Lexend.ttf')
-            .readAsBytes()
-            .then((b) => ByteData.sublistView(b)),
-      );
-    await font.load();
-  });
+  setUpAll(loadFont);
 
   Future<Medicine> add(
     String name,
@@ -76,15 +63,7 @@ void main() {
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
     now = DateTime(2026, 12, 26, 15, 40);
-    repo = Repository(
-      EverybitDatabase(
-        DatabaseConnection(
-          NativeDatabase.memory(),
-          closeStreamsSynchronously: true,
-        ),
-      ),
-      now: () => now,
-    );
+    repo = widgetRepo(now: () => now);
     store = MedicineStore(repo.db, now: () => now);
     phone = FakePhone(() => Moment.fromLocal(now).wall);
     await before?.call();
@@ -101,14 +80,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder button(String text) => find.widgetWithText(FilledButton, text);
-
   /// The way in from Today.
   final onToday = find.descendant(
     of: find.byType(MedicinesTile),
     matching: find.byType(TrackerIcon),
   );
-  Finder field(String label) => find.widgetWithText(TextField, label);
 
   Future<void> tap(WidgetTester tester, Finder f) async {
     // A message about the last thing may cover the end of the list.

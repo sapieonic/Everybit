@@ -1,8 +1,5 @@
-import 'package:drift/drift.dart' show DatabaseConnection, driftRuntimeOptions;
-import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
 import 'package:everybit/backup/backup_service.dart';
-import 'package:everybit/data/database.dart';
 import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/data/medicine_store.dart';
 import 'package:everybit/data/repository.dart';
@@ -19,6 +16,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_phone.dart';
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// The whole way to a new phone, through the screens on both.
 void main() {
@@ -27,15 +25,7 @@ void main() {
   late Repository repo;
   late FakePhone phone;
 
-  Repository fresh() => Repository(
-    EverybitDatabase(
-      DatabaseConnection(
-        NativeDatabase.memory(),
-        closeStreamsSynchronously: true,
-      ),
-    ),
-    now: () => now,
-  );
+  Repository fresh() => widgetRepo(now: () => now);
 
   Future<void> start(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
@@ -75,8 +65,6 @@ void main() {
     expect(f, findsWidgets);
   }
 
-  Finder button(String text) => find.widgetWithText(FilledButton, text);
-
   /// Every row of what you enter yourself.
   Future<List<List<String>>> rows() async => [
     for (final t in const [
@@ -97,7 +85,6 @@ void main() {
   testWidgets('a new phone gets everything back and shows it at once', (
     tester,
   ) async {
-    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
     tester.view.physicalSize = const Size(1080, 2340);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);

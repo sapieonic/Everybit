@@ -40,16 +40,18 @@ class DayArc {
 /// Things so close together on the arc that they share one mark.
 typedef ArcGroup<T> = ({double centre, List<T> things});
 
-/// Puts marks along a line of [length], at least [apart] from each other and
-/// none past [limit]. Each thing comes with its place, the first one first.
+/// How far apart marks on the arc are at least, so that none covers another.
+const markGap = 32.0;
+
+/// Puts marks along a line, at least [markGap] from each other and none past
+/// [limit]. Each thing comes with its place, the first one first.
 List<ArcGroup<T>> arcGroups<T>(
   List<(double, T)> things, {
   required double limit,
-  double apart = 32,
 }) {
   final groups = <List<(double, T)>>[];
   for (final t in things) {
-    if (groups.isEmpty || t.$1 - groups.last.first.$1 >= apart) {
+    if (groups.isEmpty || t.$1 - groups.last.first.$1 >= markGap) {
       groups.add([t]);
     } else {
       groups.last.add(t);
@@ -57,17 +59,17 @@ List<ArcGroup<T>> arcGroups<T>(
   }
   final centres = [for (final g in groups) (g.first.$1 + g.last.$1) / 2];
   for (var i = 1; i < centres.length; i++) {
-    centres[i] = max(centres[i], centres[i - 1] + apart);
+    centres[i] = max(centres[i], centres[i - 1] + markGap);
   }
   for (var i = centres.length - 1; i >= 0; i--) {
     centres[i] = min(
       centres[i],
-      i == centres.length - 1 ? limit : centres[i + 1] - apart,
+      i == centres.length - 1 ? limit : centres[i + 1] - markGap,
     );
   }
   // Early in the day there may be too little room. The start then wins.
   for (var i = 0; i < centres.length; i++) {
-    centres[i] = max(centres[i], i * apart);
+    centres[i] = max(centres[i], i * markGap);
   }
   return [
     for (final (i, g) in groups.indexed)

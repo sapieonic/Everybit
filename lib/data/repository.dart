@@ -5,11 +5,11 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../domain/day.dart';
 import '../domain/links.dart';
-import '../domain/quick_items.dart' show shorten;
+import '../domain/quick_items.dart' show isNamedAfterValue, shortValue;
 import '../domain/retype.dart';
-import '../domain/summary.dart' show formatValue;
 import '../domain/tracker_type.dart';
 import 'database.dart';
+import 'insights_store.dart';
 
 /// A change that has been saved, and how to take it back.
 class Undoable {
@@ -74,7 +74,7 @@ class Repository {
       ]);
 
   Future<Tracker> createTracker(TrackerDraft draft) => db.transaction(() async {
-    final d = await _checked(draft, null);
+    final d = await _checked(draft);
     final maxOrder = db.trackers.sortOrder.max();
     final last = await (db.selectOnly(
       db.trackers,
@@ -99,14 +99,15 @@ class Repository {
 
   /// Saves changes to a tracker. When its type or unit changes, everything
   /// already logged moves along as [carryOver] says, all or nothing.
-  /// [factor] turns old amounts into the new unit; 1 keeps the numbers.
+  /// [factor] turns old amounts into the new unit; 1 keeps the numbers. The
+  /// usual amount and the goal follow too, unless [draft] has new ones.
   Future<Undoable> updateTracker(
     Tracker old,
     TrackerDraft draft, {
     double factor = 1,
   }) => db.transaction(() async {
     await _checkUnchanged(old);
-    final d = await _checked(draft, old.id);
+    final d = await _checked(draft, old: old, factor: factor);
     final changed = old.copyWith(
       name: d.name,
       type: d.type,
@@ -123,49 +124,41 @@ class Repository {
 
     final entries = rewritten ? await entriesOf(old.id) : const <Entry>[];
     final usuals = rewritten ? await _usualsOf(old.id) : const <Usual>[];
-    for (final e in entries) {
-      final v = carryOver(
-        old,
-        d.type,
-        (number: e.number, words: e.words, note: e.note),
-        factor: factor,
-        unit: d.unit,
-      );
-      if (v == null) {
-        throw InvalidValue(
-          'Some entries can’t be changed to ${d.type.label.toLowerCase()}, '
-          'so nothing was saved.',
-        );
-      }
-      await _putBack(
-        e.copyWith(
-          number: Value(v.number),
-          words: Value(v.words),
-          note: Value(v.note),
-          updatedAt: stamp,
-        ),
-      );
-    }
+    await _putBackAll([
+      for (final e in entries)
+        switch (carryOver(old, changed, (
+          number: e.number,
+          words: e.words,
+          note: e.note,
+        ), factor: factor)) {
+          final v? => e.copyWith(
+            number: Value(v.number),
+            words: Value(v.words),
+            note: Value(v.note),
+            updatedAt: stamp,
+          ),
+          null => throw InvalidValue(
+            'Some entries can’t be changed to ${d.type.label.toLowerCase()}, '
+            'so nothing was saved.',
+          ),
+        },
+    ]);
     for (final u in usuals) {
-      final v = carryOver(
-        old,
-        d.type,
-        (number: u.number, words: u.words, note: null),
-        factor: factor,
-        unit: d.unit,
-      );
+      final v = carryOver(old, changed, (
+        number: u.number,
+        words: u.words,
+        note: null,
+      ), factor: factor);
       // A usual is only a shortcut, so one that makes no sense any more goes.
       if (v == null) {
         await (db.delete(db.usuals)..where((x) => x.id.equals(u.id))).go();
         continue;
       }
-      // One without a name of its own is named after its value.
-      final named = u.label != shorten(formatValue(old, u.number, u.words));
       await _putBackUsual(
         u.copyWith(
-          label: named
-              ? u.label
-              : shorten(formatValue(changed, v.number, v.words)),
+          label: isNamedAfterValue(old, u)
+              ? shortValue(changed, v.number, v.words)
+              : u.label,
           number: Value(v.number),
           words: Value(v.words),
         ),
@@ -176,7 +169,7 @@ class Repository {
 
     return Undoable(
       () => db.transaction(() async {
-        final now = await _tracker(old.id);
+        final now = await tracker(old.id);
         if (now == null) throw InvalidValue('This tracker is no longer here.');
         if (!now.hidden) await _checkNameFree(old.name, old.id);
         final here = {for (final e in await entriesOf(old.id)) e.id: e};
@@ -192,9 +185,10 @@ class Repository {
           throw InvalidValue('You have logged something since then.');
         }
         await _writeTracker(old.copyWith(hidden: now.hidden));
-        for (final e in entries) {
-          if (here.containsKey(e.id)) await _putBack(e);
-        }
+        await _putBackAll([
+          for (final e in entries)
+            if (here.containsKey(e.id)) e,
+        ]);
         for (final u in usuals) {
           await _putBackUsual(u);
         }
@@ -237,17 +231,16 @@ class Repository {
     return saved!.value;
   }
 
-  Future<void> _setLink(String value) => db
-      .into(db.preferences)
-      .insertOnConflictUpdate(Preference(key: LinkChoice.key, value: value));
+  Future<void> _setLink(String value) =>
+      InsightsStore(db).setPreference(LinkChoice.key, value);
 
-  Future<Tracker?> _tracker(String id) =>
+  Future<Tracker?> tracker(String id) =>
       (db.select(db.trackers)..where((t) => t.id.equals(id))).getSingleOrNull();
 
   /// A screen, or the home screen widget, may still hold a tracker as it was
   /// before its unit changed. A "250" for ml must not be saved as 250 cups.
   Future<void> _checkUnchanged(Tracker t) async {
-    final now = await _tracker(t.id);
+    final now = await tracker(t.id);
     if (now != null && (now.type != t.type || now.unit != t.unit)) {
       throw InvalidValue(
         '${now.name} has just been changed. Go back and open it again.',
@@ -272,7 +265,11 @@ class Repository {
     return Undoable(() => write(!hidden));
   }
 
-  Future<TrackerDraft> _checked(TrackerDraft d, String? id) async {
+  Future<TrackerDraft> _checked(
+    TrackerDraft d, {
+    Tracker? old,
+    double factor = 1,
+  }) async {
     final name = d.name.trim();
     if (name.isEmpty) throw InvalidValue('Give the tracker a name.');
     if (name.characters.length > 40) {
@@ -281,16 +278,22 @@ class Repository {
     if ((d.unit?.trim().length ?? 0) > 15) {
       throw InvalidValue('Use a unit of at most 15 letters.');
     }
-    await _checkNameFree(name, id);
+    await _checkNameFree(name, old?.id);
     final isAmount = d.type == TrackerType.amount;
     final unit = d.unit?.trim() ?? '';
-    if (isAmount && d.usualAmount != null) {
-      checkValue(TrackerType.amount, d.usualAmount, null);
+    double? follow(double? v, double? before) =>
+        v == null || v != before ? v : convert(v, factor);
+    final usual = follow(d.usualAmount, old?.usualAmount);
+    final goal = follow(d.goalValue, old?.goalValue);
+    if (isAmount && usual != null) {
+      checkValue(TrackerType.amount, usual, null);
     }
     if (isAmount && d.goalKind != null) {
-      final g = d.goalValue;
       final zeroOk = d.goalKind == GoalKind.atMost;
-      if (g == null || !g.isFinite || g < 0 || (g == 0 && !zeroOk)) {
+      if (goal == null ||
+          !goal.isFinite ||
+          goal < 0 ||
+          (goal == 0 && !zeroOk)) {
         throw InvalidValue('Enter a number for the daily goal.');
       }
     }
@@ -298,9 +301,9 @@ class Repository {
       name: name,
       type: d.type,
       unit: isAmount && unit.isNotEmpty ? unit : null,
-      usualAmount: isAmount ? d.usualAmount : null,
+      usualAmount: isAmount ? usual : null,
       goalKind: isAmount ? d.goalKind : null,
-      goalValue: isAmount && d.goalKind != null ? d.goalValue : null,
+      goalValue: isAmount && d.goalKind != null ? goal : null,
       showOnToday: d.showOnToday,
       icon: d.icon,
     );
@@ -429,6 +432,13 @@ class Repository {
   /// those, and leave a note that an undone edit had added.
   Future<void> _putBack(Entry e) =>
       db.into(db.entries).insertOnConflictUpdate(e.toCompanion(false));
+
+  /// The same for many, in one go.
+  Future<void> _putBackAll(List<Entry> all) => db.batch(
+    (b) => b.insertAllOnConflictUpdate(db.entries, [
+      for (final e in all) e.toCompanion(false),
+    ]),
+  );
 
   static String? _blankToNull(String? s) =>
       s == null || s.trim().isEmpty ? null : s.trim();

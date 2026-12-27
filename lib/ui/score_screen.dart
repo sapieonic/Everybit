@@ -23,12 +23,7 @@ class _ScoreScreenState extends ConsumerState<ScoreScreen> {
 
   void _set(ScoreRules rules) {
     setState(() => _changed = rules);
-    trySaving(ScaffoldMessenger.of(context), () async {
-      await ref
-          .read(insightsStoreProvider)
-          .setPreference(ScoreRules.key, rules.encode());
-      return true;
-    });
+    savePreference(context, ref, ScoreRules.key, rules.encode());
   }
 
   @override

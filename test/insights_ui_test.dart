@@ -1,12 +1,10 @@
-import 'dart:io';
-
-import 'package:drift/drift.dart' show DatabaseConnection, Value;
-import 'package:drift/native.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/health_store.dart';
 import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/data/repository.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
@@ -25,6 +23,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'sample_days.dart';
+import 'widget_helpers.dart';
 
 void main() {
   late Repository repo;
@@ -34,15 +33,7 @@ void main() {
   setUp(() => now = usualNow);
   final today = LocalDay(2026, 12, 26);
 
-  setUpAll(() async {
-    final font = FontLoader('Lexend')
-      ..addFont(
-        File('assets/fonts/Lexend.ttf')
-            .readAsBytes()
-            .then((b) => ByteData.sublistView(b)),
-      );
-    await font.load();
-  });
+  setUpAll(loadFont);
 
   /// Tall by default, so that a whole list is built.
   Future<void> start(
@@ -58,15 +49,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    repo = Repository(
-      EverybitDatabase(
-        DatabaseConnection(
-          NativeDatabase.memory(),
-          closeStreamsSynchronously: true,
-        ),
-      ),
-      now: () => now,
-    );
+    repo = widgetRepo(now: () => now);
     store = InsightsStore(repo.db);
     await before?.call();
     await tester.pumpWidget(
@@ -99,13 +82,6 @@ void main() {
     await tap(tester, find.text(option).last);
   }
 
-  Future<void> saveNumbers(LocalDay day, Map<DayMetric, double> numbers) =>
-      repo.db.batch(
-        (b) => b.insertAll(repo.db.healthDays, [
-          for (final MapEntry(key: metric, :value) in numbers.entries)
-            HealthDay(day: day, metric: metric, value: value),
-        ]),
-      );
   Future<void> saveRecords(List<HealthRecord> records) =>
       repo.db.batch((b) => b.insertAll(repo.db.healthRecords, records));
   Future<void> synced(DateTime at) => repo.db
@@ -157,7 +133,7 @@ void main() {
             number: 250,
           );
           await synced(now);
-          await saveNumbers(today, {
+          await saveNumbers(repo, today, {
             DayMetric.asleepMinutes: 434,
             DayMetric.steps: 8214,
           });
@@ -265,7 +241,7 @@ void main() {
         tester,
         before: () async {
           for (var d = 0; d < 20; d++) {
-            await saveNumbers(today.addDays(-d), {
+            await saveNumbers(repo, today.addDays(-d), {
               DayMetric.steps: 8000,
               DayMetric.restingHeartRate: 60,
             });
@@ -291,7 +267,7 @@ void main() {
         tester,
         before: () async {
           now = DateTime(2026, 12, 27, 1, 30);
-          await saveNumbers(today, {DayMetric.steps: 8000});
+          await saveNumbers(repo, today, {DayMetric.steps: 8000});
         },
       );
       expect(find.text('steps'), findsOneWidget);
@@ -340,7 +316,7 @@ void main() {
       await start(
         tester,
         before: () async {
-          await saveNumbers(today, {
+          await saveNumbers(repo, today, {
             DayMetric.asleepMinutes: 434,
             DayMetric.breathing: 14.2,
           });
@@ -517,7 +493,7 @@ void main() {
         tester,
         also: (_) async {
           for (var i = 2; i <= 28; i += 2) {
-            await saveNumbers(today.addDays(-i), {
+            await saveNumbers(repo, today.addDays(-i), {
               DayMetric.exerciseMinutes: 40,
             });
           }
@@ -653,6 +629,32 @@ void main() {
       expect(find.text('Water, 1.5 L or more'), findsOneWidget);
     });
 
+    testWidgets('a new unit reaches the amount, exactly', (tester) async {
+      await open(tester);
+      await choose(tester, 'Habit', 'Water');
+      await tap(tester, find.text('An amount'));
+      await tester.enterText(field('At least, over the whole day'), '500');
+      await tester.pumpAndSettle();
+      final w = (await repo.trackers()).firstWhere((t) => t.name == 'Water');
+      await repo.updateTracker(
+        w,
+        const TrackerDraft(
+          name: 'Water',
+          type: TrackerType.amount,
+          unit: 'glass',
+        ),
+        factor: 1 / 240,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(field('At least, over the whole day'))
+            .controller!
+            .text,
+        '2.083333333',
+      );
+    });
+
     testWidgets('broken saved choices fall back quietly', (tester) async {
       await open(
         tester,
@@ -742,7 +744,7 @@ void main() {
         s.trackers[0] = s.water.copyWith(name: 'Water from the kitchen tap');
         await s.saveTo(repo.db);
         await synced(DateTime(2026, 12, 25, 23, 5));
-        await saveNumbers(today.addDays(1), {});
+        await saveNumbers(repo, today.addDays(1), {});
         await saveRecords([
           healthRecord(
             HealthKind.sleep,

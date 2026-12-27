@@ -836,13 +836,17 @@ enum Glyph {
     String? code,
     required String name,
     required TrackerType type,
-  }) =>
-      values.where((g) => g.code == code).firstOrNull ??
-      forName(name) ??
-      ofType(type);
+  }) => fromCode(code) ?? forName(name) ?? ofType(type);
+
+  static Glyph? fromCode(String? code) =>
+      values.where((g) => g.code == code).firstOrNull;
 
   static Glyph ofTracker(Tracker t) =>
-      of(code: t.icon, name: t.name, type: t.type);
+      _found[t] ??= of(code: t.icon, name: t.name, type: t.type);
+
+  /// A calendar asks for the same one dozens of times, and going through all
+  /// the names takes a while.
+  static final _found = Expando<Glyph>();
 }
 
 /// A tracker's icon on a square of its colour. Says nothing to the screen
