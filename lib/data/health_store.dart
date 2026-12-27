@@ -41,27 +41,6 @@ class HealthStore {
     return days;
   }
 
-  /// Records of [kinds] that touch the time from [from] up to [to], oldest
-  /// first.
-  Stream<List<HealthRecord>> watchBetween(
-    DateTime from,
-    DateTime to,
-    Set<HealthKind> kinds,
-  ) =>
-      (db.select(db.healthRecords)
-            ..where(
-              (r) =>
-                  r.kind.isInValues(kinds) &
-                  r.startAt.isSmallerThanValue(
-                    to.toUtc().millisecondsSinceEpoch,
-                  ) &
-                  r.endAt.isBiggerThanValue(
-                    from.toUtc().millisecondsSinceEpoch,
-                  ),
-            )
-            ..orderBy([(r) => OrderingTerm(expression: r.startAt)]))
-          .watch();
-
   /// The sleep records of the night you woke up from on [day], oldest first.
   /// Naps later that day are in here too.
   Stream<List<HealthRecord>> watchSleep(LocalDay day) =>

@@ -114,8 +114,9 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    // Logged abroad, 20 minutes past any real zone so it can't match this one.
-    const abroad = Duration(hours: 1, minutes: 20);
+    // Logged abroad, 20 minutes past any real zone so it can't match this one,
+    // and far enough east to be in the past wherever the test runs.
+    const abroad = Duration(hours: 13, minutes: 20);
     await repo.addEntry(
       (await repo.trackers()).first,
       at: Moment.fromWall(DateTime.utc(2026, 12, 26, 9), abroad),
@@ -133,7 +134,7 @@ void main() {
     await tap(tester, find.text('OK'));
     await tap(tester, button('Save'));
     final e = (await repo.entriesOn(today)).single;
-    expect((wallHour(e), e.offsetMinutes, e.number), ((8, 0), 80, 1 / 3));
+    expect((wallHour(e), e.offsetMinutes, e.number), ((8, 0), 800, 1 / 3));
   });
 
   testWidgets('a new tracker can be used straight away', (tester) async {
