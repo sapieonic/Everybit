@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../data/repository.dart';
+import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
@@ -98,6 +99,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
 
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
+    if (!await _mayRemoveUsuals() || !mounted) return;
     setState(() => _busy = true);
     final saved = await trySaving(messenger, () async {
       final repo = ref.read(repositoryProvider);
@@ -136,10 +138,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final amount = _type == TrackerType.amount;
-    final usuals = [
-      for (final u in ref.watch(usualsProvider).value ?? const <Usual>[])
-        if (u.trackerId == _old?.id) u,
-    ];
+    final usuals = _usualsOf(ref.watch(usualsProvider).value);
     const gap = SizedBox(height: 20);
     final numbers = [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))];
     const pad = TextInputType.numberWithOptions(decimal: true);
@@ -302,6 +301,46 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
               ),
       ),
     );
+  }
+
+  List<Usual> _usualsOf(List<Usual>? all) => [
+    for (final u in all ?? const <Usual>[])
+      if (u.trackerId == _old?.id) u,
+  ];
+
+  /// Asks before saving a type or unit that the usuals don't fit.
+  Future<bool> _mayRemoveUsuals() async {
+    final old = _old;
+    final usuals = _usualsOf(ref.read(usualsProvider).value);
+    if (old == null || usuals.isEmpty) return true;
+    if (usualsStillFit(old, _type, _unit.text)) return true;
+    final sure = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(
+          usuals.length == 1
+              ? 'Remove its usual?'
+              : 'Remove its ${usuals.length} usuals?',
+        ),
+        scrollable: true,
+        content: Text(
+          '${usuals.map((u) => u.label).join(', ')}\n\n'
+          '${usuals.length == 1 ? 'It doesn’t fit' : 'They don’t fit'} the new '
+          '${_type == old.type ? 'unit' : 'type'}. You can’t undo this.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    return sure == true;
   }
 
   Future<void> _removeUsual(Usual u) async {

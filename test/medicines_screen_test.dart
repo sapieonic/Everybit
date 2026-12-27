@@ -474,6 +474,32 @@ void main() {
     expect(button('Add a medicine'), findsOneWidget);
   });
 
+  testWidgets('a reminder shows today, and loses nothing half typed', (
+    tester,
+  ) async {
+    await start(tester, before: () => add('Iron', ['09:00']));
+    await tap(tester, find.text('Medicines'));
+    // Any other day is in the calendar.
+    await tap(tester, find.text('Today, Sat 26 Dec'));
+    await tap(tester, find.text('21'));
+    await tap(tester, find.text('OK'));
+    expect(find.text('Mon 21 Dec'), findsOneWidget);
+    await tap(tester, find.text('Mon 21 Dec'));
+    phone.tapped.add(null);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('0 of 1 taken today'), findsOneWidget);
+
+    await tap(tester, button('Add a medicine'));
+    await tester.enterText(field('Name'), 'Zinc');
+    await tester.pumpAndSettle();
+    phone.tapped.add(null);
+    await tester.pumpAndSettle();
+    expect(find.text('0 of 1 taken today'), findsOneWidget);
+    await tap(tester, find.byTooltip('Back'));
+    expect(find.text('Zinc'), findsOneWidget);
+  });
+
   testWidgets('a reminder that starts the app opens Medicines', (tester) async {
     await start(
       tester,

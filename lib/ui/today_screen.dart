@@ -38,34 +38,18 @@ class TodayScreen extends ConsumerWidget {
     ref.watch(dayReadingsProvider(day.addDays(-1)));
     ref.watch(dayNumbersProvider(day.addDays(-1)));
     final synced = isToday ? ref.watch(healthLastSyncProvider).value : null;
-    void show(int days) =>
-        ref.read(shownDayProvider.notifier).show(day.addDays(days));
 
-    final header = Row(
-      children: [
-        IconButton(
-          tooltip: 'Previous day',
-          onPressed: () => show(-1),
-          icon: const Icon(Icons.chevron_left),
-        ),
-        Expanded(
-          child: Text(
-            isToday
-                ? 'Today, ${formatDate(day.date, now: today.date)}'
-                      '${synced == null ? '' : ', ${syncedText(context, synced, ref.read(nowProvider)())}'}'
-                : dayName(day, today) == 'Yesterday'
-                ? 'Yesterday, ${formatDate(day.date, now: today.date)}'
-                : formatDate(day.date, now: today.date),
-            textAlign: TextAlign.center,
-            style: text.bodyMedium,
-          ),
-        ),
-        IconButton(
-          tooltip: 'Next day',
-          onPressed: isToday ? null : () => show(1),
-          icon: const Icon(Icons.chevron_right),
-        ),
-      ],
+    final date = formatDate(day.date, now: today.date);
+    final header = DayRow(
+      label: isToday
+          ? 'Today, $date'
+                '${synced == null ? '' : '\n${syncedText(context, synced, ref.read(nowProvider)())}'}'
+          : dayName(day, today) == 'Yesterday'
+          ? 'Yesterday, $date'
+          : date,
+      day: day,
+      today: today,
+      onChanged: ref.read(shownDayProvider.notifier).show,
     );
     if (trackers == null || entries == null) {
       return ListView(padding: _padding, children: [header]);
@@ -140,6 +124,9 @@ class _SummaryRow extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final (big, small) = s.value;
     final below = _below();
+    // Words can be long, and are in full under Logged. A goal is shown nowhere
+    // else.
+    final short = s.tracker.type == TrackerType.words;
     return Semantics(
       button: true,
       hint: 'Add an entry',
@@ -158,8 +145,8 @@ class _SummaryRow extends StatelessWidget {
                       Text(
                         below,
                         style: text.bodySmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: short ? 1 : null,
+                        overflow: short ? TextOverflow.ellipsis : null,
                       ),
                   ],
                 ),

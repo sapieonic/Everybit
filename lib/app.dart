@@ -40,7 +40,14 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
     // Fitbit data follows in the background. No screen waits for it.
     ref.read(healthSyncProvider);
     followReminders(ref, () {
-      if (_router.state.uri.path != '/medicines') _router.push('/medicines');
+      if (_router.state.uri.path != '/medicines') {
+        _router.push('/medicines');
+      } else {
+        // A calendar or question over Medicines is about the day shown before.
+        _router.routerDelegate.navigatorKey.currentState?.popUntil(
+          (r) => r.settings is Page,
+        );
+      }
     });
   }
 

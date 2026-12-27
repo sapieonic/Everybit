@@ -99,7 +99,12 @@ class _HomeScreenLinkState extends ConsumerState<HomeScreenLink> {
         if (!navigator.canPop()) router.go('/today');
       case HomeScreenTarget.add:
         final open = router.routerDelegate.currentConfiguration;
-        if (open.isEmpty || open.last.matchedLocation != '/add') {
+        // An Add that is already open may be for another day or time, or have a
+        // calendar over it. This tap means now, so it gets a new one. Anything
+        // else stays open underneath, with what was typed in it.
+        if (open.isNotEmpty && open.last.matchedLocation == '/add') {
+          router.pushReplacement('/add');
+        } else {
           router.push('/add');
         }
     }

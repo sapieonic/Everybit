@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../domain/day.dart';
+import '../domain/quick_items.dart';
 import '../domain/tracker_type.dart';
 import 'database.dart';
 
@@ -98,7 +99,8 @@ class Repository {
   });
 
   /// Saves changes to a tracker. Its type and unit are locked once it has
-  /// entries, because changing them would change what old numbers mean.
+  /// entries, because changing them would change what old numbers mean. Usuals
+  /// go when they no longer fit, so ask first ([usualsStillFit]).
   Future<void> updateTracker(Tracker old, TrackerDraft draft) =>
       db.transaction(() async {
         final d = await _checked(draft, old.id);
@@ -109,8 +111,7 @@ class Repository {
             'they are. Hide it and start a new one instead.',
           );
         }
-        if (d.type != old.type || d.unit != old.unit) {
-          // Saved usuals hold values in the old type and unit.
+        if (!usualsStillFit(old, d.type, d.unit)) {
           await (db.delete(
             db.usuals,
           )..where((u) => u.trackerId.equals(old.id))).go();

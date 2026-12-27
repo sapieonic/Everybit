@@ -10,6 +10,7 @@ import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/theme.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -489,6 +490,156 @@ void main() {
       findsOneWidget,
     );
     expect(await repo.entriesOn(LocalDay(2026, 12, 5)), hasLength(1));
+  });
+
+  testWidgets('an old day is a few taps away, a day to come is not', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await start(tester);
+    final day = find.text('Today, Sat 26 Dec');
+    expect(
+      tester.getSemantics(day),
+      isSemantics(
+        label: 'Today, Sat 26 Dec',
+        hint: 'Choose a day',
+        isButton: true,
+        hasTapAction: true,
+      ),
+    );
+    await tap(tester, day);
+    await tap(tester, find.text('27'));
+    await tap(tester, find.text('OK'));
+    expect(day, findsOneWidget);
+    await tap(tester, day);
+    await tap(tester, find.byTooltip('Previous month'));
+    await tap(tester, find.text('3'));
+    await tap(tester, find.text('OK'));
+    expect(find.text('Tue 3 Nov'), findsOneWidget);
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('250 ml'));
+    expect(await repo.entriesOn(LocalDay(2026, 11, 3)), hasLength(1));
+    semantics.dispose();
+  });
+
+  testWidgets('the calendar shows today until 04:00', (tester) async {
+    await start(tester);
+    now = DateTime(2026, 12, 27, 1, 30);
+    await tap(tester, find.text('Today, Sat 26 Dec'));
+    final dialog = tester.widget<DatePickerDialog>(
+      find.byType(DatePickerDialog),
+    );
+    expect(dialog.currentDate, DateTime(2026, 12, 26));
+    expect(dialog.lastDate, DateTime(2026, 12, 26));
+  });
+
+  testWidgets('large text cuts off neither goals nor the calendar', (
+    tester,
+  ) async {
+    await start(tester);
+    tester.view.physicalSize = const Size(640, 1280);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    final coffee = (await repo.trackers())[1];
+    await repo.updateTracker(
+      coffee,
+      const TrackerDraft(
+        name: 'Coffee',
+        type: TrackerType.amount,
+        unit: 'cup',
+        goalKind: GoalKind.atMost,
+        goalValue: 2,
+      ),
+    );
+    await repo.addEntry(coffee, at: Moment.fromLocal(now), number: 3.5);
+    await tester.pumpAndSettle();
+    bool whole(Finder f) => !tester
+        .renderObject<RenderParagraph>(
+          find.descendant(of: f, matching: find.byType(RichText)),
+        )
+        .didExceedMaxLines;
+    final over = find.text('1.5 cup over', skipOffstage: false);
+    await tester.scrollUntilVisible(
+      over,
+      100,
+      scrollable: find.byType(Scrollable).hitTestable().first,
+    );
+    expect(whole(over), isTrue);
+    await tester.drag(
+      find.byType(Scrollable).hitTestable().first,
+      const Offset(0, 3000),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, find.textContaining('Today, Sat'));
+    for (var d = 10; d <= 31; d++) {
+      final digits = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.text('$d'), matching: find.byType(RichText)),
+      );
+      // One line tall and as wide as it wants to be.
+      expect(
+        digits.size.width,
+        greaterThanOrEqualTo(digits.getMaxIntrinsicWidth(1e9)),
+        reason: '$d',
+      );
+    }
+  });
+
+  testWidgets('a new unit asks before usuals go', (tester) async {
+    await start(tester);
+    final coffee = (await repo.trackers())[1];
+    await repo.addUsual(coffee, label: 'Big mug', number: 2);
+    await tap(tester, find.text('Trackers'));
+    await tap(tester, find.text('Coffee'));
+    await tester.enterText(field('Unit'), 'ml');
+    await tap(tester, button('Save tracker'));
+    expect(find.text('Remove its usual?'), findsOneWidget);
+    await tap(tester, find.text('Cancel').last);
+    expect((await repo.trackers())[1].unit, 'cup');
+    expect(await repo.db.select(repo.db.usuals).get(), hasLength(1));
+
+    // The same unit written differently asks nothing.
+    await tester.enterText(field('Unit'), 'Cup');
+    await tap(tester, button('Save tracker'));
+    expect((await repo.trackers())[1].unit, 'Cup');
+    expect(await repo.db.select(repo.db.usuals).get(), hasLength(1));
+
+    await tap(tester, find.text('Coffee'));
+    await tester.enterText(field('Unit'), 'ml');
+    await tap(tester, button('Save tracker'));
+    await tap(tester, button('Remove'));
+    expect((await repo.trackers())[1].unit, 'ml');
+    expect(await repo.db.select(repo.db.usuals).get(), isEmpty);
+  });
+
+  testWidgets('the name for a usual comes into view above the keyboard', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, find.text('Meals'));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 3);
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(WhenField), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(find.byType(Switch).hitTestable(), findsOneWidget);
+    await tap(tester, find.byType(Switch));
+    expect(
+      tester.getBottomLeft(field('Name for the usual')).dy,
+      lessThanOrEqualTo(tester.getTopLeft(button('Save')).dy),
+    );
+  });
+
+  test('buttons can be read on the page and on a tile', () {
+    for (final b in Brightness.values) {
+      final theme = everybitTheme(b);
+      final p = theme.extension<Palette>()!;
+      for (final behind in [theme.colorScheme.surface, p.sun]) {
+        final l = [
+          theme.colorScheme.primary.computeLuminance() + .05,
+          behind.computeLuminance() + .05,
+        ]..sort();
+        expect(l.last / l.first, greaterThanOrEqualTo(4.5), reason: '$b');
+      }
+    }
   });
 
   testWidgets('Back asks before losing what you typed', (tester) async {

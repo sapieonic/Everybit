@@ -49,28 +49,11 @@ class _SleepScreenState extends ConsumerState<SleepScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
           children: [
-            Row(
-              children: [
-                IconButton(
-                  tooltip: 'Previous day',
-                  onPressed: () => setState(() => _day = _day.addDays(-1)),
-                  icon: const Icon(Icons.chevron_left),
-                ),
-                Expanded(
-                  child: Text(
-                    _day == today ? 'Last night, to $date' : 'Night to $date',
-                    textAlign: TextAlign.center,
-                    style: text.bodyMedium,
-                  ),
-                ),
-                IconButton(
-                  tooltip: 'Next day',
-                  onPressed: _day.compareTo(today) >= 0
-                      ? null
-                      : () => setState(() => _day = _day.addDays(1)),
-                  icon: const Icon(Icons.chevron_right),
-                ),
-              ],
+            DayRow(
+              label: _day == today ? 'Last night, to $date' : 'Night to $date',
+              day: _day,
+              today: today,
+              onChanged: (d) => setState(() => _day = d),
             ),
             const SizedBox(height: 8),
             ...switch (sleep) {

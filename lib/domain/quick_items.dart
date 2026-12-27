@@ -63,6 +63,14 @@ List<QuickItem> quickItems(List<Tracker> trackers, List<Usual> usuals) {
   ];
 }
 
+/// Whether the usuals of [old] still mean the same after it gets another type
+/// or unit. 750 ml must not turn into 750 L, but a 1 without a unit may well
+/// become 1 cup.
+bool usualsStillFit(Tracker old, TrackerType type, String? unit) =>
+    type == old.type &&
+    (old.unit == null ||
+        old.unit!.toLowerCase() == (unit ?? '').trim().toLowerCase());
+
 /// Long words cut to one line's worth, for messages and names of usuals.
 String shorten(String words) {
   final line = words.trim().replaceAll(RegExp(r'\s+'), ' ').characters;
