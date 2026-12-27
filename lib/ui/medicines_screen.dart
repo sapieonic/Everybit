@@ -273,7 +273,7 @@ class _ReminderNotice extends ConsumerWidget {
       margin: const EdgeInsets.only(top: 4, bottom: 8),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
       decoration: BoxDecoration(
-        color: Palette.of(context).sun,
+        color: Palette.of(context).tint,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(

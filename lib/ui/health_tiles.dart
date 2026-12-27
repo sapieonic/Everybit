@@ -48,7 +48,7 @@ class HealthTiles extends StatelessWidget {
       children: [
         if (asleep != null)
           ActionChip(
-            backgroundColor: p.sun,
+            backgroundColor: p.tint,
             side: BorderSide.none,
             tooltip: 'See your sleep',
             // The arrow tells it apart from the two that only show a number.

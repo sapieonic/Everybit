@@ -309,7 +309,7 @@ class _ScoreSection extends StatelessWidget {
             below: s.detail,
             value: s.counted ? '${s.points} of ${s.outOf}' : '–',
             fraction: s.counted && s.outOf! > 0 ? s.points! / s.outOf! : null,
-            colour: p.violet,
+            colour: p[Hue.iris].deep,
           ),
         if (topicFromScore(score, shown, today) case final topic?)
           Align(

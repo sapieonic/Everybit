@@ -20,6 +20,7 @@ import 'ui/phone_week.dart';
 import 'ui/providers.dart';
 import 'ui/score_screen.dart';
 import 'ui/sleep_screen.dart';
+import 'ui/tab_bar.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
@@ -160,13 +161,6 @@ class _Home extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(todayPageProvider);
     final onToday = shell.currentIndex == 0;
-    // Held by the scaffold, so that messages with Undo sit above the button
-    // and never cover it.
-    final button = switch (shell.currentIndex) {
-      0 => ('Add', '/add'),
-      2 => ('New tracker', '/tracker'),
-      _ => null,
-    };
     return PopScope(
       // Back goes to Today first, then to where you opened the day from or to a
       // single day, and only then leaves the app.
@@ -181,48 +175,25 @@ class _Home extends ConsumerWidget {
       },
       child: Scaffold(
         body: SafeArea(child: shell),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+        // Held by the scaffold, so that messages with Undo sit above the
+        // button and never cover it.
+        floatingActionButtonLocation: const InTabBar(),
         floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
-        floatingActionButton: button == null
-            ? null
-            : Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => context.push(button.$2),
-                    child: Text(button.$1),
-                  ),
-                ),
-              ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) {
+        floatingActionButton: AddButton(onPressed: () => context.push('/add')),
+        bottomNavigationBar: TabBarWithGap(
+          selected: shell.currentIndex,
+          onSelected: (i) {
             // Tapping Today again goes on to the week, the month, and back.
             if (i == 0 && onToday) {
               ref.read(todayPageProvider.notifier).showNext();
             }
             shell.goBranch(i, initialLocation: i == shell.currentIndex);
           },
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.today_outlined),
-              selectedIcon: Icon(Icons.today),
-              label: 'Today',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.show_chart),
-              label: 'Trends',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.checklist),
-              label: 'Trackers',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.lock_outline),
-              selectedIcon: Icon(Icons.lock),
-              label: 'Data',
-            ),
+          tabs: const [
+            (Icons.today_outlined, Icons.today, 'Today'),
+            (Icons.insights_rounded, Icons.insights_rounded, 'Trends'),
+            (Icons.checklist_rounded, Icons.checklist_rounded, 'Trackers'),
+            (Icons.lock_outline_rounded, Icons.lock_rounded, 'Data'),
           ],
         ),
       ),

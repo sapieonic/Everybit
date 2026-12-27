@@ -11,8 +11,8 @@ import 'theme.dart';
 /// Your own entries, the Fitbit's numbers and medicines each have a colour. It
 /// only helps to find your way: every one of them has its name next to it.
 Color figureColour(BuildContext context, Figure f) => switch (f) {
-  DoseFigure() => Palette.of(context).apricot,
-  _ when f.id.startsWith('health:') => Palette.of(context).violet,
+  DoseFigure() => Palette.of(context)[Hue.lagoon].deep,
+  _ when f.id.startsWith('health:') => Palette.of(context)[Hue.iris].deep,
   _ => Theme.of(context).colorScheme.primary,
 };
 
@@ -82,7 +82,7 @@ class DayStrip extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: n > 0 ? p.sun : null,
+                color: n > 0 ? p.tint : null,
                 border: isToday
                     ? Border.all(color: theme.colorScheme.primary, width: 2)
                     : null,

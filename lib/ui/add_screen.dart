@@ -9,6 +9,7 @@ import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import 'common.dart';
 import 'providers.dart';
+import 'theme.dart';
 import 'tracker_icon.dart';
 
 class AddScreen extends ConsumerStatefulWidget {
@@ -92,7 +93,6 @@ class _AddScreenState extends ConsumerState<AddScreen> {
       ref.watch(usualsProvider).value ?? const [],
     );
     final day = dayName(_moment.day, LocalDay.ofWall(_now));
-    final text = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
@@ -109,7 +109,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+        padding: const EdgeInsets.fromLTRB(sides, 4, sides, 24),
         children: [
           WhenField(
             moment: _moment,
@@ -119,14 +119,19 @@ class _AddScreenState extends ConsumerState<AddScreen> {
                 setState(() => _chosen = Moment.fromPhoneWall(wall)),
           ),
           if (quick.isNotEmpty) ...[
-            const SizedBox(height: 20),
-            Text('Your usuals', style: text.titleMedium),
-            const SizedBox(height: 8),
+            const SectionTitle('Your usuals', detail: 'One tap logs it'),
             TileGrid(
               tiles: [
                 for (final q in quick)
                   Tile(
-                    icon: Glyph.ofTracker(q.tracker).icon,
+                    hue: Glyph.ofTracker(q.tracker).hue,
+                    leading: Icon(
+                      Glyph.ofTracker(q.tracker).icon,
+                      size: 34,
+                      color: Palette.of(
+                        context,
+                      )[Glyph.ofTracker(q.tracker).hue].on,
+                    ),
                     title: q.title,
                     detail: q.detail,
                     onTap: () => _log(q),
@@ -134,24 +139,26 @@ class _AddScreenState extends ConsumerState<AddScreen> {
               ],
             ),
           ],
-          const SizedBox(height: 16),
-          Text('Something else', style: text.titleMedium),
-          const SizedBox(height: 8),
+          const SectionTitle(
+            'Something else',
+            detail: 'Choose the amount or write it yourself',
+          ),
           TileGrid(
             tiles: [
               for (final t in trackers)
                 if (!t.hidden)
                   Tile(
-                    icon: Glyph.ofTracker(t).icon,
+                    leading: TrackerIcon(t, size: 38),
                     title: t.name,
                     onTap: () => context.push('/log/${t.id}', extra: _chosen),
                   ),
-              Tile(
-                icon: Icons.add_rounded,
-                title: 'New tracker',
-                onTap: () => context.push('/tracker'),
-              ),
             ],
+          ),
+          const SizedBox(height: TileGrid.gap),
+          OutlinedButton.icon(
+            onPressed: () => context.push('/tracker'),
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('New tracker'),
           ),
         ],
       ),

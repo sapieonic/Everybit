@@ -66,7 +66,7 @@ class _Choice extends StatelessWidget {
       style: IconButton.styleFrom(
         fixedSize: const Size(56, 56),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: selected ? colors.primary : Palette.of(context).sun,
+        backgroundColor: selected ? colors.primary : Palette.of(context).tint,
         foregroundColor: selected ? colors.onPrimary : colors.primary,
       ),
       icon: Icon(glyph.icon, size: 28),

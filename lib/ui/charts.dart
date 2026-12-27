@@ -384,7 +384,7 @@ class TrendChart extends StatelessWidget {
                     fitInsideHorizontally: true,
                     fitInsideVertically: true,
                     maxContentWidth: 200,
-                    getTooltipColor: (_) => p.sun,
+                    getTooltipColor: (_) => p.tint,
                     getTooltipItems: (spots) => [
                       for (final s in spots)
                         LineTooltipItem(

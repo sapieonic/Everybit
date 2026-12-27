@@ -623,7 +623,7 @@ class _Notice extends StatelessWidget {
     width: double.infinity,
     padding: const EdgeInsets.all(16),
     decoration: BoxDecoration(
-      color: Palette.of(context).sun,
+      color: Palette.of(context).tint,
       borderRadius: BorderRadius.circular(16),
     ),
     child: Column(

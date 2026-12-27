@@ -92,62 +92,155 @@ Future<T?> trySaving<T extends Object>(
   return null;
 }
 
-/// The apricot tile used for usuals and trackers on Add.
+/// The space left and right of everything on a screen.
+const sides = 16.0;
+
+/// Room at the end of a list on the four main screens, so that the round Add
+/// button never covers its last line.
+const belowList = 40.0;
+
+/// Whether two things side by side would leave too little room for their text.
+bool oneColumn(BuildContext context) {
+  final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
+  return scale >= 1.6 ||
+      (scale >= 1.3 && MediaQuery.sizeOf(context).width < 360);
+}
+
+/// The title of a part of a screen, with an optional line below it.
+class SectionTitle extends StatelessWidget {
+  const SectionTitle(this.title, {super.key, this.detail});
+  final String title;
+  final String? detail;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 22, 4, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(title, style: text.titleMedium?.copyWith(fontSize: 18)),
+          ),
+          if (detail != null) Text(detail!, style: text.bodySmall),
+        ],
+      ),
+    );
+  }
+}
+
+/// A plain card on the page: white, or near black in the dark.
+class PlainCard extends StatelessWidget {
+  const PlainCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(14),
+    this.radius = 24,
+  });
+  final Widget child;
+  final EdgeInsets padding;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Palette.of(context).card,
+    borderRadius: BorderRadius.circular(radius),
+    clipBehavior: Clip.antiAlias,
+    child: Padding(padding: padding, child: child),
+  );
+}
+
+/// Rows in one [PlainCard], with a line between them.
+class RowsCard extends StatelessWidget {
+  const RowsCard({super.key, required this.rows});
+  final List<Widget> rows;
+
+  @override
+  Widget build(BuildContext context) => PlainCard(
+    padding: EdgeInsets.zero,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0) const Divider(height: 1, indent: 14),
+          row,
+        ],
+      ],
+    ),
+  );
+}
+
+/// A tile you can press. With a [hue] it is a block of that colour, otherwise a
+/// plain card.
 class Tile extends StatelessWidget {
   const Tile({
     super.key,
     required this.title,
     this.detail,
-    this.icon,
+    this.hue,
+    this.leading,
+    this.trailing,
     this.onTap,
   });
-  final IconData? icon;
   final String title;
   final String? detail;
+  final Hue? hue;
+  final Widget? leading;
+  final Widget? trailing;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    // Names that only differ at the end must not look the same.
-    final lines = MediaQuery.textScalerOf(context).scale(10) > 13 ? 3 : 2;
+    final p = Palette.of(context);
+    final colours = hue == null ? null : p[hue!];
     return Material(
-      color: Palette.of(context).sun,
-      borderRadius: BorderRadius.circular(16),
+      color: colours?.block ?? p.card,
+      borderRadius: BorderRadius.circular(hue == null ? 20 : 24),
       clipBehavior: Clip.antiAlias,
       child: Semantics(
-        button: true,
+        button: onTap != null,
         child: InkWell(
           onTap: onTap,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 56),
+            constraints: BoxConstraints(minHeight: hue == null ? 60 : 84),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
                 children: [
-                  if (icon != null) ...[
-                    Icon(
-                      icon,
-                      size: 28,
-                      color: Theme.of(context).colorScheme.primary,
+                  if (leading != null) ...[leading!, const SizedBox(width: 10)],
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Names that only differ at the end must not look the
+                        // same.
+                        Text(
+                          title,
+                          style: text.bodyLarge?.copyWith(
+                            fontSize: 16,
+                            color: colours?.on,
+                          ),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (detail != null)
+                          Text(
+                            detail!,
+                            style: text.bodySmall?.copyWith(color: colours?.on),
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                      ],
                     ),
-                    const SizedBox(height: 6),
-                  ],
-                  Text(
-                    title,
-                    style: text.titleMedium?.copyWith(fontSize: 15),
-                    maxLines: lines,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                  if (detail != null)
-                    Text(
-                      detail!,
-                      style: text.bodySmall,
-                      maxLines: lines,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    trailing!,
+                  ],
                 ],
               ),
             ),
@@ -158,32 +251,45 @@ class Tile extends StatelessWidget {
   }
 }
 
-/// Tiles in two equal columns.
+/// Tiles in two equal columns, or in one when the text is large.
 class TileGrid extends StatelessWidget {
-  const TileGrid({super.key, required this.tiles});
+  const TileGrid({super.key, required this.tiles, this.wideFirst = false});
   final List<Widget> tiles;
 
+  /// Gives the first of an odd number of tiles the whole width, so that no
+  /// gap is left at the end.
+  final bool wideFirst;
+
+  static const gap = 10.0;
+
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      for (var i = 0; i < tiles.length; i += 2)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 8),
-          child: IntrinsicHeight(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(child: tiles[i]),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: i + 1 < tiles.length ? tiles[i + 1] : const SizedBox(),
-                ),
-              ],
-            ),
+  Widget build(BuildContext context) {
+    final one = oneColumn(context);
+    final rows = <Widget>[];
+    var i = 0;
+    while (i < tiles.length) {
+      if (one || (i == 0 && wideFirst && tiles.length.isOdd)) {
+        rows.add(SizedBox(width: double.infinity, child: tiles[i++]));
+        continue;
+      }
+      rows.add(
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: tiles[i]),
+              const SizedBox(width: gap),
+              Expanded(
+                child: i + 1 < tiles.length ? tiles[i + 1] : const SizedBox(),
+              ),
+            ],
           ),
         ),
-    ],
-  );
+      );
+      i += 2;
+    }
+    return Column(spacing: gap, children: rows);
+  }
 }
 
 /// The day a screen shows, with arrows to the days beside it. Tapping the day
@@ -198,9 +304,13 @@ class DayRow extends StatelessWidget {
     required this.today,
     required this.onChanged,
     this.period,
+    this.detail,
   });
 
   final String label;
+
+  /// A quieter line below [label].
+  final String? detail;
   final LocalDay day;
   final LocalDay today;
   final ValueChanged<LocalDay> onChanged;
@@ -248,17 +358,23 @@ class DayRow extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Flexible(
-                    child: Text(
-                      label,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          label,
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontSize: 19, height: 1.2),
+                        ),
+                        if (detail != null)
+                          Text(
+                            detail!,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.calendar_today_outlined,
-                    size: 14,
-                    color: Theme.of(context).colorScheme.primary,
                   ),
                 ],
               ),

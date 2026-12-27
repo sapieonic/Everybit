@@ -332,8 +332,8 @@ class _Result extends StatelessWidget {
         const SizedBox(height: 8),
         // Averages next to each other would look like an answer.
         if (r.state != LinkState.notComparable) ...[
-          side(r.withHabit, p.apricot),
-          side(r.withoutHabit, p.violet),
+          side(r.withHabit, p[Hue.honey].deep),
+          side(r.withoutHabit, p[Hue.iris].deep),
           const SizedBox(height: 8),
         ],
         Text(r.detail),

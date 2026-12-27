@@ -221,7 +221,7 @@ class GoogleHealthSteps extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Palette.of(context).sun,
+        color: Palette.of(context).tint,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Column(

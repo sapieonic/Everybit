@@ -25,7 +25,7 @@ class DayLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = Palette.of(context);
     final hot = Theme.of(context).colorScheme.primary;
-    final colours = [p.violet, hot, p.apricot];
+    final colours = [p[Hue.iris].deep, hot, p[Hue.honey].deep];
     final rows = summaries.where((s) => !s.isEmpty).toList();
     final r = readings;
     final measured = r != null && !r.isEmpty;
@@ -68,7 +68,12 @@ class DayLine extends StatelessWidget {
         children: [
           if (measured) ...[
             if (r.asleep.isNotEmpty)
-              lane('Asleep', null, _rowHeight, _Sleep(r.asleep, p.violet)),
+              lane(
+                'Asleep',
+                null,
+                _rowHeight,
+                _Sleep(r.asleep, p[Hue.iris].deep),
+              ),
             if (r.latestHeart case final latest?)
               lane(
                 'Heart rate',
@@ -77,7 +82,7 @@ class DayLine extends StatelessWidget {
                 _Heart(
                   r,
                   hot,
-                  p.violet,
+                  p[Hue.iris].deep,
                   Theme.of(context).colorScheme.surface,
                   label,
                   _text('${latest.bpm.round()} bpm', small, scaler),
@@ -91,8 +96,8 @@ class DayLine extends StatelessWidget {
                 _Steps(
                   r,
                   h,
-                  p.apricot,
-                  p.violet,
+                  p[Hue.honey].deep,
+                  p[Hue.iris].deep,
                   p.line,
                   label,
                   _text(formatNumber(_whole(r.stepsByHour[h]!)), small, scaler),
