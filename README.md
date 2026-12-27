@@ -69,6 +69,8 @@ Always use the `--split-per-abi` files. Android treats the combined file as an o
 flutter test
 ```
 
+GitHub runs them all for every pull request and every push to `main`, with the format and `flutter analyze` (`.github/workflows/tests.yml`). It doesn't build the app, as the signing key isn't there. When you move to another Flutter version, change it in that file too.
+
 ## How it fits together
 
 | Folder | Job |
