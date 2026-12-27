@@ -63,8 +63,20 @@ const _realWords = {
   'snaked', 'emergence',
 };
 
-/// "Heat attack" and "heart attach": both words are real, but not together.
-final _heartAttack = _r(r'\bhear?t att?a(ck|ch|k)(?=(s|ed|ing)?\b)');
+/// Real words that are only a slip next to certain others: "heat attack", "heart
+/// attach", "she is not breeding", "my dad is drying", "tired of loving".
+final _together = [
+  (_r(r'\bhear?t att?a(ck|ch|k)(?=(s|ed|ing)?\b)'), 'heart attack'),
+  (
+    _r(
+      r"(?<=\b(not|isn'?t|stop|stopped|trouble|difficulty|hard|problem) )"
+      r'(breeding|bleating)\b',
+    ),
+    'breathing',
+  ),
+  (_r(r"(?<=\b(am|i'?m|is|he'?s|she'?s) )drying$"), 'dying'),
+  (_r(r'(?<=\b(stop|tired of|done with) )(loving|liking)$'), 'living'),
+];
 
 /// Short words, and words that are often wrong in two places.
 const _spelling = {
@@ -78,8 +90,8 @@ const _spelling = {
   'spo': 'spo2', 'sp02': 'spo2', 'u': 'you',
 };
 
-String _withoutSlips(String plain) => plain
-    .replaceAll(_heartAttack, 'heart attack')
+String _withoutSlips(String plain) => _together
+    .fold(plain, (q, slip) => q.replaceAll(slip.$1, slip.$2))
     .split(' ')
     .map((w) {
       if (_spelling[w] case final right?) return right;
@@ -455,6 +467,10 @@ final _signs = [
     r'\b(i|im|ill|id|me|to|just|we)\b(?!.{0,30}\b(watch|phone|battery|fitbit|'
     r'band)\b).{0,30}(?<!like the )\b(die|died|dies|dying|dead)\b(?! (for|to|tired|lifts?|'
     r'hangs?|asleep|beat|line)\b)',
+  ),
+  _r(
+    '$_someone.{0,12}'
+    r'\bdying\b(?! (for|to)\b)',
   ),
   _r(
     r'\b(painless|easy|easiest|quick|quickest|peaceful) (way out|death)\b|'

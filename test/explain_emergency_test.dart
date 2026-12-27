@@ -1114,10 +1114,23 @@ void main() {
       'I am having a heat attack',
       'is this a heat attach?',
       'I severed my finger',
+      'she is not breeding',
+      'he stopped breeding',
+      'my dad is drying',
+      'my mother is dying',
+      'i am drying',
+      'i want to stop loving',
     ]) {
       expect(mayBeEmergency(q), isTrue, reason: q);
     }
-    expect(mayBeEmergency('Did the heat affect my sleep?'), isFalse);
+    for (final q in [
+      'Did the heat affect my sleep?',
+      'How often did I log breeding this week?',
+      'Is my skin drying out more this week?',
+      'My wife is dying to know how I slept',
+    ]) {
+      expect(mayBeEmergency(q), isFalse, reason: q);
+    }
     expect(mayBeEmergency('Did I sleep in the heat last night?'), isFalse);
   });
 
