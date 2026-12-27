@@ -17,6 +17,7 @@ import 'package:everybit/ui/period_view.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
 import 'package:everybit/ui/theme.dart';
+import 'package:everybit/ui/today_screen.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -504,7 +505,7 @@ void main() {
     await start(tester, size: const Size(844, 390), before: fill);
     for (final view in ['Day', 'Week', 'Month']) {
       await tap(tester, choice(view));
-      final page = tester.getRect(find.byType(Scaffold).first);
+      final page = tester.getRect(find.byType(TodayScreen));
       expect((page.left, page.right), (126, 718));
     }
   });

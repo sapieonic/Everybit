@@ -100,7 +100,7 @@ GoRouter _buildRouter() => GoRouter(
   initialLocation: '/today',
   routes: [
     StatefulShellRoute.indexedStack(
-      builder: (_, _, shell) => PageWidth(child: _Home(shell)),
+      builder: (_, _, shell) => _Home(shell),
       branches: [
         for (final (path, screen) in const [
           ('/today', TodayScreen()),
@@ -173,7 +173,7 @@ class _Home extends ConsumerWidget {
         }
       },
       child: Scaffold(
-        body: SafeArea(child: shell),
+        body: SafeArea(child: PageWidth(child: shell)),
         // Held by the scaffold, so that messages with Undo sit above the
         // button and never cover it.
         floatingActionButtonLocation: const InTabBar(),

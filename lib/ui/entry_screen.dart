@@ -261,7 +261,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
             if (_old == null)
               IconButton(
                 tooltip: 'Edit tracker',
-                icon: const Icon(Icons.tune_rounded),
+                icon: const Icon(Icons.edit_outlined),
                 onPressed: _busy ? null : _editTracker,
               ),
             if (_old != null)
