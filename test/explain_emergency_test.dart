@@ -1062,10 +1062,10 @@ void main() {
   test('an ordinary word isn’t taken for a slip in an urgent one', () {
     const alike =
         'doing drying dyeing cooking choosing shake snack sake stake snare '
-        'liking loving lining alike chess cheat crest heard heat hears hearth '
-        'hearty attach strike stoke stroked breadth breach breather breathed '
-        'overdone blending breeding tables piles polls pulls prison '
-        'several sever purse pulses inulin homeless painting pairing panning '
+        'liking loving lining alike chess cheat heard heat hears hearth '
+        'hearty attach stoke stroked breadth breather breathed '
+        'overdone blending breeding tables polls pulls prison '
+        'several purse pulses inulin homeless painting pairing panning '
         'pinning along among concert creating creative alive lyrics';
     for (final word in alike.split(' ')) {
       for (final q in [
@@ -1096,6 +1096,29 @@ void main() {
     ]) {
       expect(mayBeEmergency(q, medicines: ['Amlong']), isTrue, reason: q);
     }
+  });
+
+  // Autocorrect makes one real word out of another.
+  test('a real word is no hindrance where it stands for an urgent one', () {
+    for (final q in [
+      'I cant breach',
+      'i cant breach properly',
+      'took 30 piles',
+      'I took a whole bottle of piles',
+      'my dad had a strike',
+      'I just feinted',
+      'crest pain',
+      'pain in my crest',
+      'sever bleeding',
+      'heart attach',
+      'I am having a heat attack',
+      'is this a heat attach?',
+      'I severed my finger',
+    ]) {
+      expect(mayBeEmergency(q), isTrue, reason: q);
+    }
+    expect(mayBeEmergency('Did the heat affect my sleep?'), isFalse);
+    expect(mayBeEmergency('Did I sleep in the heat last night?'), isFalse);
   });
 
   test('no false alarm for an ordinary question', () {

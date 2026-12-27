@@ -46,19 +46,25 @@ const _urgent = {
 /// Real words that look like a slip in one of those, in the same order. "How am
 /// I doing?" isn't about dying, and "after cooking" not about choking.
 ///
-/// Check a new word in [_urgent] against a long list of ordinary ones.
+/// Check a new word in [_urgent] against a long list of ordinary ones. Some
+/// words are left out on purpose, as people and autocorrect write them for the
+/// urgent one: "I cant breach", "crest pain", "dad had a strike", "30 piles",
+/// "I just feinted", "sever bleeding".
 const _realWords = {
-  'chests', 'chess', 'cheat', 'crest', 'heard', 'heat', 'hears', 'hearth', //
-  'hearty', 'attach', 'strike', 'strikes', 'stoke', 'stroked',
-  'strode', 'strove', 'breadth', 'breach', 'breathy', 'breathed', 'breathes',
+  'chests', 'chess', 'cheat', 'heard', 'heat', 'hears', 'hearth', //
+  'hearty', 'attach', 'strikes', 'stoke', 'stroked',
+  'strode', 'strove', 'breadth', 'breathy', 'breathed', 'breathes',
   'breather', 'overdone', 'blending', 'breeding', 'bleeping', 'bleating',
-  'alike', 'alice', 'loving', 'lining', 'liking', 'tables', 'tablet', 'piles',
-  'polls', 'pulls', 'cooking', 'choosing', 'prison', 'fainter', 'feinted',
-  'sever', 'severed', 'several', 'doing', 'doings', 'drying', 'dyeing',
+  'alike', 'alice', 'loving', 'lining', 'liking', 'tables', 'tablet',
+  'polls', 'pulls', 'cooking', 'choosing', 'prison', 'fainter',
+  'severed', 'several', 'doing', 'doings', 'drying', 'dyeing',
   'pulses', 'purse', 'inulin', 'homeless', 'painting', 'pairing', 'panning',
   'pinning', 'pining', 'pawning', 'shake', 'snack', 'sake', 'stake', 'snare',
   'snaked', 'emergence',
 };
+
+/// "Heat attack" and "heart attach": both words are real, but not together.
+final _heartAttack = _r(r'\bhear?t att?a(ck|ch|k)(?=(s|ed|ing)?\b)');
 
 /// Short words, and words that are often wrong in two places.
 const _spelling = {
@@ -73,6 +79,7 @@ const _spelling = {
 };
 
 String _withoutSlips(String plain) => plain
+    .replaceAll(_heartAttack, 'heart attack')
     .split(' ')
     .map((w) {
       if (_spelling[w] case final right?) return right;
@@ -137,6 +144,7 @@ final _signs = [
   _r('$_pain.{0,30}$_chest'),
   _r(r'\b(weight|sitting|something|brick|load) on (my|his|her|the) chest\b'),
   _r(r'\bout of my chest\b'),
+  _r(r'\bsevered\b'),
   _r(r'\b(clutch\w*|grabb\w*|holding) (my|his|her|their) chest\b'),
   _r(
     r'\b(squeez\w*|tight\w*|crush\w*|pressure|band)\b.{0,20}\b(ribs?|'

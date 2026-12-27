@@ -598,33 +598,42 @@ class HealthSync {
         (from) => sync.copyWith(checked: from),
       );
     }
+
+    // What is owed after a pause: only where it can be seen, and before going
+    // further back, as what is read there now is good.
+    var owed = sync.owed;
+    if (kind == HealthKind.heartRate && history) {
+      final looking = sync.look;
+      if (looking != null || owed && _mayLook(sync)) {
+        // The last 30 days were compared right after the pause. One day more, as
+        // above.
+        final until = looking ?? _today().addDays(2 - _daysBack);
+        if (until.compareTo(sync.first) > 0) {
+          final now = _now();
+          return piece(
+            until,
+            sync.first,
+            (from) => sync.copyWith(
+              // A pause from now on is owed again.
+              owed: looking == null ? false : null,
+              looked: looking == null ? now : null,
+              look: () => from.compareTo(sync.first) > 0 ? from : null,
+            ),
+          );
+        }
+        // Nothing is older than those 30 days yet.
+        owed = false;
+      }
+    }
+
     if (sync.first.compareTo(oldest) > 0) {
       return piece(
         sync.first,
         oldest,
-        (from) => sync.copyWith(first: from, checked: from),
+        (from) => sync.copyWith(first: from, checked: from, owed: owed),
       );
     }
-
-    // What is owed after a pause comes last, and only where it can be seen.
-    if (kind != HealthKind.heartRate || !history) return null;
-    final looking = sync.look;
-    if (looking == null && !(sync.owed && _mayLook(sync))) return null;
-    // The last 30 days were compared right after the pause. One day more, as
-    // above.
-    final until = looking ?? _today().addDays(2 - _daysBack);
-    if (until.compareTo(sync.first) <= 0) return null;
-    final now = _now();
-    return piece(
-      until,
-      sync.first,
-      (from) => sync.copyWith(
-        // A pause from now on is owed again.
-        owed: looking == null ? false : null,
-        looked: looking == null ? now : null,
-        look: () => from.compareTo(sync.first) > 0 ? from : null,
-      ),
-    );
+    return null;
   }
 
   bool _mayLook(KindSync sync) {

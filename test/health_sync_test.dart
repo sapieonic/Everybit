@@ -904,6 +904,34 @@ void main() {
       expect(await average(8), 70);
     });
 
+    test(
+      'is not looked for twice when history is allowed after a pause',
+      () async {
+        await connect();
+        for (var i = 0; i < 20; i++) {
+          later(const Duration(days: 3));
+          await sync.run();
+        }
+        expect((await state()).owed, isTrue);
+        looks();
+        // This day was read long ago. The other is still to come.
+        pulse('known', 26, 64);
+        pulse('far', 200, 61);
+        later(const Duration(days: 3));
+        source.history = HistoryAccess.on;
+        await sync.run();
+        expect(looks(), 1);
+        expect(await average(200), 61);
+        expect(await average(26), 64);
+        expect((await state()).owed, isFalse);
+        for (var i = 0; i < 9; i++) {
+          later(const Duration(days: 1));
+          await sync.run();
+        }
+        expect(looks(), 0);
+      },
+    );
+
     test('waits for the history permission', () async {
       source.history = HistoryAccess.on;
       await connect();

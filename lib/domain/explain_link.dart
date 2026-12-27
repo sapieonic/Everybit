@@ -55,7 +55,18 @@ AskedLink? askedLink(
       (tracker: null, tag: tag, name: tag, score: howMuchNamed(q, tag)),
   ].where((n) => n.score > 0).toList();
   if (named.isEmpty) return null;
-  final best = named.reduce((a, b) => b.score > a.score ? b : a);
+  // "Late coffee" is a better match for "after late coffee" than "Coffee" is.
+  final asked = nameWords(q);
+  int said(String name) => nameWords(name).intersection(asked).length;
+  int unsaid(String name) => nameWords(name).difference(asked).length;
+  final best = named.reduce((a, b) {
+    final order = [
+      b.score.compareTo(a.score),
+      said(b.name) - said(a.name),
+      unsaid(a.name) - unsaid(b.name),
+    ].firstWhere((c) => c != 0, orElse: () => 0);
+    return order > 0 ? b : a;
+  });
   // Only one can be compared. "Late coffee" doesn't name "Coffee" as well.
   final words = nameWords(best.name);
   final others = [
@@ -82,7 +93,11 @@ AskedLink? askedLink(
         Habit.rated(t.id, RegExp(r'\b(low|bad|poor)\b').hasMatch(q) ? 3 : 4),
       );
     case TrackerType.amount || TrackerType.words:
-      if (_time(question) case final minute?) {
+      // The "late" of "Late coffee" is part of its name, and no time.
+      final own = ' ${plainWords(best.name)} ';
+      final isNamed = own.trim().contains(' ') && ' $q '.contains(own);
+      if (_time(isNamed ? ' $q '.replaceAll(own, ' , ') : question)
+          case final minute?) {
         return compare(Habit.after(t.id, minute));
       }
       final any = compare(Habit.logged(t.id));

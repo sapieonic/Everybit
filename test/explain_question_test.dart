@@ -9,6 +9,7 @@ import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/meanings.dart';
 import 'package:everybit/domain/medicine.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'doses_test.dart' show medicine, schedule;
@@ -200,6 +201,7 @@ void main() {
       'How much coffee did I drink?',
       'Does coffee change my mood?',
       'Do I sleep worse after a late coffee?',
+      'Does coffee hurt my mood?',
       'Was I more active on Sunday?',
       'How many floors did I climb?',
       'Compare my numbers with last week',
@@ -377,6 +379,28 @@ void main() {
       ]) {
         expect(ask(words)?.withName, name, reason: words);
       }
+    });
+
+    test('prefers the tracker that has more of the words', () {
+      final t = SampleDays(last: last, count: 40);
+      final late = t.tracker('late_coffee', TrackerType.amount, unit: 'cup');
+      t.trackers.add(late);
+      for (var i = 1; i < 40; i++) {
+        if (i.isOdd) t.add(late, last.addDays(-i), 17, number: 1);
+      }
+      final r = askedLink(
+        'Do I sleep worse after late coffee?',
+        t.days,
+        t.trackers,
+      )!;
+      expect(r.name, 'Late coffee');
+      expect(r.result.withName, 'Late coffee');
+      expect(r.others, isEmpty);
+      expect((r.result.withHabit.count, r.result.withoutHabit.count), (20, 19));
+      expect(
+        askedLink('Do I sleep worse after coffee?', t.days, t.trackers)!.name,
+        'Coffee',
+      );
     });
 
     test('works for tags', () {

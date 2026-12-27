@@ -67,7 +67,9 @@ QuestionKind sortQuestion(
         : QuestionKind.doses;
   }
   // "Is it flu?", "What is ibuprofen?"
-  if (medicine || named && aboutDoses || !lookingBack && isAboutHealth(rest)) {
+  // In "Does coffee hurt my mood?" only the missing "mood" sounds like illness.
+  final ill = isAboutHealth(q) && isAboutHealth(rest);
+  if (medicine || named && aboutDoses || !lookingBack && ill) {
     return QuestionKind.doctor;
   }
   // "My son can't walk" is about no steps of yours.
