@@ -64,7 +64,7 @@ void main() {
       'days up', 'days down', 'days same', 'days tooEarly',
       'missing', 'one side', 'total', 'day', 'day missing',
       'whole total', 'whole average', 'whole days', 'whole missing',
-      'only yes', 'doubtful',
+      'only yes', 'doubtful', 'rare',
     ]) {
       expect(seen[kind], greaterThan(20), reason: '$kind in $seen');
     }
@@ -537,7 +537,11 @@ class _Check {
     }
     final clear = Comparison(a, b).isClear(atLeast: 5);
     final early = a.length < 5 || b.length < 5;
-    final doubtful = counts && Comparison(a, b).isDoubtful(atLeast: 5);
+    final done = [...a, ...b].where((v) => v.value == 1).length;
+    final rare = week && (done <= 5 || a.length + b.length - done <= 5);
+    if (counts && rare && clear) _saw('rare');
+    final doubtful =
+        counts && (Comparison(a, b).isDoubtful(atLeast: 5) || rare && clear);
     expect(t.contains('too few days to tell'), doubtful, reason: t);
     final Change wanted;
     if (counts) {

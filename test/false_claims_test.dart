@@ -1,8 +1,10 @@
 import 'dart:math';
 
 import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/explain.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
+import 'package:everybit/domain/statements.dart';
 import 'package:everybit/domain/trends.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -259,6 +261,43 @@ void main() {
             workout: workout,
           );
           expect(phases.claimed, lessThan(.06), reason: '$length in phases');
+        }
+      }
+    });
+
+    test('in Explain, a week with about five days a month is no change', () {
+      for (final length in [7, 14]) {
+        for (final workout in [true, false]) {
+          var claimed = 0;
+          for (var run = 0; run < _runs; run++) {
+            final s = SampleDays(last: today, count: _count)
+              ..entries.clear()
+              ..health.clear();
+            // In one go, every 24 to 31 days.
+            var left = random.nextInt(28);
+            for (var i = 0; i < _count; i++) {
+              if (--left < 0) left = 23 + random.nextInt(8);
+              final day = first.addDays(i);
+              if (workout) {
+                s.health[day] = {
+                  DayMetric.steps: 8000,
+                  if (left < 5) DayMetric.exerciseMinutes: 40,
+                };
+              } else if (left < 5) {
+                s.add(s.ateOut, day, 20, number: 1);
+              }
+            }
+            final said = StatementBook(s.days, s.trackers).over(
+              workout
+                  ? const HealthSubject(DayMetric.exerciseMinutes)
+                  : TrackerSubject(s.ateOut),
+              length,
+            );
+            if (said.any((x) => {Change.up, Change.down}.contains(x.change))) {
+              claimed++;
+            }
+          }
+          expect(claimed / _runs, lessThan(.03), reason: '$length $workout');
         }
       }
     });

@@ -393,9 +393,16 @@ class Trend {
       _ => ('Yes', 'days'),
     };
     final Comparison(:before, :after) = _yesNo?.fair ?? _daysDone;
-    String on(Group g) => '${g.values.where((v) => v == 1).length} of';
-    return '$what on ${on(before)} ${before.count} $which at the start, and on '
-        '${on(after)} ${after.count} at the end';
+    String on(Group g) =>
+        'on ${g.values.where((v) => v == 1).length} of ${g.count}';
+    // "0 of 0 days" would read like a no.
+    if (before.count == 0) {
+      return 'No answers at the start, and yes ${on(after)} $which at the end';
+    }
+    final start = '$what ${on(before)} $which at the start';
+    return after.count == 0
+        ? '$start, and no answers at the end'
+        : '$start, and ${on(after)} at the end';
   }
 
   static const doubt =
