@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
 import '../domain/period.dart';
-import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'insight_providers.dart';
 import 'period_charts.dart';
@@ -137,19 +136,11 @@ class PeriodView extends ConsumerWidget {
     PeriodSummary s,
     TodayPageNotifier page,
   ) {
-    FigureCard card(Figure f, {bool wide = false}) => FigureCard(
-      f,
-      chart: WeekChart(f, height: wide ? 56 : 44, onDay: page.openDayFromHere),
-    );
+    FigureCard card(Figure f, {bool wide = false}) =>
+        FigureCard(f, chart: WeekChart(f, height: wide ? 56 : 44));
     final sleep = s.ofHealth.where((f) => lookOf(f).$1 == Glyph.sleep);
     return [
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        child: Text(
-          s.headline,
-          style: Theme.of(context).textTheme.headlineSmall,
-        ),
-      ),
+      _headline(context, s),
       ..._back(s, page),
       DayStrip(s, onDay: page.openDayFromHere),
       for (final f in sleep) ...[_gap, card(f, wide: true)],
@@ -170,6 +161,8 @@ class PeriodView extends ConsumerWidget {
     TodayPageNotifier page,
     Figure figure,
   ) => [
+    // An empty calendar says the same.
+    if (!s.isEmpty) _headline(context, s),
     if (s.choices.length > 1) ...[
       const SizedBox(height: 4),
       FigurePicker(
@@ -194,6 +187,14 @@ class PeriodView extends ConsumerWidget {
       card: (f, {wide = false}) => FigureCard(f, chart: MonthChart(f)),
     ),
   ];
+
+  Widget _headline(BuildContext context, PeriodSummary s) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+    child: WholeWords(
+      s.headline,
+      style: Theme.of(context).textTheme.headlineSmall,
+    ),
+  );
 
   static const _gap = SizedBox(height: TileGrid.gap);
 
@@ -221,35 +222,31 @@ class PeriodView extends ConsumerWidget {
   }) {
     final isWeek = kind == PeriodKind.week;
     final doses = s.ofDoses;
-    final mood = s.trackers
-        .where(
-          (t) =>
-              t.type == TrackerType.rating &&
-              (Glyph.ofTracker(t) == Glyph.mood ||
-                  Glyph.forName(t.name) == Glyph.mood),
-        )
-        .firstOrNull;
+    final key = ChartKey([
+      ...s.ofTrackers,
+      ...s.ofHealth,
+      ?doses,
+    ], isWeek: isWeek);
     return [
-      if (mood != null)
-        if (s.moodDays(mood) case (:final best, :final hardest)) ...[
-          _gap,
-          TileGrid(
-            tiles: [
-              _MoodCard(
-                'Best ${best.day == null ? 'days' : 'day'}',
-                Icons.sentiment_very_satisfied_rounded,
-                best,
-                onDay: page.openDayFromHere,
-              ),
-              _MoodCard(
-                'Hardest ${hardest.day == null ? 'days' : 'day'}',
-                Icons.sentiment_dissatisfied_rounded,
-                hardest,
-                onDay: page.openDayFromHere,
-              ),
-            ],
-          ),
-        ],
+      if (s.moodDays case (:final best, :final hardest)) ...[
+        _gap,
+        TileGrid(
+          tiles: [
+            _MoodCard(
+              'Best ${best.day == null ? 'days' : 'day'}',
+              Icons.sentiment_very_satisfied_rounded,
+              best,
+              onDay: page.openDayFromHere,
+            ),
+            _MoodCard(
+              'Hardest ${hardest.day == null ? 'days' : 'day'}',
+              Icons.sentiment_dissatisfied_rounded,
+              hardest,
+              onDay: page.openDayFromHere,
+            ),
+          ],
+        ),
+      ],
       if (s.isEmpty && !s.isOver)
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 20, 4, 0),
@@ -261,6 +258,7 @@ class PeriodView extends ConsumerWidget {
         ),
       if (s.ofTrackers.isNotEmpty) ...[
         SectionTitle('Your trackers', detail: s.noteFor(s.ofTrackers)),
+        key,
         TileGrid(tiles: [for (final f in s.ofTrackers) card(f)]),
       ],
       if (s.silent.isNotEmpty && !s.isEmpty)
@@ -272,7 +270,7 @@ class PeriodView extends ConsumerWidget {
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
-      if (health.isNotEmpty || doses != null)
+      if (health.isNotEmpty || doses != null) ...[
         SectionTitle(
           doses == null
               ? 'From your Fitbit'
@@ -281,6 +279,8 @@ class PeriodView extends ConsumerWidget {
               : 'Fitbit and medicines',
           detail: s.noteFor([...health, ?doses]),
         ),
+        if (s.ofTrackers.isEmpty) key,
+      ],
       TileGrid(
         tiles: [
           for (final f in health) card(f),
@@ -420,46 +420,54 @@ class _Card extends StatelessWidget {
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: colour,
-    borderRadius: BorderRadius.circular(24),
-    clipBehavior: Clip.antiAlias,
-    child: InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 13, 10, 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(icon, size: 24, color: iconColour),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    name,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                      fontSize: 15,
-                      height: 1.27,
-                      letterSpacing: 0,
-                      color: ink,
-                    ),
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.bodyLarge
+        ?.copyWith(fontSize: 15, height: 1.27, letterSpacing: 0, color: ink);
+    return Material(
+      color: colour,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 13, 10, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(icon, size: 24, color: iconColour),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: oneColumn(context)
+                        ? WholeWords(name, style: style)
+                        : name.contains(' ')
+                        ? Text(
+                            name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: style,
+                          )
+                        // One long word would break in half the width.
+                        : FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Text(name, style: style),
+                          ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            ...children,
-          ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              ...children,
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
-/// One figure of a period: its number, its days, and at most two short lines.
+/// One figure of a period: its number, its days, and a few short lines.
 class FigureCard extends StatelessWidget {
   const FigureCard(this.figure, {super.key, required this.chart});
   final Figure figure;
@@ -476,28 +484,6 @@ class FigureCard extends StatelessWidget {
       letterSpacing: -.2,
       color: colours.on,
     );
-    final number = Text.rich(
-      TextSpan(
-        text: big,
-        style: bold(text.titleLarge)?.copyWith(
-          fontSize: 24,
-          height: 1.2,
-          letterSpacing: -.6,
-          color: colours.on,
-        ),
-        children: [
-          if (small != null)
-            TextSpan(
-              text: ' $small',
-              style: text.bodyLarge?.copyWith(
-                fontSize: 14,
-                letterSpacing: 0,
-                color: colours.on,
-              ),
-            ),
-        ],
-      ),
-    );
     return Semantics(
       container: true,
       child: _Card(
@@ -507,15 +493,40 @@ class FigureCard extends StatelessWidget {
         icon: glyph.icon,
         name: figure.name,
         children: [
-          if (oneColumn(context))
-            number
-          else
-            // "7 h 6 min a night" stays on one line in half the width.
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: number,
-            ),
+          // What follows the number moves below it where there is no room.
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.end,
+            spacing: 5,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  big,
+                  style: bold(text.titleLarge)?.copyWith(
+                    fontSize: 24,
+                    height: 1.2,
+                    letterSpacing: -.6,
+                    color: colours.on,
+                  ),
+                ),
+              ),
+              if (small != null)
+                Padding(
+                  // Puts both on one line of writing.
+                  padding: EdgeInsets.only(
+                    bottom: MediaQuery.textScalerOf(context).scale(2.5),
+                  ),
+                  child: Text(
+                    small,
+                    style: text.bodyLarge?.copyWith(
+                      fontSize: 14,
+                      letterSpacing: 0,
+                      color: colours.on,
+                    ),
+                  ),
+                ),
+            ],
+          ),
           const SizedBox(height: 10),
           Padding(padding: const EdgeInsets.only(right: 4), child: chart),
           const SizedBox(height: 8),
@@ -539,6 +550,8 @@ class _MoodCard extends StatelessWidget {
     final theme = Theme.of(context);
     final p = Palette.of(context);
     final day = of.day;
+    final title = bold(theme.textTheme.titleLarge)
+        ?.copyWith(fontSize: 20, height: 1.2);
     return MergeSemantics(
       child: Semantics(
         button: day != null,
@@ -551,11 +564,15 @@ class _MoodCard extends StatelessWidget {
           name: name,
           onTap: day == null ? null : () => onDay(day),
           children: [
-            Text(
-              of.title,
-              style: bold(theme.textTheme.titleLarge)
-                  ?.copyWith(fontSize: 20, height: 1.2),
-            ),
+            if (oneColumn(context))
+              WholeWords(of.title, style: title)
+            else
+              // "Wednesday" has to stay whole in half the width.
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(of.title, style: title),
+              ),
             Text(
               keepWhole(of.detail),
               maxLines: 3,

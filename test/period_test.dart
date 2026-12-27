@@ -145,9 +145,13 @@ void main() {
         ..add(s.water, dec(17), 9, number: 9000)
         ..add(s.water, dec(20), 9, number: 9000);
       final f = of(summary(s), 'tracker:water');
-      expect(f.big, ('2 L', 'a day'));
-      expect(f.lines, ['On 2 of 3 days', 'Last Mon–Wed: 1 L']);
-      expect(f.title, '2 L a day, on 2 days');
+      expect(f.big, ('2 L', 'a logged day'));
+      expect(f.lines, [
+        'On 2 of 3 days',
+        'Today so far: 250 ml',
+        'Last Mon–Wed: 1 L',
+      ]);
+      expect(f.title, '2 L a logged day');
       // Today is among the bars, and there it is told apart.
       expect(f.marks[3].isToday, isTrue);
       expect(f.marks[3].height, closeTo(.1, 1e-9));
@@ -177,7 +181,7 @@ void main() {
         s.add(s.coffee, dec(d), 8, number: d < 14 ? 1 : 2);
       }
       final f = of(summary(s, period: lastWeek), 'tracker:coffee');
-      expect(f.big, ('2 cups', 'a day'));
+      expect(f.big, ('2 cups', 'a logged day'));
       expect(f.lines, ['On 2 of 7 days', 'Week before: 1']);
     });
 
@@ -188,6 +192,7 @@ void main() {
         s.add(s.coffee, dec(d), 8, number: 2);
       }
       final f = of(summary(s, period: lastWeek), 'tracker:coffee');
+      expect(f.big, ('2 cups', 'a day'));
       // A total only where each day has a part in it.
       expect(f.lines, ['14 cups in all', 'Week before: 2 on 1 day']);
     });
@@ -222,13 +227,37 @@ void main() {
         ..add(coffee, dec(17), 9, number: 1)
         ..add(coffee, dec(18), 9, number: 1);
       final p = summary(s, period: lastWeek, trackers: [water, coffee]);
-      expect(of(p, 'tracker:water').lines, ['Goal met 2 of 3 logged']);
+      expect(of(p, 'tracker:water').lines, [
+        'Goal: at least 2 L, met 2 of 3 logged',
+      ]);
       expect(of(p, 'tracker:water').title, 'Goal met on 2 of 3 logged days');
-      expect(of(p, 'tracker:coffee').lines, ['Goal met 3 of 4 logged']);
+      expect(of(p, 'tracker:coffee').lines, [
+        'Goal: at most 2 cups, kept 3 of 4 logged',
+      ]);
       expect(
         p.headline,
         'You stayed within your coffee goal on 3 of the 4 days you logged it',
       );
+      // Today can still reach it, so there is nothing to count yet.
+      s.add(water, today, 9, number: 500);
+      expect(of(summary(s, trackers: [water]), 'tracker:water').lines, [
+        'Goal: at least 2 L',
+        'Last Mon–Wed: 2.17 L',
+      ]);
+    });
+
+    test('a clear change is named on its card, a small one is not', () {
+      List<String> lines(double now) {
+        final s = blank();
+        for (var d = 7; d <= 20; d++) {
+          // Not the same each day, as no one is.
+          s.add(s.water, dec(d), 9, number: (d < 14 ? 1000 : now) + d % 3 * 50);
+        }
+        return of(summary(s, period: lastWeek), 'tracker:water').lines;
+      }
+
+      expect(lines(2000).last, 'Week before: 1.05 L, a clear change');
+      expect(lines(1010).last, 'Week before: 1.05 L');
     });
 
     test('today alone is shown as today', () {
@@ -268,7 +297,8 @@ void main() {
       // logged too.
       expect(f.lines, ['Answered 3 of 7']);
       expect(f.marks.map((m) => m.dots), [
-        [true], [false], <bool>[], <bool>[], [true], <bool>[], <bool>[], //
+        [Dot.done], [Dot.notDone], <Dot>[], <Dot>[], //
+        [Dot.done], <Dot>[], <Dot>[],
       ]);
       expect(f.marks.map((m) => m.short), [
         'Yes', 'No', null, null, 'Yes', null, null, //
@@ -331,6 +361,42 @@ void main() {
       expect(f.lines, ['On 3 of 7 days', 'Week before: 1']);
     });
 
+    test('the tags used most are named', () {
+      List<String> lines(List<List<String>> tags) {
+        final s = blank();
+        for (final (i, t) in tags.indexed) {
+          s.add(s.meals, dec(14 + i), 13, words: 'Dosa', tags: t);
+        }
+        // Not of this week.
+        s.add(s.meals, dec(21), 13, words: 'Dosa', tags: ['new', 'new']);
+        return of(summary(s, period: lastWeek), 'tracker:meals').lines;
+      }
+
+      expect(
+        lines([
+          ['late', 'outside food'],
+          ['outside food', 'late', 'shared'],
+          ['outside food'],
+        ]),
+        ['On 3 of 7 days', 'Often: outside food, late'],
+      );
+      // Once is not often.
+      expect(
+        lines([
+          ['late'],
+          [],
+        ]).last,
+        'Tags: late',
+      );
+      expect(
+        lines([
+          ['a', 'b', 'c'],
+        ]),
+        ['On 1 of 7 days'],
+      );
+      expect(lines([[]]), ['On 1 of 7 days']);
+    });
+
     test('a hidden tracker has no card, but its entries still count', () {
       final s = blank();
       s
@@ -372,7 +438,11 @@ void main() {
       expect(sleep.lines, ['On 2 of 4 nights', 'Last Mon–Thu: 6 h 50 min']);
       final steps = of(p, 'health:steps');
       expect(steps.big, ('7,000', 'a day'));
-      expect(steps.lines, ['On 2 of 3 days', 'Last Mon–Wed: 5,000']);
+      expect(steps.lines, [
+        'On 2 of 3 days',
+        'Today so far: 100 steps',
+        'Last Mon–Wed: 5,000',
+      ]);
       expect(steps.marks[4].value, isNull);
       expect(
         p.noteFor(p.ofHealth),
@@ -530,8 +600,8 @@ void main() {
         ),
       ).ofDoses!;
       expect(f.big, ('4 of 6', 'taken'));
-      expect(f.lines, ['1 not marked, 1 skipped']);
-      expect(f.marks[3].dots, [true, false]);
+      expect(f.lines, ['1 not marked on Thu, 1 skipped on Fri']);
+      expect(f.marks[3].dots, [Dot.done, Dot.notDone]);
       expect(f.marks.map((m) => m.short), [
         null, null, '2/2', '1/2', '1/2', null, null, //
       ]);
@@ -550,8 +620,33 @@ void main() {
         ),
       ).ofDoses!;
       expect(f.big, ('6 of 6', 'taken'));
-      expect(f.lines, ['Last Mon–Wed: 2 of 6']);
-      expect(f.marks[3].dots, [false, false]);
+      expect(f.lines, [
+        'Today so far: 0 of 1 taken',
+        '1 more due today',
+        'Last Mon–Wed: 2 of 6',
+      ]);
+      expect(f.marks[3].dots, [Dot.notDone, Dot.later]);
+      expect(f.marks[3].spoken, '0 of 1 taken, 1 more due');
+      expect(f.marks[3].short, '0/1');
+    });
+
+    test('nothing is missed while no dose of today is due', () {
+      final f = summary(
+        blank(),
+        now: dec(24),
+        doses: dosesOn(
+          today,
+          medicines: [medicine('iron')],
+          schedules: [schedule('iron', today)],
+          doses: const [],
+          now: DateTime.utc(2026, 12, 24),
+        ),
+      ).ofDoses!;
+      expect(f.big, ('2', 'due today'));
+      expect(f.lines, isEmpty);
+      expect(f.marks[3].dots, [Dot.later, Dot.later]);
+      expect(f.marks[3].spoken, '2 due');
+      expect(f.marks[3].short, isNull);
     });
 
     test('too many doses a day for dots become bars', () {
@@ -685,7 +780,7 @@ void main() {
         s.add(s.mood, dec(d), 20, number: v);
       }
       s.health[dec(18)] = {DayMetric.asleepMinutes: 493};
-      return summary(s, period: period ?? lastWeek).moodDays(s.mood);
+      return summary(s, period: period ?? lastWeek).moodDays;
     }
 
     test('with the night before, when there is one', () {
@@ -721,6 +816,33 @@ void main() {
       final thisWeek = Period.week(today, firstWeekday: _monday);
       expect(days({21: 2, 22: 5, 24: 1}, period: thisWeek), isNull);
       expect(days({21: 2, 22: 5, 23: 3, 24: 1}, period: thisWeek), isNotNull);
+    });
+
+    test('only for a name that is surely good, whatever its icon', () {
+      bool found(String name, {TrackerType type = TrackerType.rating}) {
+        final s = blank();
+        final t = s
+            .tracker('own', type)
+            .copyWith(name: name, icon: const Value('mood'));
+        for (final (d, v) in [(14, 2.0), (16, 3.0), (18, 5.0)]) {
+          s.add(t, dec(d), 20, number: v);
+        }
+        return summary(s, period: lastWeek, trackers: [t]).moodDays != null;
+      }
+
+      for (final name in ['Mood', ' my MOOD ', 'Happiness', 'Well-being']) {
+        expect(found(name), isTrue, reason: name);
+      }
+      for (final name in [
+        'Low mood',
+        'Bad mood',
+        'Mood swings',
+        'Feeling anxious',
+        'Stress',
+      ]) {
+        expect(found(name), isFalse, reason: name);
+      }
+      expect(found('Mood', type: TrackerType.amount), isFalse);
     });
   });
 
