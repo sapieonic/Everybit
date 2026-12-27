@@ -4,21 +4,38 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
+import '../domain/health.dart';
 import '../domain/period.dart';
 import 'common.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
-/// Your own entries, the Fitbit's numbers and medicines each have a colour. It
-/// only helps to find your way: every one of them has its name next to it.
-Color figureColour(BuildContext context, Figure f) => switch (f) {
-  DoseFigure() => Palette.of(context)[Hue.lagoon].deep,
-  _ when f.id.startsWith('health:') => Palette.of(context)[Hue.iris].deep,
-  _ => Theme.of(context).colorScheme.primary,
-};
+/// The icon and the colour of a figure. Its name is always next to them.
+(Glyph, Hue) lookOf(Figure f) {
+  final glyph = switch (f) {
+    DoseFigure() => Glyph.pill,
+    WorkoutFigure() => Glyph.gym,
+    LoggedFigure() => Glyph.check,
+    AverageFigure(health: DayMetric.asleepMinutes) => Glyph.sleep,
+    AverageFigure(health: DayMetric.steps) => Glyph.walk,
+    AverageFigure(health: DayMetric.restingHeartRate) => Glyph.heart,
+    _ => Glyph.ofTracker(f.tracker!),
+  };
+  // Workouts stand beside sleep, which has the colour of the dumbbell.
+  return (glyph, f is WorkoutFigure ? Hue.honey : glyph.hue);
+}
+
+HueColours coloursOf(BuildContext context, Figure f) =>
+    Palette.of(context)[lookOf(f).$2];
+
+/// The heaviest weight, for numbers.
+TextStyle? bold(TextStyle? s) => s?.copyWith(
+  fontWeight: FontWeight.w700,
+  fontVariations: const [FontVariation.weight(700)],
+);
 
 /// Seven days side by side leave little room, so text in them grows less than
-/// elsewhere, as in the calendar for choosing a day. The same numbers stand in
-/// full size in the sentences around them.
+/// elsewhere, as in the calendar for choosing a day.
 Widget _tight(Widget child) =>
     MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child);
 
@@ -49,19 +66,36 @@ class DayStrip extends StatelessWidget {
   final ValueChanged<LocalDay> onDay;
 
   @override
-  Widget build(BuildContext context) => _tight(
-    Row(
+  Widget build(BuildContext context) => PlainCard(
+    padding: const EdgeInsets.fromLTRB(4, 6, 4, 11),
+    child: Column(
       children: [
-        for (final day in summary.period.days)
-          Expanded(child: _day(context, day)),
+        _tight(
+          Row(
+            children: [
+              for (final day in summary.period.days)
+                Expanded(child: _day(context, day)),
+            ],
+          ),
+        ),
+        ExcludeSemantics(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            child: Text(
+              'Under each day: how many things you logged',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        ),
       ],
     ),
   );
 
   Widget _day(BuildContext context, LocalDay day) {
-    final theme = Theme.of(context);
-    final p = Palette.of(context);
-    final small = theme.textTheme.bodySmall;
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    final small = text.bodySmall?.copyWith(fontSize: 13);
     final future = day.compareTo(summary.today) > 0;
     final isToday = day == summary.today;
     final n = summary.loggedOn(day);
@@ -71,7 +105,7 @@ class DayStrip extends StatelessWidget {
       detail: n == 0 ? 'nothing logged' : '$n logged',
       onDay: onDay,
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 5),
         child: Column(
           children: [
             Text(_letter(day), style: small),
@@ -82,14 +116,18 @@ class DayStrip extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: n > 0 ? p.tint : null,
-                border: isToday
-                    ? Border.all(color: theme.colorScheme.primary, width: 2)
+                color: isToday
+                    ? scheme.primary
+                    : n > 0
+                    ? Palette.of(context).tint
                     : null,
               ),
               child: _Fitted(
                 '${day.date.day}',
-                future ? small : theme.textTheme.titleMedium,
+                (future ? text.bodySmall : text.titleMedium)?.copyWith(
+                  fontSize: 16,
+                  color: isToday ? scheme.onPrimary : null,
+                ),
               ),
             ),
             const SizedBox(height: 4),
@@ -131,7 +169,7 @@ class DayButton extends StatelessWidget {
       onTap: open,
       excludeSemantics: true,
       child: InkWell(
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(13),
         onTap: open,
         child: child,
       ),
@@ -139,21 +177,22 @@ class DayButton extends StatelessWidget {
   }
 }
 
-/// A figure on each day of a week. A screen reader reads it as one sentence;
-/// the days to open are in [DayStrip].
+/// A figure on each day of a week, on a card of its colour. A screen reader
+/// reads it as one sentence; the days to open are in [DayStrip].
 class WeekChart extends StatelessWidget {
-  const WeekChart(this.figure, {super.key, required this.onDay});
+  const WeekChart(
+    this.figure, {
+    super.key,
+    required this.onDay,
+    this.height = 44,
+  });
   final Figure figure;
   final ValueChanged<LocalDay> onDay;
-
-  /// The tallest bar, and the room for a number above it.
-  static const _bar = 48.0;
-  static const _height = _bar + 22;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
-    final p = Palette.of(context);
-    final small = Theme.of(context).textTheme.bodySmall;
+    final colours = coloursOf(context, figure);
     final marks = figure.marks;
     final said = [
       for (final m in marks)
@@ -161,235 +200,170 @@ class WeekChart extends StatelessWidget {
           '${m.isToday ? 'Today' : DateFormat('EEEE').format(m.day.date)}: '
               '${m.spoken}',
     ];
-    final goal = switch (figure) {
-      AverageFigure(:final goal) => goal,
-      _ => null,
-    };
-    final top = [
-      ?goal,
-      for (final m in marks) ?m.value,
-    ].fold(0.0, (a, b) => max(a, b));
-    final colour = figureColour(context, figure);
+    final letter = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(fontSize: 12, height: 1.25, color: colours.on);
     return Semantics(
       label: '${figure.name}, day by day. ${said.join('. ')}.',
       container: true,
       excludeSemantics: true,
       child: _tight(
-        Column(
-          children: [
-            SizedBox(
-              height: figure.shape == FigureShape.ticks ? 40 : _height,
-              child: CustomPaint(
-                painter: switch (figure.shape) {
-                  FigureShape.ticks => null,
-                  FigureShape.bars => _Goal(
-                    goal == null ? null : goal / top * _bar,
-                    base: p.line,
-                    dashes: p.soft,
-                  ),
-                  FigureShape.line => _Course([
-                    for (final m in marks) m.value == null ? null : _y(m),
-                  ], colour),
-                },
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (final m in marks)
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: m.isFuture ? null : () => onDay(m.day),
-                          child: switch (figure.shape) {
-                            FigureShape.bars => _column(context, m, top),
-                            FigureShape.line => _dot(context, m),
-                            FigureShape.ticks => Center(
-                              child: _tick(context, m),
-                            ),
-                          },
-                        ),
-                      ),
-                  ],
-                ),
-              ),
+        CustomPaint(
+          foregroundPainter: switch (figure) {
+            AverageFigure(:final goalHeight?) => _GoalLine(
+              height * (1 - goalHeight),
+              colours.deep,
             ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                for (final m in marks)
-                  Expanded(
-                    child: Text(
-                      _letter(m.day),
-                      textAlign: TextAlign.center,
-                      style: m.isToday
-                          ? Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(fontSize: 13)
-                          : small,
+            _ => null,
+          },
+          child: Row(
+            children: [
+              for (final m in marks)
+                Expanded(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: m.isFuture ? null : () => onDay(m.day),
+                    child: Column(
+                      children: [
+                        SizedBox(
+                          height: height,
+                          child: Align(
+                            alignment: Alignment.bottomCenter,
+                            child: _mark(m, colours.deep),
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          _letter(m.day),
+                          style: m.isToday ? bold(letter) : letter,
+                        ),
+                      ],
                     ),
                   ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// How high the dot of [m] is. The lowest stays clear of the letters.
-  static double _y(DayMark m) => 8 + m.level * (_bar - 12);
-
-  /// Filled for a value that is final, only outlined for a day that isn't over.
-  BoxDecoration _fill(BuildContext context, DayMark m, {BorderRadius? round}) {
-    final colour = figureColour(context, figure);
-    final open = m.isToday && figure.grows;
-    return BoxDecoration(
-      shape: round == null ? BoxShape.circle : BoxShape.rectangle,
-      borderRadius: round,
-      color: open ? Theme.of(context).colorScheme.surface : colour,
-      border: open ? Border.all(color: colour, width: 2) : null,
-    );
-  }
-
-  Widget _number(BuildContext context, DayMark m) {
-    final text = Theme.of(context).textTheme;
-    return _Fitted(
-      m.short ?? (m.isFuture ? '' : '–'),
-      m.short == null
-          ? text.bodySmall
-          : text.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurface,
-            ),
-    );
-  }
-
-  Widget _column(BuildContext context, DayMark m, double top) => Column(
-    mainAxisAlignment: MainAxisAlignment.end,
-    children: [
-      Flexible(
-        // Keeps the line of the goal from running through a number.
-        child: ColoredBox(
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
-          child: _number(context, m),
-        ),
-      ),
-      const SizedBox(height: 2),
-      if (m.value case final v?)
-        Container(
-          width: 18,
-          // The smallest amount is still something.
-          height: top == 0 ? 4 : max(4, v / top * _bar),
-          decoration: _fill(
-            context,
-            m,
-            round: const BorderRadius.vertical(top: Radius.circular(5)),
+                ),
+            ],
           ),
         ),
-    ],
-  );
-
-  Widget _dot(BuildContext context, DayMark m) => Column(
-    mainAxisAlignment: MainAxisAlignment.end,
-    children: [
-      Flexible(child: _number(context, m)),
-      if (m.value != null) ...[
-        const SizedBox(height: 2),
-        Container(width: 10, height: 10, decoration: _fill(context, m)),
-        SizedBox(height: _y(m) - 5),
-      ],
-    ],
-  );
-
-  Widget _tick(BuildContext context, DayMark m) {
-    final scheme = Theme.of(context).colorScheme;
-    if (m.value == null) return _number(context, m);
-    final done = m.value == 1;
-    return Container(
-      width: 32,
-      height: 32,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: done ? figureColour(context, figure) : null,
-        border: done
-            ? null
-            : Border.all(color: Palette.of(context).edge, width: 1.5),
       ),
-      child: done
-          ? Icon(Icons.check, size: 20, color: scheme.surface)
-          : _number(context, m),
     );
   }
-}
 
-/// The line that bars stand on, and a dashed one at the goal.
-class _Goal extends CustomPainter {
-  _Goal(this.height, {required this.base, required this.dashes});
-  final double? height;
-  final Color base;
-  final Color dashes;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawLine(
-      Offset(0, size.height),
-      Offset(size.width, size.height),
-      Paint()..color = base,
-    );
-    if (height case final h?) {
-      final paint = Paint()
-        ..color = dashes
-        ..strokeWidth = 1.5;
-      final y = size.height - h;
-      for (var x = 0.0; x < size.width; x += 10) {
-        canvas.drawLine(Offset(x, y), Offset(min(x + 6, size.width), y), paint);
-      }
+  Widget _mark(DayMark m, Color colour) {
+    if (m.isFuture) return const SizedBox();
+    if (m.value == null) {
+      return Container(width: 14, height: 3, color: colour);
     }
+    if (figure.shape == FigureShape.dots) {
+      const gap = 3.0;
+      final n = m.dots.length;
+      final size = min(16.0, (height - gap * (n - 1)) / n);
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        spacing: gap,
+        children: [
+          // From the bottom up, as bars grow.
+          for (final done in m.dots.reversed)
+            Container(
+              width: size,
+              height: size,
+              decoration: _fill(colour, hollow: !done, round: size),
+            ),
+        ],
+      );
+    }
+    return Container(
+      width: 14,
+      // The smallest amount is still something.
+      height: max(5, m.height * height),
+      // Only outlined on a day that isn't over.
+      decoration: _fill(colour, hollow: m.isToday && figure.grows, round: 4),
+    );
   }
 
-  @override
-  bool shouldRepaint(_Goal old) =>
-      old.height != height || old.base != base || old.dashes != dashes;
+  static BoxDecoration _fill(
+    Color colour, {
+    required bool hollow,
+    required double round,
+  }) => BoxDecoration(
+    borderRadius: BorderRadius.circular(round),
+    color: hollow ? null : colour,
+    border: hollow ? Border.all(color: colour, width: 2) : null,
+  );
 }
 
-/// Joins the dots of days next to each other. The line stops where a day is
-/// missing.
-class _Course extends CustomPainter {
-  _Course(this.heights, this.colour);
-
-  /// Above the bottom, or null for a missing day.
-  final List<double?> heights;
+/// A dashed line at the goal.
+class _GoalLine extends CustomPainter {
+  _GoalLine(this.y, this.colour);
+  final double y;
   final Color colour;
 
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = colour
-      ..strokeWidth = 2;
-    final width = size.width / heights.length;
-    for (var i = 1; i < heights.length; i++) {
-      if ((heights[i - 1], heights[i]) case (final a?, final b?)) {
-        canvas.drawLine(
-          Offset((i - .5) * width, size.height - a),
-          Offset((i + .5) * width, size.height - b),
-          paint,
-        );
-      }
+      ..strokeWidth = 1.5;
+    for (var x = 0.0; x < size.width; x += 9) {
+      canvas.drawLine(Offset(x, y), Offset(min(x + 5, size.width), y), paint);
     }
   }
 
   @override
-  bool shouldRepaint(_Course old) =>
-      old.colour != colour || old.heights.join() != heights.join();
+  bool shouldRepaint(_GoalLine old) => old.y != y || old.colour != colour;
 }
 
-/// How strongly a day of the calendar is coloured: four steps, light enough
-/// that the text on them can be read.
-Color calendarColour(BuildContext context, Figure f, double level) =>
-    Color.lerp(
-      Theme.of(context).colorScheme.surface,
-      figureColour(context, f),
-      const [.12, .24, .36, .48][min(3, (level * 4).floor())],
-    )!;
+/// A figure on each day of a month, too small for numbers or to tap. The
+/// calendar has those.
+class MonthChart extends StatelessWidget {
+  const MonthChart(this.figure, {super.key});
+  final Figure figure;
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+    size: const Size(double.infinity, 34),
+    painter: _MonthBars(figure, coloursOf(context, figure).deep),
+  );
+}
+
+class _MonthBars extends CustomPainter {
+  _MonthBars(this.figure, this.colour);
+  final Figure figure;
+  final Color colour;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final slot = size.width / figure.marks.length;
+    final width = min(slot * .77, 8.0);
+    final full = Paint()..color = colour;
+    // Fainter on a day that isn't over.
+    final open = Paint()..color = colour.withValues(alpha: .55);
+    for (final (i, m) in figure.marks.indexed) {
+      if (m.isFuture) continue;
+      final height = max(m.value == null ? 1.5 : 2.5, m.height * size.height);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(i * slot, size.height - height, width, height),
+          Radius.circular(min(1.5, height / 2)),
+        ),
+        m.isToday && figure.grows ? open : full,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MonthBars old) =>
+      old.figure != figure || old.colour != colour;
+}
+
+/// The four steps of the calendar, from little to much, and the text on them.
+(Color, Color) calendarColours(BuildContext context, Hue hue, int step) {
+  final c = Palette.of(context)[hue];
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  return switch (step) {
+    0 => (c.pale, c.on),
+    1 => (c.block, c.on),
+    2 => (c.strong, c.on),
+    _ => (c.deep, dark ? Theme.of(context).colorScheme.surface : Colors.white),
+  };
+}
 
 /// A month with one figure on each day, as a number and as a colour.
 class MonthCalendar extends StatelessWidget {
@@ -409,35 +383,58 @@ class MonthCalendar extends StatelessWidget {
     final firstWeekday = MaterialLocalizations.of(context).firstDayOfWeekIndex;
     final empty = (marks.first.day.date.weekday - firstWeekday) % 7;
     final rows = ((empty + marks.length) / 7).ceil();
-    final small = Theme.of(context).textTheme.bodySmall;
-    return _tight(
-      Column(
+    final text = Theme.of(context).textTheme;
+    const inset = EdgeInsets.symmetric(horizontal: 11);
+    return PlainCard(
+      radius: 28,
+      padding: const EdgeInsets.fromLTRB(3, 14, 3, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ExcludeSemantics(
-            child: Row(
+          Padding(
+            padding: inset,
+            child: Text(
+              figure.title,
+              style: text.titleMedium?.copyWith(fontSize: 18),
+            ),
+          ),
+          const SizedBox(height: 10),
+          _tight(
+            Column(
               children: [
-                for (var i = 0; i < 7; i++)
-                  Expanded(
-                    child: Text(
-                      _letter(marks.first.day.addDays(i - empty)),
-                      textAlign: TextAlign.center,
-                      style: small,
-                    ),
+                ExcludeSemantics(
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < 7; i++)
+                        Expanded(
+                          child: Text(
+                            _letter(marks.first.day.addDays(i - empty)),
+                            textAlign: TextAlign.center,
+                            style: text.bodySmall?.copyWith(fontSize: 13),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                for (var r = 0; r < rows; r++)
+                  Row(
+                    children: [
+                      for (var i = r * 7 - empty; i < (r + 1) * 7 - empty; i++)
+                        Expanded(
+                          child: i < 0 || i >= marks.length
+                              ? const SizedBox()
+                              : _cell(context, marks[i]),
+                        ),
+                    ],
                   ),
               ],
             ),
           ),
-          const SizedBox(height: 4),
-          for (var r = 0; r < rows; r++)
-            Row(
-              children: [
-                for (var i = r * 7 - empty; i < (r + 1) * 7 - empty; i++)
-                  Expanded(
-                    child: i < 0 || i >= marks.length
-                        ? const SizedBox()
-                        : _cell(context, marks[i]),
-                  ),
-              ],
+          if (CalendarKey.isNeededFor(figure))
+            Padding(
+              padding: inset.copyWith(top: 8),
+              child: CalendarKey(figure),
             ),
         ],
       ),
@@ -445,52 +442,71 @@ class MonthCalendar extends StatelessWidget {
   }
 
   Widget _cell(BuildContext context, DayMark m) {
-    final theme = Theme.of(context);
-    final text = theme.textTheme;
+    final text = Theme.of(context).textTheme;
     // A no is written, and not coloured like a small yes.
     final coloured =
-        m.value != null && !(figure.shape == FigureShape.ticks && m.value == 0);
+        m.value != null && !(figure.shape == FigureShape.dots && m.value == 0);
+    final (fill, ink) = coloured
+        ? calendarColours(context, lookOf(figure).$2, m.step)
+        : (null, Palette.of(context).soft);
+    final small = text.bodySmall?.copyWith(
+      fontSize: 12,
+      height: 1.25,
+      color: ink,
+    );
+    final day = Container(
+      decoration: BoxDecoration(
+        color: fill,
+        borderRadius: BorderRadius.circular(m.isToday ? 10 : 13),
+        border: coloured
+            ? null
+            : Border.all(color: Palette.of(context).line, width: 1.5),
+      ),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: _Fitted(
+              '${m.day.date.day}',
+              (m.isFuture ? text.bodySmall : text.titleMedium)?.copyWith(
+                fontSize: 16,
+                height: 1.2,
+                color: ink,
+              ),
+            ),
+          ),
+          if (m.short case final s?)
+            Flexible(child: _Fitted(s, m.isToday ? bold(small) : small)),
+        ],
+      ),
+    );
     return DayButton(
       day: m.day,
       today: today,
       detail: m.spoken,
       onDay: onDay,
-      child: Container(
-        height: 48,
-        margin: const EdgeInsets.all(1.5),
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        decoration: BoxDecoration(
-          color: coloured ? calendarColour(context, figure, m.level) : null,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: m.isToday
-                ? theme.colorScheme.primary
-                : m.isFuture
-                ? theme.colorScheme.surface
-                : Palette.of(context).line,
-            width: m.isToday ? 2 : 1,
-          ),
-        ),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            Flexible(
-              child: _Fitted(
-                '${m.day.date.day}',
-                // The softer text can't be read well on every colour.
-                coloured
-                    ? text.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurface,
-                      )
-                    : text.bodySmall,
+      child: SizedBox(
+        height: 52,
+        // The ring around today takes the space between the days.
+        child: m.isToday
+            ? Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: Theme.of(context).colorScheme.primary,
+                    width: 2,
+                  ),
+                ),
+                child: day,
+              )
+            : Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 1.5,
+                  vertical: 2,
+                ),
+                child: day,
               ),
-            ),
-            if (m.short case final s?)
-              Flexible(
-                child: _Fitted(s, text.titleSmall?.copyWith(fontSize: 13)),
-              ),
-          ],
-        ),
       ),
     );
   }
@@ -501,6 +517,8 @@ class CalendarKey extends StatelessWidget {
   const CalendarKey(this.figure, {super.key});
   final Figure figure;
 
+  static bool isNeededFor(Figure f) => f is DoseFigure || f.ends != null;
+
   @override
   Widget build(BuildContext context) {
     final small = Theme.of(context).textTheme.bodySmall;
@@ -510,27 +528,25 @@ class CalendarKey extends StatelessWidget {
         style: small,
       );
     }
-    final ends = figure.ends;
-    if (ends == null) return const SizedBox();
+    final ends = figure.ends!;
     return MergeSemantics(
       child: Wrap(
         crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 6,
+        spacing: 8,
         runSpacing: 4,
         children: [
           Text(ends.$1, style: small, semanticsLabel: 'From ${ends.$1}'),
           Row(
             mainAxisSize: MainAxisSize.min,
+            spacing: 4,
             children: [
-              for (final level in const [0.0, .3, .6, 1.0])
+              for (var step = 0; step < 4; step++)
                 Container(
-                  width: 18,
-                  height: 14,
-                  margin: const EdgeInsets.only(right: 2),
+                  width: 22,
+                  height: 16,
                   decoration: BoxDecoration(
-                    color: calendarColour(context, figure, level),
-                    borderRadius: BorderRadius.circular(4),
-                    border: Border.all(color: Palette.of(context).line),
+                    color: calendarColours(context, lookOf(figure).$2, step).$1,
+                    borderRadius: BorderRadius.circular(5),
                   ),
                 ),
             ],

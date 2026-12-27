@@ -26,7 +26,8 @@ import 'trends.dart';
 //   The night and the resting heart rate of today are final, so they count.
 // - An unfinished period is compared with as many days at the start of the one
 //   before. It is called higher or lower only by the test that Trends uses.
-//   Otherwise both numbers are shown, and that is all.
+//   Otherwise both numbers are shown, and that is all. Totals are shown next
+//   to each other only when about as many days could count towards both.
 
 enum PeriodKind {
   week('week'),
@@ -78,32 +79,30 @@ class Period {
     PeriodKind.month => Period.month(first.addDays(-1)),
   };
 
-  /// "This week, 20 to 26 Dec", "Last month, November" or "October 2025".
-  String title(LocalDay today) {
-    final now = today.date.year;
-    final String dates;
+  /// "20 to 26 December" or "December 2026".
+  String dates(LocalDay today) {
     if (kind == PeriodKind.month) {
-      dates = DateFormat(first.date.year == now ? 'MMMM' : 'MMMM y')
-          .format(first.date);
-    } else {
-      final (a, b) = (first.date, last.date);
-      final from = a.year != b.year
-          ? 'd MMM y'
-          : a.month != b.month
-          ? 'd MMM'
-          : 'd';
-      final to = a.year != b.year || b.year != now ? 'd MMM y' : 'd MMM';
-      dates =
-          '${DateFormat(from).format(a)} to '
-          '${DateFormat(to).format(b)}';
+      return DateFormat('MMMM y').format(first.date);
     }
-    if (contains(today)) return 'This ${kind.word}, $dates';
+    final (a, b) = (first.date, last.date);
+    final year = b.year == today.date.year && a.year == b.year ? '' : ' y';
+    final (from, to) = a.year != b.year
+        ? ('d MMM y', 'd MMM y')
+        : a.month != b.month
+        ? ('d MMM', 'd MMM$year')
+        : ('d', 'd MMMM$year');
+    return '${DateFormat(from).format(a)} to ${DateFormat(to).format(b)}';
+  }
+
+  /// "This week" or "Last month", and null for one further back.
+  String? near(LocalDay today) {
+    if (contains(today)) return 'This ${kind.word}';
     final next = last.addDays(1);
     final isLast = switch (kind) {
       PeriodKind.week => Period._(kind, next, next.addDays(6)),
       PeriodKind.month => Period.month(next),
     }.contains(today);
-    return isLast ? 'Last ${kind.word}, $dates' : dates;
+    return isLast ? 'Last ${kind.word}' : null;
   }
 
   static int _daysIn(int year, int month) =>
@@ -199,11 +198,22 @@ class PeriodSummary {
   List<DailySummary> _earlier(int n) =>
       isOver ? _before : _before.take(n).toList();
 
-  /// Names those days: "First 3 days of the week before".
+  /// Names those days: "Week before", "Last Mon–Thu" or "1 to 25 Nov".
   String _earlierName(int n) {
-    final before = '${period.kind.word} before';
-    if (isOver || n >= _before.length) return _capital(before);
-    return n == 1 ? 'First day of the $before' : 'First $n days of the $before';
+    final isWeek = period.kind == PeriodKind.week;
+    if (isOver && isWeek) return 'Week before';
+    final first = _before.first.day.date;
+    if (isOver || n >= _before.length) {
+      return isWeek ? 'Last week' : DateFormat('MMMM').format(first);
+    }
+    final last = _before[n - 1].day.date;
+    String day(DateTime d, String format) => DateFormat(format).format(d);
+    return switch ((isWeek, n == 1)) {
+      (true, true) => 'Last ${day(first, 'EEEE')}',
+      (true, false) => 'Last ${day(first, 'EEE')}–${day(last, 'EEE')}',
+      (false, true) => day(first, 'd MMM'),
+      (false, false) => '1 to ${day(last, 'd MMM')}',
+    };
   }
 
   /// How many things you logged on [day], hidden trackers included, as on
@@ -264,7 +274,7 @@ class PeriodSummary {
   /// or in the one before, so that the choice stays while you look around.
   late final List<Figure> choices = [
     LoggedFigure._(this),
-    for (final f in [..._healthFigures, _doseFigure, ..._trackerFigures])
+    for (final f in [..._trackerFigures, ..._healthFigures, _doseFigure])
       if (f.hasData || _before.any((d) => f._value(d) != null)) f,
   ];
 
@@ -304,7 +314,8 @@ class PeriodSummary {
             'You slept $change a night$than',
           HealthTrend(metric: DayMetric.steps) =>
             'Your steps were $change a day$than',
-          HealthTrend() => 'Your ${lowerFirst(f.name)} was $change$than',
+          HealthTrend() =>
+            'Your ${lowerFirst(f.metric.label)} was $change$than',
           _ => '${f.name} was $change on an average day$than',
         };
       }
@@ -335,44 +346,105 @@ class PeriodSummary {
         '${_count(_daysLogged, 'day')}$now';
   }
 
-  /// Says which days the figures cover, while the period isn't over.
-  String? get note {
-    if (isOver || isEmpty) return null;
-    if (fullDays.isEmpty) {
-      return 'This ${period.kind.word} begins today. Averages and comparisons '
-          'start tomorrow.';
-    }
-    final today = [
-      for (final f in ofHealth)
-        if (!f.grows && f._value(days.last) != null)
-          f.id == const HealthTrend(DayMetric.asleepMinutes).id
-              ? 'last night’s sleep'
-              : 'today’s ${lowerFirst(f.name)}',
+  /// Says which days the figures in [shown] cover, while today isn't over.
+  String? noteFor(List<Figure> shown) {
+    if (!shown.any((f) => f.grows) || isOver) return null;
+    if (fullDays.isEmpty) return 'Averages start tomorrow';
+    final settled = [
+      for (final f in shown)
+        if (!f.grows && f._value(days.last) != null) f.name.toLowerCase(),
     ];
-    return 'Today isn’t over, so these figures go up to yesterday.'
-        '${today.isEmpty ? '' : ' ${_capital(today.join(' and '))} '
-                  '${today.length == 1 ? 'is' : 'are'} in already.'}';
+    return settled.isEmpty
+        ? 'Up to yesterday, as today isn’t over'
+        : 'Up to yesterday, except ${settled.join(' and ')}';
   }
+
+  // The best and the hardest day ----------------------------------------------
+
+  /// The days on which you rated [mood] highest and lowest. Null with fewer
+  /// than three rated days, or when they are all alike.
+  ({MoodDay best, MoodDay hardest})? moodDays(Tracker mood) {
+    final rated = [
+      for (final d in fullDays)
+        if (d.trackers[mood.id]?.average case final v?) (d, v),
+    ];
+    if (rated.length < 3) return null;
+    final values = [for (final (_, v) in rated) v];
+    final (low, high) = (values.reduce(min), values.reduce(max));
+    if (low == high) return null;
+    MoodDay at(double value) => _moodDay(mood, value, [
+      for (final (d, v) in rated)
+        if (v == value) d,
+    ]);
+    return (best: at(high), hardest: at(low));
+  }
+
+  MoodDay _moodDay(Tracker mood, double value, List<DailySummary> on) {
+    final isWeek = period.kind == PeriodKind.week;
+    String names(String format) =>
+        on.map((d) => DateFormat(format).format(d.day.date)).join(', ');
+    final rating = '${mood.name} ${formatNumber(value, 1)}';
+    if (on.length > 1) {
+      return MoodDay._(
+        on.length > 3
+            ? '${on.length} days'
+            : isWeek
+            ? names('EEE')
+            : '${names('d')} ${DateFormat('MMM').format(period.first.date)}',
+        '$rating each',
+      );
+    }
+    const sleep = HealthTrend(DayMetric.asleepMinutes);
+    final slept = sleep.valueOn(on.single);
+    return MoodDay._(
+      names(isWeek ? 'EEEE' : 'EEEE d'),
+      slept == null ? rating : '$rating, slept ${sleep.formatAxis(slept)}',
+      on.single.day,
+    );
+  }
+}
+
+/// The best or the hardest day of a period, or several that were alike.
+class MoodDay {
+  const MoodDay._(this.title, this.detail, [this.day]);
+
+  /// "Friday", "Friday 25", "3, 8 Dec" or "5 days".
+  final String title;
+
+  /// "Mood 5, slept 8 h 13".
+  final String detail;
+
+  /// Null when there are several.
+  final LocalDay? day;
 }
 
 /// One day of a [Figure], ready to draw.
 class DayMark {
   DayMark(
     this.day, {
-    required this.value,
-    required this.level,
-    required this.short,
+    this.value,
+    this.height = 0,
+    this.step = 0,
+    this.dots = const [],
+    this.short,
     required this.spoken,
-    required this.isToday,
-    required this.isFuture,
+    this.isToday = false,
+    this.isFuture = false,
   });
   final LocalDay day;
 
   /// Null when there is nothing for that day.
   final double? value;
 
-  /// From 0 to 1, how high it is among the days shown.
-  final double level;
+  /// How high its bar is, from 0 to 1.
+  final double height;
+
+  /// Which of the four colours of the calendar it gets, from 0 to 3.
+  final int step;
+
+  /// One for each thing that could be done that day, true when it was. Only
+  /// for a figure of [FigureShape.dots].
+  final List<bool> dots;
 
   /// Short enough to stand in a calendar: "7:05", "8.2k", "Yes".
   final String? short;
@@ -383,16 +455,13 @@ class DayMark {
   final bool isFuture;
 }
 
-/// How a figure is best drawn day by day.
+/// How a figure is drawn day by day in a week.
 enum FigureShape {
-  /// Something that adds up, from 0.
+  /// How much it was.
   bars,
 
-  /// Something that goes up and down.
-  line,
-
   /// Done or not.
-  ticks,
+  dots,
 }
 
 /// One tracker, one Fitbit number or your medicines over a period: what a card
@@ -405,7 +474,7 @@ sealed class Figure {
   String get id;
   String get name;
   Tracker? get tracker => null;
-  FigureShape get shape;
+  FigureShape get shape => FigureShape.bars;
 
   /// True when today isn't complete yet. It is then left out of every figure.
   bool get grows => true;
@@ -429,27 +498,37 @@ sealed class Figure {
   /// The figure itself, and what follows it in smaller text.
   late final (String, String?) big =
       _counted.every((d) => _value(d) == null) && _todaySoFar != null
-      ? (_say(_todaySoFar!), 'so far today')
+      ? (_capital(_say(_todaySoFar!)), 'today')
       : _big;
   (String, String?) get _big;
 
-  /// Everything else worth saying, one sentence each.
+  /// What the calendar shows, in a few words.
+  String get title => hasData
+      ? [big.$1, ?big.$2].join(' ')
+      : 'Nothing ${_of.isOver ? 'that' : 'yet this'} ${_of.period.kind.word}';
+
+  /// At most two more things worth saying: on how many days it was, and how
+  /// it was before.
   late final List<String> lines = [
-    if (_counted.any((d) => _value(d) != null)) ...[
-      ..._lines,
-      if (_todaySoFar case final d?) 'Today so far: ${_say(d)}.',
-    ],
-    if (_then.any((d) => _value(d) != null)) ?_comparison,
+    if (_counted.any((d) => _value(d) != null)) ?_days,
+    if (_then.any((d) => _value(d) != null))
+      if (_before case final before?) '$_thenName: $before',
   ];
-  Iterable<String> get _lines;
-  String? get _comparison;
+  String? get _days;
+
+  /// The same figure for the days before, or null when they can't be compared.
+  String? get _before;
 
   late final _allDays = [for (final d in _of.days) ?_value(d)];
 
-  /// Where [DayMark.level] is 0 and 1.
+  /// The lowest and the highest value that the calendar tells apart.
   late final (double, double) range = _range();
   (double, double) _range() =>
       _allDays.isEmpty ? (0, 0) : (_allDays.reduce(min), _allDays.reduce(max));
+
+  /// Where a bar begins, and where it is full.
+  late final (double, double) _scale = _scaleOf();
+  (double, double) _scaleOf() => (0, range.$2);
 
   /// One for each day of the period, those still to come included.
   late final List<DayMark> marks = [
@@ -457,59 +536,47 @@ sealed class Figure {
       if (i < _of.days.length)
         _mark(_of.days[i])
       else
-        DayMark(
-          day,
-          value: null,
-          level: 0,
-          short: null,
-          spoken: 'not yet',
-          isToday: false,
-          isFuture: true,
-        ),
+        DayMark(day, spoken: 'not yet', isFuture: true),
   ];
 
   DayMark _mark(DailySummary d) {
+    final isToday = d.day == _of.today;
     final v = _value(d);
-    final (low, high) = range;
+    if (v == null) return DayMark(d.day, spoken: 'nothing', isToday: isToday);
+    final (from, to) = _scale;
     return DayMark(
       d.day,
       value: v,
-      level: v == null ? 0 : levelOf(v),
-      short: v == null ? null : _shortOf(d, high),
-      spoken: v == null ? 'nothing' : _say(d),
-      isToday: d.day == _of.today,
-      isFuture: false,
+      height: to <= from ? 0 : ((v - from) / (to - from)).clamp(0, 1),
+      step: _step(v),
+      dots: _dots(d),
+      short: _shortOf(d, range.$2),
+      spoken: _say(d),
+      isToday: isToday,
     );
   }
 
-  double levelOf(double v) {
+  List<bool> _dots(DailySummary d) => const [];
+
+  int _step(double v) {
     final (low, high) = range;
-    return high - low < 1e-9 ? 1 : ((v - low) / (high - low)).clamp(0, 1);
+    return high - low < 1e-9 ? 3 : _part(v, low, high, 4);
   }
+
+  /// In which of [parts] equal parts from [low] to [high] a value is.
+  static int _part(double v, double low, double high, int parts) =>
+      // The margin is for rounding inside the computer.
+      ((v - low) / (high - low) * parts + 1e-9).floor().clamp(0, parts - 1);
 
   /// The lowest and the highest day in words, for the key of the calendar. Null
   /// when they are alike, or when the days are only done or not.
   (String, String)? get ends {
-    if (shape == FigureShape.ticks || _allDays.isEmpty) return null;
-    DailySummary? low, high;
-    for (final d in _of.days) {
-      final v = _value(d);
-      if (v == null) continue;
-      if (low == null || v < _value(low)!) low = d;
-      if (high == null || v > _value(high)!) high = d;
-    }
-    final (a, b) = (_say(low!), _say(high!));
+    if (shape == FigureShape.dots || _allDays.isEmpty) return null;
+    String day(double value) =>
+        _say(_of.days.firstWhere((d) => _value(d) == value));
+    final (a, b) = (day(_allDays.reduce(min)), day(_allDays.reduce(max)));
     return a == b ? null : (a, b);
   }
-
-  /// "Tue" in a week, "3 Dec" in a month.
-  String _nameOf(LocalDay day) =>
-      DateFormat(_of.period.kind == PeriodKind.week ? 'EEE' : 'd MMM')
-          .format(day.date);
-
-  /// Up to four days by name.
-  String _namesOf(List<DailySummary> days) =>
-      days.length > 4 ? '' : ': ${days.map((d) => _nameOf(d.day)).join(', ')}';
 }
 
 /// Something with an average: an amount, a rating, sleep, steps or pulse.
@@ -520,36 +587,40 @@ class AverageFigure extends Figure {
   @override
   String get id => metric.id;
   @override
-  String get name => metric.label;
+  String get name => switch (health) {
+    DayMetric.asleepMinutes => 'Sleep',
+    DayMetric.restingHeartRate => 'Resting heart',
+    _ => metric.label,
+  };
   @override
   Tracker? get tracker => switch (metric) {
     TrackerTrend(:final tracker) => tracker,
     _ => null,
   };
-  DayMetric? get _health => switch (metric) {
+  DayMetric? get health => switch (metric) {
     HealthTrend(:final metric) => metric,
     _ => null,
   };
   bool get _isRating => tracker?.type == TrackerType.rating;
   bool get _isAmount => tracker?.type == TrackerType.amount;
+  bool get _isMl => tracker?.unit?.trim().toLowerCase() == 'ml';
   bool get _isAtMost => tracker?.goalKind == GoalKind.atMost;
 
-  @override
-  FigureShape get shape => _isRating || _health == DayMetric.restingHeartRate
-      ? FigureShape.line
-      : FigureShape.bars;
   @override
   bool get grows => metric.growsDuringDay;
 
   /// The goal, where one is set.
   double? get goal => _isAmount ? tracker!.goalValue : null;
 
+  /// How high the line of the goal is in the chart, from 0 to 1.
+  double? get goalHeight => goal == null ? null : goal! / _scale.$2;
+
   @override
   double? _value(DailySummary d) => metric.valueOn(d);
   @override
   String _say(DailySummary d) {
     final value = metric.format(_value(d)!);
-    return _health == DayMetric.steps
+    return health == DayMetric.steps
         ? '$value ${value == '1' ? 'step' : 'steps'}'
         : value;
   }
@@ -557,23 +628,55 @@ class AverageFigure extends Figure {
   @override
   String _shortOf(DailySummary d, double most) {
     final v = _value(d)!;
-    if (_health == DayMetric.asleepMinutes) return shortMinutes(v);
+    if (health == DayMetric.asleepMinutes) return shortMinutes(v);
     if (_isRating) return formatNumber(v, 1);
-    final litres =
-        _isAmount &&
-        tracker!.unit?.trim().toLowerCase() == 'ml' &&
-        most >= 1000;
-    return shortNumber(litres ? v / 1000 : v);
+    return shortNumber(_isMl && most >= 1000 ? v / 1000 : v);
   }
 
   @override
   (double, double) _range() => _isRating ? (1, 5) : super._range();
   @override
-  (String, String)? get ends =>
-      _isRating ? (metric.format(1), metric.format(5)) : super.ends;
+  (double, double) _scaleOf() {
+    if (_isRating) return (0, 5);
+    final (low, high) = range;
+    // A pulse of 60 and one of 63 would look the same from 0. The lowest day
+    // still keeps a bar.
+    return switch (health) {
+      DayMetric.restingHeartRate => (min(50, low - 5), high),
+      DayMetric.asleepMinutes when _of.period.kind == PeriodKind.month => (
+        min(240, max(0, low - 30)),
+        high,
+      ),
+      _ => (0, max(high, goal ?? 0)),
+    };
+  }
+
+  bool _isMet(double v) => !_isAtMost && goal != null && goal! - v < 1e-6;
+
+  /// The strongest colour is for a goal you reached, and the others share what
+  /// is below it. Without one, or with a limit, it goes by the amount alone.
+  @override
+  int _step(double v) => goal == null || _isAtMost
+      ? super._step(v)
+      : _isMet(v)
+      ? 3
+      : Figure._part(v, range.$1, goal!, 3);
+
+  @override
+  (String, String)? get ends {
+    if (_isRating) return (metric.format(1), metric.format(5));
+    if (goal == null || _isAtMost || _allDays.isEmpty) return super.ends;
+    // With every day in the same colour there is nothing to explain.
+    return _isMet(range.$1)
+        ? null
+        : (
+            metric.format(range.$1),
+            '${formatAmount(goal!, tracker!.unit)} or more',
+          );
+  }
 
   /// Compares days as Trends does. The index says how far apart they are.
-  late final _comparison2 = Comparison(
+  late final _comparison = Comparison(
     [
       for (final (i, d) in _then.indexed)
         if (_value(d) case final v?) (day: i, value: v),
@@ -583,13 +686,13 @@ class AverageFigure extends Figure {
         if (_value(d) case final v?) (day: _of._split + i, value: v),
     ],
   );
-  Group get _now => _comparison2.after;
+  Group get _now => _comparison.after;
 
   /// "38 min longer", or null unless it is a clear change.
   late final String? change = () {
-    final (a, b) = (_comparison2.before.average, _now.average);
+    final (a, b) = (_comparison.before.average, _now.average);
     if (a == null || b == null) return null;
-    return _comparison2.isClear(atLeast: Trend.needed)
+    return _comparison.isClear(atLeast: Trend.needed)
         ? metric.describeChange(a, b)
         : null;
   }();
@@ -598,19 +701,23 @@ class AverageFigure extends Figure {
   (String, String?) get _big {
     final average = _now.average;
     if (average == null) return ('–', null);
-    return (
-      metric.format(average, _comparison2.before.average),
-      switch (_health) {
-        DayMetric.asleepMinutes => 'a night',
-        DayMetric.steps => 'a day',
-        _ =>
-          _isAmount && _now.count < _counted.length
-              ? 'a logged day'
-              : _isAmount
-              ? 'a day'
-              : 'on average',
-      },
-    );
+    final beside = _comparison.before.average;
+    return switch (health) {
+      DayMetric.asleepMinutes => (_brief(average, beside), 'a night'),
+      DayMetric.restingHeartRate => (metric.format(average, beside), null),
+      _ when _isRating => (_brief(average, beside), 'of 5'),
+      _ => (metric.format(average, beside), 'a day'),
+    };
+  }
+
+  /// As short as it can be below the same number with its unit.
+  String _brief(double v, double? beside) {
+    final full = metric.format(v, beside);
+    if (health == DayMetric.asleepMinutes) {
+      // Only the wide card of a week has room for the last "min".
+      return _of.period.kind == PeriodKind.week ? full : metric.formatAxis(v);
+    }
+    return _isMl ? full : full.split(' ').first;
   }
 
   /// On how many of the days you logged it you kept to the goal.
@@ -624,44 +731,54 @@ class AverageFigure extends Figure {
           _now.count,
         );
 
+  /// How many days could have a value.
+  late final int _possible = tracker == null
+      ? _counted.length
+      : _of._known(tracker!, _counted);
+  bool get _isComplete => _now.count == _possible;
+
   @override
-  Iterable<String> get _lines sync* {
-    if (tracker case final t?) {
-      yield '${_loggedOn(_of, t, _now.count, _counted)}.';
-      if (goalDays case (final n, final of)?) {
-        yield 'Goal of at ${_isAtMost ? 'most' : 'least'} '
-            '${formatAmount(goal!, t.unit)}: ${_isAtMost ? 'kept' : 'reached'} '
-            'on $n of ${_count(of, 'logged day')}.';
-      }
-    } else {
-      final thing = _health == DayMetric.asleepMinutes ? 'night' : 'day';
-      yield 'Recorded on ${_now.count} of ${_count(_counted.length, thing)}.';
+  String get title {
+    if (goalDays case (final n, final of)?) {
+      return 'Goal met on $n of '
+          '${_count(of, _isComplete ? 'day' : 'logged day')}';
     }
-    // The chart of a week shows each number already.
-    if (_of.period.kind == PeriodKind.week || _now.count < 2) return;
-    final (low, high) = _ends();
-    final (a, b) = (metric.format(_value(low)!), metric.format(_value(high)!));
-    if (a == b) return;
-    yield 'From $a on ${_nameOf(low.day)} to $b on ${_nameOf(high.day)}.';
-  }
-
-  (DailySummary, DailySummary) _ends() {
-    final known = _counted.where((d) => _value(d) != null).toList();
-    DailySummary pick(bool Function(double, double) better) =>
-        known.reduce((a, b) => better(_value(b)!, _value(a)!) ? b : a);
-    return (pick((x, y) => x < y), pick((x, y) => x > y));
+    if (_now.count == 0) return super.title;
+    if (_isRating || health == DayMetric.restingHeartRate) {
+      return '${super.title} on average';
+    }
+    return _isAmount && !_isComplete
+        ? '${super.title}, on ${_count(_now.count, 'day')}'
+        : super.title;
   }
 
   @override
-  String? get _comparison {
-    final then = _comparison2.before;
-    final average = metric.format(then.average!, _now.average);
-    final logged = tracker == null
-        ? ''
-        : ', logged on ${_part(then.count, _of._known(tracker!, _then))}';
-    return '$_thenName: $average$logged.'
-        '${change == null ? '' : ' That is $change now, a bigger gap than '
-                  'your usual ups and downs.'}';
+  String? get _days {
+    if (goalDays case (final n, final of)?) {
+      return 'Goal met $n of ${_isComplete ? _count(of, 'day') : '$of logged'}';
+    }
+    if (tracker case final t?) {
+      return _isAmount && _isComplete && isCounted(t.unit)
+          ? '${metric.format(_now.values.fold(0.0, (a, b) => a + b))} in all'
+          : _onDays(_now.count, _possible, _counted.length);
+    }
+    final thing = health == DayMetric.asleepMinutes ? 'night' : 'day';
+    return _isComplete
+        ? null
+        : 'On ${_now.count} of ${_count(_possible, thing)}';
+  }
+
+  @override
+  String get _before {
+    final then = _comparison.before;
+    // Two cups on each of five days are not two cups on each of two.
+    final days =
+        _isAmount &&
+            _now.count > 0 &&
+            !_isFair(_now.count, _counted.length, then.count, _then.length)
+        ? ' on ${_count(then.count, 'day')}'
+        : '';
+    return '${_brief(then.average!, _now.average)}$days';
   }
 }
 
@@ -675,7 +792,7 @@ class YesFigure extends Figure {
   @override
   String get name => tracker.name;
   @override
-  FigureShape get shape => FigureShape.ticks;
+  FigureShape get shape => FigureShape.dots;
 
   @override
   double? _value(DailySummary d) => TrackerTrend(tracker).valueOn(d);
@@ -684,25 +801,53 @@ class YesFigure extends Figure {
   @override
   String _shortOf(DailySummary d, double most) => _value(d) == 1 ? 'Yes' : 'No';
   @override
+  List<bool> _dots(DailySummary d) => [_value(d) == 1];
+  @override
   (double, double) _range() => (0, 1);
 
-  int _yes(List<DailySummary> of) => of.where((d) => _value(d) == 1).length;
+  /// A row of full bars would look like a lot of something.
+  @override
+  (double, double) _scaleOf() => (0, 2);
+
+  List<DailySummary> _yes(List<DailySummary> of) => [
+    for (final d in of)
+      if (_value(d) == 1) d,
+  ];
   int _answers(List<DailySummary> of) =>
       of.where((d) => _value(d) != null).length;
+  late final int _known = _of._known(tracker, _counted);
 
   @override
-  (String, String?) get _big => (_count(_yes(_counted), 'day'), 'with a yes');
+  (String, String?) get _big =>
+      (_count(_yes(_counted).length, 'day'), 'of $_known');
+
   @override
-  Iterable<String> get _lines => [
-    '${_loggedOn(_of, tracker, _answers(_counted), _counted)}.',
-  ];
+  String? get _days {
+    final answers = _answers(_counted);
+    if (answers < _known) return 'Answered $answers of $_known';
+    final yes = _yes(_counted);
+    return _of.period.kind == PeriodKind.week &&
+            yes.isNotEmpty &&
+            yes.length <= 4
+        ? yes.map((d) => DateFormat('EEE').format(d.day.date)).join(', ')
+        : null;
+  }
+
+  /// Someone who logs a no now and then may have forgotten the other days, so
+  /// then the answers have to be about as many too. As in Trends.
   @override
-  String get _comparison =>
-      '$_thenName: yes on ${_yes(_then)}, logged on '
-      '${_part(_answers(_then), _of._known(tracker, _then))}.';
+  String? get _before {
+    final saysNo = [..._counted, ..._then].any((d) => _value(d) == 0);
+    bool alike(int Function(List<DailySummary>) count) =>
+        _isFair(count(_counted), _counted.length, count(_then), _then.length);
+    return alike((days) => _of._known(tracker, days)) &&
+            (!saysNo || alike(_answers))
+        ? _count(_yes(_then).length, 'day')
+        : null;
+  }
 }
 
-/// A tracker of words: how many, and what you tagged them with.
+/// A tracker of words: how many you logged.
 class WordsFigure extends Figure {
   WordsFigure._(super._of, this.tracker);
   @override
@@ -711,8 +856,6 @@ class WordsFigure extends Figure {
   String get id => 'tracker:${tracker.id}';
   @override
   String get name => tracker.name;
-  @override
-  FigureShape get shape => FigureShape.bars;
 
   @override
   double? _value(DailySummary d) => d.trackers[tracker.id]?.count.toDouble();
@@ -723,39 +866,21 @@ class WordsFigure extends Figure {
 
   int _sum(List<DailySummary> of) =>
       of.fold(0, (sum, d) => sum + (_value(d) ?? 0).round());
-  int _on(List<DailySummary> of) => of.where((d) => _value(d) != null).length;
-
-  /// The tags used most, with how often. One that you used only once is left
-  /// out, unless that goes for all of them.
-  late final List<(String, int)> tags = () {
-    final counts = <String, int>{};
-    for (final d in _counted) {
-      for (final e in d.trackers[tracker.id]?.entries ?? const <Entry>[]) {
-        for (final tag in e.tags.toSet()) {
-          counts[tag] = (counts[tag] ?? 0) + 1;
-        }
-      }
-    }
-    final all = [for (final e in counts.entries) (e.key, e.value)]
-      ..sort((a, b) => b.$2 != a.$2 ? b.$2 - a.$2 : a.$1.compareTo(b.$1));
-    final often = all.where((t) => t.$2 > 1).take(3).toList();
-    return often.isNotEmpty || all.length > 3 ? often : all;
-  }();
+  late final int _known = _of._known(tracker, _counted);
 
   @override
   (String, String?) get _big => ('${_sum(_counted)}', 'logged');
   @override
-  Iterable<String> get _lines => [
-    '${_loggedOn(_of, tracker, _on(_counted), _counted)}.',
-    if (tags.isNotEmpty)
-      '${tags.any((t) => t.$2 > 1) ? 'Most used tags' : 'Tags'}: '
-          '${tags.map((t) => t.$2 > 1 ? '${t.$1} (${t.$2})' : t.$1).join(', ')}'
-          '.',
-  ];
+  String get _days => _onDays(
+    _counted.where((d) => _value(d) != null).length,
+    _known,
+    _counted.length,
+  );
   @override
-  String get _comparison =>
-      '$_thenName: ${_sum(_then)}, on '
-      '${_part(_on(_then), _of._known(tracker, _then))}.';
+  String? get _before =>
+      _isFair(_known, _counted.length, _of._known(tracker, _then), _then.length)
+      ? '${_sum(_then)}'
+      : null;
 }
 
 /// The days with a workout. The Fitbit has no number for a day without one.
@@ -766,8 +891,6 @@ class WorkoutFigure extends Figure {
   String get id => _metric.id;
   @override
   String get name => _metric.label;
-  @override
-  FigureShape get shape => FigureShape.bars;
 
   @override
   double? _value(DailySummary d) => _metric.valueOn(d);
@@ -777,24 +900,26 @@ class WorkoutFigure extends Figure {
   String _shortOf(DailySummary d, double most) => shortMinutes(_value(d)!);
 
   String _sum(List<DailySummary> of) =>
-      _metric.format(of.fold(0.0, (sum, d) => sum + (_value(d) ?? 0)));
-  int _on(List<DailySummary> of) => of.where((d) => _value(d) != null).length;
+      _metric.formatAxis(of.fold(0.0, (sum, d) => sum + (_value(d) ?? 0)));
+  int _worn(List<DailySummary> of) => of.where((d) => wasWorn(d.health)).length;
 
   @override
   (String, String?) get _big => (_sum(_counted), 'in all');
   @override
-  Iterable<String> get _lines {
-    final worn = _counted.where((d) => wasWorn(d.health)).length;
-    return [
-      'Workouts on ${_count(_on(_counted), 'day')}.'
-          '${worn == _counted.length ? '' : ' Your Fitbit has readings for '
-                    '${_part(worn, _counted.length)}.'}',
-    ];
+  String get _days {
+    final (on, worn) = (
+      _counted.where((d) => _value(d) != null).length,
+      _worn(_counted),
+    );
+    return 'On $on of ${_count(worn, 'day')}'
+        '${worn < _counted.length ? ' worn' : ''}';
   }
 
   @override
-  String get _comparison =>
-      '$_thenName: ${_sum(_then)}, on ${_count(_on(_then), 'day')}.';
+  String? get _before =>
+      _isFair(_worn(_counted), _counted.length, _worn(_then), _then.length)
+      ? _sum(_then)
+      : null;
 }
 
 /// Your medicines: doses taken, out of those that were due.
@@ -807,57 +932,53 @@ class DoseFigure extends Figure {
   String get id => 'medicines';
   @override
   String get name => 'Medicines';
+
+  /// With more doses a day than this, dots would be too small to count.
+  static const _mostDots = 4;
   @override
-  FigureShape get shape => FigureShape.ticks;
+  late final FigureShape shape =
+      _of.days.every((d) => _due(d).length <= _mostDots)
+      ? FigureShape.dots
+      : FigureShape.bars;
 
-  DoseCount _doses(Iterable<DailySummary> days) =>
-      DoseCount(days.expand((d) => _of._doses[d.day] ?? const []));
+  List<DueDose> _due(DailySummary d) => _of._doses[d.day] ?? const [];
+  DoseCount _doses(Iterable<DailySummary> days) => DoseCount(days.expand(_due));
 
   @override
-  double? _value(DailySummary d) {
-    final all = _of._doses[d.day] ?? const [];
-    return all.isEmpty ? null : _doses([d]).taken / all.length;
-  }
-
+  double? _value(DailySummary d) =>
+      _due(d).isEmpty ? null : _doses([d]).taken / _due(d).length;
   @override
   String _say(DailySummary d) =>
-      '${_doses([d]).taken} of ${_of._doses[d.day]!.length} taken';
+      '${_doses([d]).taken} of ${_due(d).length} taken';
   @override
   String _shortOf(DailySummary d, double most) =>
-      '${_doses([d]).taken}/${_of._doses[d.day]!.length}';
+      '${_doses([d]).taken}/${_due(d).length}';
+  @override
+  List<bool> _dots(DailySummary d) => [
+    for (final dose in _due(d)) dose.state == DoseState.taken,
+  ];
   @override
   (double, double) _range() => (0, 1);
+  @override
+  (String, String)? get ends => null;
+
+  String _taken(DoseCount c) => '${c.taken} of ${c.total}';
 
   @override
-  (String, String?) get _big {
+  (String, String?) get _big => (_taken(_doses(_counted)), 'taken');
+
+  @override
+  String? get _days {
     final c = _doses(_counted);
-    return ('${c.taken} of ${c.total}', 'taken');
+    final rest = [
+      if (c.unanswered > 0) '${c.unanswered} not marked',
+      if (c.skipped > 0) '${c.skipped} skipped',
+    ];
+    return rest.isEmpty ? null : rest.join(', ');
   }
 
   @override
-  Iterable<String> get _lines {
-    List<DailySummary> days(int Function(DoseCount) of) => [
-      for (final d in _counted)
-        if (of(_doses([d])) > 0) d,
-    ];
-    final c = _doses(_counted);
-    final (open, skipped) = (days((c) => c.unanswered), days((c) => c.skipped));
-    return [
-      if (c.taken == c.total) 'Every dose that was due is marked as taken.',
-      if (open.isNotEmpty)
-        '${c.unanswered} not marked, on '
-            '${_count(open.length, 'day')}${_namesOf(open)}.',
-      if (skipped.isNotEmpty)
-        '${c.skipped} skipped, on '
-            '${_count(skipped.length, 'day')}${_namesOf(skipped)}.',
-    ];
-  }
-
-  @override
-  String get _comparison {
-    final c = _doses(_then);
-    return '$_thenName: ${c.taken} of ${c.total} taken.';
-  }
+  String get _before => _taken(_doses(_then));
 }
 
 /// Everything you logged, for the calendar.
@@ -868,9 +989,6 @@ class LoggedFigure extends Figure {
   @override
   String get name => 'Everything you logged';
   @override
-  FigureShape get shape => FigureShape.bars;
-
-  @override
   double? _value(DailySummary d) =>
       d.loggedAnything ? PeriodSummary._logged(d).toDouble() : null;
   @override
@@ -879,11 +997,15 @@ class LoggedFigure extends Figure {
   @override
   String _shortOf(DailySummary d, double most) => shortNumber(_value(d)!);
   @override
-  (String, String?) get _big => ('${_of._things}', 'logged');
+  (String, String?) get _big => (
+    '${_of._things}',
+    '${_of._things == 1 ? 'thing' : 'things'} logged on '
+        '${_count(_of._daysLogged, 'day')}',
+  );
   @override
-  Iterable<String> get _lines => const [];
+  String? get _days => null;
   @override
-  String? get _comparison => null;
+  String? get _before => null;
 }
 
 extension on PeriodSummary {
@@ -894,19 +1016,15 @@ extension on PeriodSummary {
   }
 }
 
-/// "Logged on 4 of 7 days". Days before you had the tracker aren't counted.
-String _loggedOn(
-  PeriodSummary of,
-  Tracker t,
-  int logged,
-  List<DailySummary> days,
-) {
-  final known = of._known(t, days);
-  return 'Logged on ${_part(logged, known)}'
-      '${known < days.length ? ' since you added it' : ''}';
-}
+/// "On 4 of 7 days". The days before you had a tracker aren't among the
+/// [known] ones, and then it says why there are fewer than [all].
+String _onDays(int n, int known, int all) =>
+    '${known < all ? 'New: on' : 'On'} $n of ${_count(known, 'day')}';
 
-String _part(int n, int of) => '$n of ${_count(of, 'day')}';
+/// Whether about the same share of days could count now and before. The limit is
+/// the one that Trends has for yes and no.
+bool _isFair(int now, int ofNow, int then, int ofThen) =>
+    (now / ofNow - then / ofThen).abs() <= .25;
 
 /// "7:05" for 7 hours and 5 minutes.
 String shortMinutes(double minutes) {

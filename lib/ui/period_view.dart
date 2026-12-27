@@ -2,12 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
-import '../domain/health.dart';
 import '../domain/period.dart';
-import '../domain/trends.dart';
+import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'insight_providers.dart';
-import 'link_section.dart' show Picker;
 import 'period_charts.dart';
 import 'period_providers.dart';
 import 'providers.dart';
@@ -21,24 +19,54 @@ class ViewSwitch extends StatelessWidget {
   final ValueChanged<TodayView> onChanged;
 
   @override
-  Widget build(BuildContext context) => SegmentedButton<TodayView>(
-    expandedInsets: EdgeInsets.zero,
-    showSelectedIcon: false,
-    style: SegmentedButton.styleFrom(
-      minimumSize: const Size(0, 48),
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      side: BorderSide(color: Palette.of(context).edge, width: 1.5),
+  Widget build(BuildContext context) => Material(
+    color: Palette.of(context).track,
+    shape: const StadiumBorder(),
+    clipBehavior: Clip.antiAlias,
+    child: MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.3,
+      child: Row(
+        children: [
+          for (final v in TodayView.values) Expanded(child: _part(context, v)),
+        ],
+      ),
     ),
-    segments: [
-      for (final v in TodayView.values)
-        ButtonSegment(
-          value: v,
-          label: FittedBox(fit: BoxFit.scaleDown, child: Text(v.label)),
-        ),
-    ],
-    selected: {view},
-    onSelectionChanged: (s) => onChanged(s.single),
   );
+
+  Widget _part(BuildContext context, TodayView v) {
+    final scheme = Theme.of(context).colorScheme;
+    final chosen = v == view;
+    return Semantics(
+      container: true,
+      button: true,
+      selected: chosen,
+      inMutuallyExclusiveGroup: true,
+      child: Material(
+        color: chosen ? scheme.primary : Colors.transparent,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => onChanged(v),
+          child: SizedBox(
+            height: 48,
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  v.label,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontSize: 16,
+                    letterSpacing: 0,
+                    color: chosen ? scheme.onPrimary : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// A week or a month on Today: what you logged, what your Fitbit measured and
@@ -66,241 +94,471 @@ class PeriodView extends ConsumerWidget {
     }
     final page = ref.read(todayPageProvider.notifier);
     return ListView(
-      // Leaves room for the Add button that floats over the end of the list.
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 96),
+      padding: const EdgeInsets.only(top: 4, bottom: belowList),
       children: [
-        DayRow(
-          label: period.title(today),
-          day: day,
-          today: today,
-          period: period,
-          onChanged: page.moveTo,
-        ),
-        if (summary != null && (kind == PeriodKind.week || !choice.isLoading))
-          ..._body(context, ref, summary, choice.value),
+        for (final part in [
+          // Any larger, and "December" would break in the middle.
+          MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.5,
+            child: DayRow(
+              label: period.dates(today),
+              detail: period.near(today),
+              day: day,
+              today: today,
+              period: period,
+              onChanged: page.moveTo,
+            ),
+          ),
+          if (summary != null)
+            if (kind == PeriodKind.week)
+              ..._week(context, summary, page)
+            else if (!choice.isLoading)
+              ..._month(
+                context,
+                ref,
+                summary,
+                page,
+                summary.choose(choice.value),
+              ),
+        ])
+          // The picker scrolls to both edges of the screen.
+          part is FigurePicker
+              ? part
+              : Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: sides),
+                  child: part,
+                ),
       ],
     );
   }
 
-  List<Widget> _body(
+  List<Widget> _week(
     BuildContext context,
-    WidgetRef ref,
     PeriodSummary s,
-    String? choice,
+    TodayPageNotifier page,
   ) {
-    final text = Theme.of(context).textTheme;
-    final page = ref.read(todayPageProvider.notifier);
-    final isWeek = kind == PeriodKind.week;
+    FigureCard card(Figure f, {bool wide = false}) => FigureCard(
+      f,
+      chart: WeekChart(f, height: wide ? 56 : 44, onDay: page.openDayFromHere),
+    );
+    final sleep = s.ofHealth.where((f) => lookOf(f).$1 == Glyph.sleep);
     return [
-      const SizedBox(height: 4),
-      Text(s.headline, style: text.headlineSmall),
-      if (s.isOver)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: () => page.moveTo(s.today),
-            child: Text('Back to this ${kind.word}'),
-          ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        child: Text(
+          s.headline,
+          style: Theme.of(context).textTheme.headlineSmall,
         ),
-      if (s.note case final note?) ...[
-        const SizedBox(height: 6),
-        Text(note, style: text.bodySmall),
-      ],
-      const SizedBox(height: 12),
-      if (isWeek)
-        DayStrip(s, onDay: page.openDayFromHere)
-      else
-        ..._calendar(context, ref, s, s.choose(choice)),
-      const SizedBox(height: 4),
-      Text(
-        isWeek && !s.isEmpty
-            ? 'The number under a day is how many things you logged. Tap a day '
-                  'to open it.'
-            : 'Tap a day to open it.',
-        style: text.bodySmall,
       ),
-      if (s.isEmpty && !s.isOver) ...[
-        const SizedBox(height: 20),
-        Text(
-          'Log a few things, and your ${kind.word} takes shape here: each '
-          'tracker ${isWeek ? 'day by day' : 'in the calendar'}, with its '
-          'average or total next to the ${kind.word} before.\n\n'
-          'Sleep, steps and heart rate join in once your Fitbit data is in '
-          'the app, and medicines once you add one.',
-        ),
-      ],
-      if (s.ofTrackers.isNotEmpty) ...[
-        const SizedBox(height: 24),
-        Text('Your trackers', style: text.titleMedium),
-        for (final f in s.ofTrackers) _card(ref, f),
-      ],
-      if (s.silent.isNotEmpty && !s.isEmpty) ...[
-        SizedBox(height: s.ofTrackers.isEmpty ? 24 : 12),
-        Text(
-          'Nothing logged ${s.isOver ? 'that' : 'yet this'} ${kind.word} for '
-          '${s.silent.map((t) => t.name).join(', ')}.',
-          style: text.bodySmall,
-        ),
-      ],
-      if (s.ofHealth.isNotEmpty) ...[
-        const SizedBox(height: 24),
-        Text('From your Fitbit', style: text.titleMedium),
-        for (final f in s.ofHealth) _card(ref, f),
-      ],
-      if (s.ofDoses case final f?) ...[
-        const SizedBox(height: 24),
-        _card(ref, f),
-      ],
+      ..._back(s, page),
+      DayStrip(s, onDay: page.openDayFromHere),
+      for (final f in sleep) ...[_gap, card(f, wide: true)],
+      ..._rest(
+        context,
+        s,
+        page,
+        health: [...s.ofHealth.where((f) => !sleep.contains(f))],
+        card: card,
+      ),
     ];
   }
 
-  Widget _card(WidgetRef ref, Figure f) => Padding(
-    padding: const EdgeInsets.only(top: 10),
-    child: FigureCard(
-      f,
-      chart: kind == PeriodKind.week
-          ? WeekChart(
-              f,
-              onDay: ref.read(todayPageProvider.notifier).openDayFromHere,
-            )
-          : null,
-    ),
-  );
-
-  List<Widget> _calendar(
+  List<Widget> _month(
     BuildContext context,
     WidgetRef ref,
     PeriodSummary s,
+    TodayPageNotifier page,
     Figure figure,
   ) => [
     if (s.choices.length > 1) ...[
       const SizedBox(height: 4),
-      Picker<String>(
-        label: 'What to show',
-        value: figure.id,
-        options: {for (final f in s.choices) f.id: f.name},
-        onChanged: (id) => trySaving(ScaffoldMessenger.of(context), () async {
+      FigurePicker(
+        figures: s.choices,
+        chosen: figure,
+        onChosen: (f) => trySaving(ScaffoldMessenger.of(context), () async {
           await ref
               .read(insightsStoreProvider)
-              .setPreference(monthChoiceKey, id);
+              .setPreference(monthChoiceKey, f.id);
           return true;
         }),
       ),
-      const SizedBox(height: 12),
     ],
-    MonthCalendar(
-      figure,
-      today: s.today,
-      onDay: ref.read(todayPageProvider.notifier).openDayFromHere,
+    ..._back(s, page),
+    _gap,
+    MonthCalendar(figure, today: s.today, onDay: page.openDayFromHere),
+    ..._rest(
+      context,
+      s,
+      page,
+      health: s.ofHealth,
+      card: (f, {wide = false}) => FigureCard(f, chart: MonthChart(f)),
     ),
-    const SizedBox(height: 8),
-    CalendarKey(figure),
   ];
+
+  static const _gap = SizedBox(height: TileGrid.gap);
+
+  List<Widget> _back(PeriodSummary s, TodayPageNotifier page) => [
+    if (s.isOver)
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton(
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+          ),
+          onPressed: () => page.moveTo(s.today),
+          child: Text('Back to this ${kind.word}'),
+        ),
+      ),
+  ];
+
+  /// What a week and a month have in common, below their days.
+  List<Widget> _rest(
+    BuildContext context,
+    PeriodSummary s,
+    TodayPageNotifier page, {
+    required List<Figure> health,
+    required Widget Function(Figure, {bool wide}) card,
+  }) {
+    final isWeek = kind == PeriodKind.week;
+    final doses = s.ofDoses;
+    final mood = s.trackers
+        .where(
+          (t) =>
+              t.type == TrackerType.rating &&
+              (Glyph.ofTracker(t) == Glyph.mood ||
+                  Glyph.forName(t.name) == Glyph.mood),
+        )
+        .firstOrNull;
+    return [
+      if (mood != null)
+        if (s.moodDays(mood) case (:final best, :final hardest)) ...[
+          _gap,
+          TileGrid(
+            tiles: [
+              _MoodCard(
+                'Best ${best.day == null ? 'days' : 'day'}',
+                Icons.sentiment_very_satisfied_rounded,
+                best,
+                onDay: page.openDayFromHere,
+              ),
+              _MoodCard(
+                'Hardest ${hardest.day == null ? 'days' : 'day'}',
+                Icons.sentiment_dissatisfied_rounded,
+                hardest,
+                onDay: page.openDayFromHere,
+              ),
+            ],
+          ),
+        ],
+      if (s.isEmpty && !s.isOver)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 20, 4, 0),
+          child: Text(
+            'Log a few things, and your ${kind.word} takes shape here.\n\n'
+            'Sleep, steps and heart rate join in once your Fitbit data is in '
+            'the app, and medicines once you add one.',
+          ),
+        ),
+      if (s.ofTrackers.isNotEmpty) ...[
+        SectionTitle('Your trackers', detail: s.noteFor(s.ofTrackers)),
+        TileGrid(tiles: [for (final f in s.ofTrackers) card(f)]),
+      ],
+      if (s.silent.isNotEmpty && !s.isEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
+          child: Text(
+            'Nothing logged ${s.isOver ? 'that' : 'yet this'} ${kind.word} '
+            'for ${s.silent.map((t) => t.name).join(', ')}.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ),
+      if (health.isNotEmpty || doses != null)
+        SectionTitle(
+          doses == null
+              ? 'From your Fitbit'
+              : health.isEmpty
+              ? 'Your medicines'
+              : 'Fitbit and medicines',
+          detail: s.noteFor([...health, ?doses]),
+        ),
+      TileGrid(
+        tiles: [
+          for (final f in health) card(f),
+          if (doses != null && !isWeek) card(doses),
+        ],
+      ),
+      if (doses != null && isWeek) ...[
+        if (health.isNotEmpty) _gap,
+        card(doses, wide: true),
+      ],
+    ];
+  }
 }
 
-/// One figure of a period, with its days when there is room for them.
-class FigureCard extends StatelessWidget {
-  const FigureCard(this.figure, {super.key, this.chart});
-  final Figure figure;
-  final Widget? chart;
+/// Chooses what the calendar shows. Only the chosen one has its name written
+/// out; a long press shows the others.
+class FigurePicker extends StatefulWidget {
+  const FigurePicker({
+    super.key,
+    required this.figures,
+    required this.chosen,
+    required this.onChosen,
+  });
+  final List<Figure> figures;
+  final Figure chosen;
+  final ValueChanged<Figure> onChosen;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final text = theme.textTheme;
-    final (big, small) = figure.big;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-      decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          MergeSemantics(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _FigureIcon(figure),
-                const SizedBox(width: 10),
-                Expanded(
-                  // The value moves below a long name or large text.
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 12,
-                    children: [
-                      Text(figure.name, style: text.titleMedium),
-                      Text.rich(
-                        TextSpan(
-                          text: big,
-                          style: text.titleLarge,
-                          children: [
-                            if (small != null)
-                              TextSpan(text: ' $small', style: text.bodySmall),
-                          ],
+  State<FigurePicker> createState() => _FigurePickerState();
+}
+
+class _FigurePickerState extends State<FigurePicker> {
+  final _chosen = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _showChosen();
+  }
+
+  @override
+  void didUpdateWidget(FigurePicker old) {
+    super.didUpdateWidget(old);
+    if (old.chosen.id != widget.chosen.id) _showChosen();
+  }
+
+  /// It may be far to the right.
+  void _showChosen() => WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (_chosen.currentContext case final context?) {
+      Scrollable.ensureVisible(context, alignment: .5);
+    }
+  });
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.symmetric(horizontal: sides),
+    child: Row(
+      spacing: 8,
+      children: [for (final f in widget.figures) _chip(context, f)],
+    ),
+  );
+
+  Widget _chip(BuildContext context, Figure f) {
+    final scheme = Theme.of(context).colorScheme;
+    final isChosen = f.id == widget.chosen.id;
+    final colours = coloursOf(context, f);
+    final ink = isChosen ? scheme.onPrimary : colours.on;
+    return Semantics(
+      key: isChosen ? _chosen : null,
+      container: true,
+      button: true,
+      selected: isChosen,
+      inMutuallyExclusiveGroup: true,
+      label: f.name,
+      onTap: () => widget.onChosen(f),
+      excludeSemantics: true,
+      child: Tooltip(
+        message: f.name,
+        child: Material(
+          color: isChosen ? scheme.primary : colours.block,
+          borderRadius: BorderRadius.circular(17),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => widget.onChosen(f),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: 48,
+                minHeight: 48,
+                maxWidth: MediaQuery.sizeOf(context).width - 2 * sides,
+              ),
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: isChosen ? 14 : 12),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 8,
+                  children: [
+                    Icon(lookOf(f).$1.icon, color: ink),
+                    if (isChosen)
+                      Flexible(
+                        child: Text(
+                          f.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleMedium
+                              ?.copyWith(fontSize: 16, color: ink),
                         ),
                       ),
-                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How a card of a figure and one of a day look alike.
+class _Card extends StatelessWidget {
+  const _Card({
+    required this.colour,
+    required this.ink,
+    required this.iconColour,
+    required this.icon,
+    required this.name,
+    required this.children,
+    this.onTap,
+  });
+  final Color colour;
+  final Color ink;
+  final Color iconColour;
+  final IconData icon;
+  final String name;
+  final List<Widget> children;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: colour,
+    borderRadius: BorderRadius.circular(24),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 13, 10, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 24, color: iconColour),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                      fontSize: 15,
+                      height: 1.27,
+                      letterSpacing: 0,
+                      color: ink,
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
-          if (chart case final chart?) ...[const SizedBox(height: 12), chart],
-          if (figure.lines.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            MergeSemantics(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  for (final (i, line) in figure.lines.indexed)
-                    Padding(
-                      padding: EdgeInsets.only(top: i == 0 ? 0 : 3),
-                      child: Text(line, style: text.bodySmall),
-                    ),
-                ],
-              ),
-            ),
+            const SizedBox(height: 4),
+            ...children,
           ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// One figure of a period: its number, its days, and at most two short lines.
+class FigureCard extends StatelessWidget {
+  const FigureCard(this.figure, {super.key, required this.chart});
+  final Figure figure;
+  final Widget chart;
+
+  /// Keeps a number on one line with the word after it: "3 skipped".
+  static String _together(String line) =>
+      line.replaceAllMapped(RegExp(r'(\d) '), (m) => '${m[1]}\u00a0');
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final (glyph, _) = lookOf(figure);
+    final colours = coloursOf(context, figure);
+    final (big, small) = figure.big;
+    final line = text.bodySmall?.copyWith(
+      height: 1.36,
+      letterSpacing: -.2,
+      color: colours.on,
+    );
+    return Semantics(
+      container: true,
+      child: _Card(
+        colour: colours.block,
+        ink: colours.on,
+        iconColour: colours.on,
+        icon: glyph.icon,
+        name: figure.name,
+        children: [
+          Text.rich(
+            TextSpan(
+              text: big,
+              style: bold(text.titleLarge)?.copyWith(
+                fontSize: 24,
+                height: 1.2,
+                letterSpacing: -.6,
+                color: colours.on,
+              ),
+              children: [
+                if (small != null)
+                  TextSpan(
+                    text: ' $small',
+                    style: text.bodyLarge?.copyWith(
+                      fontSize: 14,
+                      letterSpacing: 0,
+                      color: colours.on,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Padding(padding: const EdgeInsets.only(right: 4), child: chart),
+          const SizedBox(height: 8),
+          for (final l in figure.lines) Text(_together(l), style: line),
         ],
       ),
     );
   }
 }
 
-/// The sign at the start of a card. A tracker has its own.
-class _FigureIcon extends StatelessWidget {
-  const _FigureIcon(this.figure);
-  final Figure figure;
-
-  static const _size = 32.0;
+/// The best or the hardest day. A single one opens when you tap it.
+class _MoodCard extends StatelessWidget {
+  const _MoodCard(this.name, this.icon, this.of, {required this.onDay});
+  final String name;
+  final IconData icon;
+  final MoodDay of;
+  final ValueChanged<LocalDay> onDay;
 
   @override
   Widget build(BuildContext context) {
-    final colour = figureColour(context, figure);
-    final icon = switch (figure) {
-      DoseFigure() => Icons.medication_outlined,
-      WorkoutFigure() => Icons.fitness_center,
-      AverageFigure(metric: HealthTrend(:final metric)) => switch (metric) {
-        DayMetric.asleepMinutes => Icons.bedtime_outlined,
-        DayMetric.steps => Icons.directions_walk,
-        _ => Icons.favorite_outline,
-      },
-      _ => Glyph.ofTracker(figure.tracker!).icon,
-    };
-    return ExcludeSemantics(
-      child: Container(
-        width: _size,
-        height: _size,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          borderRadius: BorderRadius.circular(10),
+    final theme = Theme.of(context);
+    final p = Palette.of(context);
+    final day = of.day;
+    return MergeSemantics(
+      child: Semantics(
+        button: day != null,
+        hint: day == null ? null : 'Open this day',
+        child: _Card(
+          colour: p.tint,
+          ink: theme.colorScheme.onSurface,
+          iconColour: theme.colorScheme.primary,
+          icon: icon,
+          name: name,
+          onTap: day == null ? null : () => onDay(day),
+          children: [
+            Text(
+              of.title,
+              style: bold(theme.textTheme.titleLarge)
+                  ?.copyWith(fontSize: 20, height: 1.2),
+            ),
+            Text(
+              of.detail,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(color: p.softOnTint),
+            ),
+          ],
         ),
-        child: Icon(icon, size: 20, color: colour),
       ),
     );
   }

@@ -106,6 +106,13 @@ const _countable = {
   'time': 'times',
 };
 
+/// Whether [unit] is for things you count, so that a total makes sense. One of
+/// kilograms, say, would not.
+bool isCounted(String? unit) {
+  final low = unit?.trim().toLowerCase();
+  return _countable.containsKey(low) || _countable.containsValue(low);
+}
+
 /// The unit as it is said with [v]: "1 cup", "2 cups", whichever was typed.
 String unitFor(double v, String unit) {
   final low = unit.toLowerCase();

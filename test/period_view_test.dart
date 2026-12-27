@@ -9,12 +9,12 @@ import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/medicine.dart';
-import 'package:everybit/domain/period.dart';
-import 'package:everybit/domain/trends.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/ui/medicine_providers.dart';
 import 'package:everybit/ui/period_charts.dart';
 import 'package:everybit/ui/period_view.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/tab_bar.dart';
 import 'package:everybit/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -95,7 +95,7 @@ void main() {
 
   /// The tab at the bottom, not a word in the page.
   Finder tab(String name) => find.descendant(
-    of: find.byType(NavigationBar),
+    of: find.byType(TabBarWithGap),
     matching: find.text(name),
   );
   Finder choice(String name) =>
@@ -164,13 +164,13 @@ void main() {
     expect(shown(tester), TodayView.day);
     await tap(tester, tab('Today'));
     expect(shown(tester), TodayView.week);
-    expect(find.text('This week, 21 to 27 Dec'), findsOneWidget);
+    expect(find.text('21 to 27 December'), findsOneWidget);
     // Another tab in between changes nothing.
     await tap(tester, tab('Data'));
     await tap(tester, tab('Today'));
     expect(shown(tester), TodayView.week);
     await tap(tester, tab('Today'));
-    expect(find.text('This month, December'), findsOneWidget);
+    expect(find.text('December 2026'), findsOneWidget);
     await tap(tester, tab('Today'));
     expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
   });
@@ -239,23 +239,23 @@ void main() {
     await tap(tester, choice('Week'));
     expect(next('week'), isNull);
     await tap(tester, find.byTooltip('Previous week'));
-    expect(find.text('Last week, 14 to 20 Dec'), findsOneWidget);
+    expect(find.text('14 to 20 December'), findsOneWidget);
     await tap(tester, find.byTooltip('Previous week'));
-    expect(find.text('7 to 13 Dec'), findsOneWidget);
+    expect(find.text('7 to 13 December'), findsOneWidget);
     await tap(tester, find.byTooltip('Next week'));
     await tap(tester, find.byTooltip('Next week'));
-    expect(find.text('This week, 21 to 27 Dec'), findsOneWidget);
+    expect(find.text('21 to 27 December'), findsOneWidget);
 
     await tap(tester, choice('Month'));
     expect(next('month'), isNull);
     await tap(tester, find.byTooltip('Previous month'));
-    expect(find.text('Last month, November'), findsOneWidget);
+    expect(find.text('November 2026'), findsOneWidget);
     // The other views stay around the same day.
     await tap(tester, choice('Day'));
     expect(find.text('Thu 26 Nov'), findsOneWidget);
     await tap(tester, choice('Month'));
     await tap(tester, find.text('Back to this month'));
-    expect(find.text('This month, December'), findsOneWidget);
+    expect(find.text('December 2026'), findsOneWidget);
     await tap(tester, choice('Day'));
     expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
   });
@@ -265,13 +265,13 @@ void main() {
   ) async {
     await start(tester);
     await tap(tester, choice('Week'));
-    await tap(tester, find.text('This week, 21 to 27 Dec'));
+    await tap(tester, find.text('21 to 27 December'));
     await tap(
       tester,
       find.descendant(of: find.byType(Dialog), matching: find.text('9')),
     );
     await tap(tester, find.text('OK'));
-    expect(find.text('7 to 13 Dec'), findsOneWidget);
+    expect(find.text('7 to 13 December'), findsOneWidget);
     expect(shown(tester), TodayView.week);
   });
 
@@ -280,12 +280,12 @@ void main() {
   ) async {
     await start(tester, country: 'IN');
     await tap(tester, choice('Week'));
-    expect(find.text('This week, 20 to 26 Dec'), findsOneWidget);
+    expect(find.text('20 to 26 December'), findsOneWidget);
     // The setting changes while the app is open.
     tester.platformDispatcher.localeTestValue = const Locale('en', 'EG');
     tester.platformDispatcher.localesTestValue = const [Locale('en', 'EG')];
     await tester.pumpAndSettle();
-    expect(find.text('This week, 26 Dec 2026 to 1 Jan 2027'), findsOneWidget);
+    expect(find.text('26 Dec 2026 to 1 Jan 2027'), findsOneWidget);
     tester.platformDispatcher.localeTestValue = const Locale('en', 'DE');
     tester.platformDispatcher.localesTestValue = const [Locale('en', 'DE')];
     await tester.pumpAndSettle();
@@ -293,7 +293,7 @@ void main() {
     // Tuesday the 1st stands in the second column, and Monday the 7th first.
     final (tue, mon) = (day('Tue 1 Dec'), day('Mon 7 Dec'));
     expect(tester.getTopLeft(mon).dx, lessThan(tester.getTopLeft(tue).dx));
-    expect(tester.getTopLeft(mon).dx, 20);
+    expect(tester.getTopLeft(mon).dx, lessThan(24));
   });
 
   testWidgets('tapping a day opens it, one to come does nothing', (
@@ -350,7 +350,7 @@ void main() {
   ) async {
     await start(tester);
     Future<void> add(String title) async {
-      await tap(tester, button('Add'));
+      await tap(tester, find.byType(AddButton));
       expect(find.text(title), findsOneWidget);
       await tap(tester, find.text('250 ml'));
       await tap(tester, find.text('Close'));
@@ -365,11 +365,11 @@ void main() {
     await add('Add to today');
     expect(await repo.entriesOn(today), hasLength(1));
     // Still where it was.
-    expect(find.text('Last week, 14 to 20 Dec'), findsOneWidget);
+    expect(find.text('14 to 20 December'), findsOneWidget);
 
     await tap(tester, choice('Month'));
     // With an amount typed in, which goes another way.
-    await tap(tester, button('Add'));
+    await tap(tester, find.byType(AddButton));
     await tap(tester, find.text('Water').last);
     await tap(tester, button('Save'));
     expect(await repo.entriesOn(today), hasLength(2));
@@ -385,7 +385,14 @@ void main() {
     await log(today, 250);
     await tester.pumpAndSettle();
     expect(find.text('2 things logged on 2 days so far'), findsOneWidget);
-    expect(find.text('Today so far: 250 ml.'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(FigureCard),
+        matching: find.text('500 ml a day', findRichText: true),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Up to yesterday, as today isn’t over'), findsOneWidget);
     expect(find.textContaining('takes shape here'), findsNothing);
     expect(
       find.text('Nothing logged yet this week for Coffee, Meals, Mood.'),
@@ -421,13 +428,39 @@ void main() {
     await start(tester, before: fill);
     await tap(tester, choice('Month'));
     expect(day(r'Wed 23 Dec, \d h'), findsOneWidget);
-    await tap(tester, find.byType(DropdownButtonFormField<String>));
-    await tap(tester, find.text('Medicines').last);
+    // Only the chosen one has its name written out, but all of them say it.
+    Finder chip(String name) => find.descendant(
+      of: find.byType(FigurePicker),
+      matching: find.bySemanticsLabel(name),
+    );
+    expect(
+      tester.getSemantics(chip('Sleep')),
+      isSemantics(label: 'Sleep', isButton: true, isSelected: true),
+    );
+    expect(
+      tester.getSemantics(chip('Medicines')),
+      isSemantics(
+        label: 'Medicines',
+        isButton: true,
+        isSelected: false,
+        hasTapAction: true,
+      ),
+    );
+    await tap(tester, chip('Medicines'));
+    expect(
+      find.descendant(
+        of: find.byType(FigurePicker),
+        matching: find.byType(Text),
+      ),
+      findsOneWidget,
+    );
     expect(day('Fri 18 Dec, 0 of 2 taken'), findsOneWidget);
     expect(find.textContaining('2/3 means'), findsOneWidget);
     await tap(tester, choice('Week'));
     await tap(tester, choice('Month'));
     expect(day('Fri 18 Dec, 0 of 2 taken'), findsOneWidget);
+    // Far to the right, but in view.
+    expect(tester.getRect(chip('Medicines')).right, lessThanOrEqualTo(390));
     semantics.dispose();
   });
 
@@ -444,7 +477,7 @@ void main() {
         ],
         unorderedEquals([
           'Water', 'Coffee', 'Meals', 'Mood', 'Ate out', //
-          'Time asleep', 'Steps', 'Resting heart rate', 'Exercise', 'Medicines',
+          'Sleep', 'Steps', 'Resting heart', 'Exercise', 'Medicines',
         ]),
         reason: view,
       );
@@ -461,7 +494,7 @@ void main() {
     for (var i = 0; i < 6; i++) {
       await tap(tester, find.byTooltip('Previous month'));
     }
-    expect(find.text('June'), findsOneWidget);
+    expect(find.text('June 2026'), findsOneWidget);
     expect(clock.elapsed, lessThan(const Duration(seconds: 8)));
   });
 
@@ -501,19 +534,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('0 of 2 taken today'), findsOneWidget);
     await tap(tester, find.byTooltip('Back'));
-    expect(find.text('Last week, 14 to 20 Dec'), findsOneWidget);
+    expect(find.text('14 to 20 December'), findsOneWidget);
   });
 
   for (final (name, before) in [('data', true), ('no data', false)]) {
-    for (final brightness in Brightness.values) {
-      testWidgets('a small screen with large text, $name, ${brightness.name}', (
-        tester,
-      ) async {
+    for (final scale in [1.0, 1.5, 2.0]) {
+      testWidgets('a small screen, $name, text at $scale', (tester) async {
         await start(
           tester,
           size: const Size(320, 640),
-          textScale: 2,
-          brightness: brightness,
+          textScale: scale,
+          brightness: scale == 1.5 ? Brightness.dark : Brightness.light,
           before: before ? fill : null,
         );
         for (final view in ['Week', 'Month']) {
@@ -532,17 +563,65 @@ void main() {
     }
   }
 
-  testWidgets('a day of the calendar can be read on each of its colours', (
+  testWidgets('cards are in two columns, and in one with large text', (
     tester,
   ) async {
-    final s = SampleDays(last: today);
-    final p = PeriodSummary(
-      period: Period.month(today),
-      today: today,
-      trackers: s.trackers,
-      entries: s.entries,
-      health: s.health,
+    await start(tester, before: fill);
+    await tap(tester, choice('Week'));
+    Rect card(String name) => tester.getRect(
+      find.byWidgetPredicate((w) => w is FigureCard && w.figure.name == name),
     );
+    expect(card('Steps').top, card('Resting heart').top);
+    expect(card('Steps').right, lessThan(card('Resting heart').left));
+    expect(card('Sleep').width, 390 - 32);
+    expect(card('Medicines').width, 390 - 32);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    await tester.pumpAndSettle();
+    expect(card('Steps').width, 390 - 32);
+    expect(card('Resting heart').top, greaterThan(card('Steps').bottom));
+  });
+
+  testWidgets('the best day opens, and a pain rating has none', (tester) async {
+    await start(
+      tester,
+      before: () async {
+        final pain = await repo.createTracker(
+          const TrackerDraft(name: 'Headache', type: TrackerType.rating),
+        );
+        for (final (d, mood) in [(21, 2.0), (22, 5.0), (23, 3.0)]) {
+          await repo.addEntry(
+            pain,
+            at: Moment.fromPhoneWall(LocalDay(2026, 12, d).wallAt(9, 0)),
+            number: 6 - mood,
+          );
+          if (d > 21) {
+            await log(LocalDay(2026, 12, d), mood, tracker: 3);
+          }
+        }
+      },
+    );
+    await tap(tester, choice('Week'));
+    // Two days of mood are too few.
+    expect(find.text('Best day'), findsNothing);
+    await log(LocalDay(2026, 12, 21), 2, tracker: 3);
+    await tester.pumpAndSettle();
+    expect(find.text('Hardest day'), findsOneWidget);
+    await tap(tester, find.text('Best day'));
+    expect(shown(tester), TodayView.day);
+    expect(find.text('Tue 22 Dec'), findsOneWidget);
+    await back(tester);
+    expect(shown(tester), TodayView.week);
+  });
+
+  testWidgets('cards and the calendar can be read in each of their colours', (
+    tester,
+  ) async {
+    double contrast(Color a, Color b) {
+      final l = [a.computeLuminance() + .05, b.computeLuminance() + .05]
+        ..sort();
+      return l.last / l.first;
+    }
+
     for (final b in Brightness.values) {
       await tester.pumpWidget(
         MaterialApp(
@@ -552,12 +631,15 @@ void main() {
         ),
       );
       final context = tester.element(find.byType(SizedBox).last);
-      final ink = Theme.of(context).colorScheme.onSurface.computeLuminance();
-      for (final id in ['logged', const HealthTrend(DayMetric.steps).id]) {
-        for (final level in [0.0, .3, .6, 1.0]) {
-          final on = calendarColour(context, p.choose(id), level);
-          final l = [ink + .05, on.computeLuminance() + .05]..sort();
-          expect(l.last / l.first, greaterThanOrEqualTo(4.5), reason: '$b $id');
+      for (final hue in Hue.values) {
+        // The second step is the colour of a card too.
+        for (var step = 0; step < 4; step++) {
+          final (fill, ink) = calendarColours(context, hue, step);
+          expect(
+            contrast(fill, ink),
+            greaterThanOrEqualTo(4.5),
+            reason: '$b $hue $step',
+          );
         }
       }
     }
@@ -584,6 +666,5 @@ void main() {
     );
     expect(big('7 h a night'), findsOneWidget);
     expect(big('8,000 a day'), findsOneWidget);
-    expect(find.text('Today so far: 100 steps.'), findsOneWidget);
   });
 }
