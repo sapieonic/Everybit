@@ -28,9 +28,10 @@ MedicineDraft draft(
   String name = 'Iron',
   Set<int> weekdays = MedicineDraft.everyDay,
   bool remind = true,
+  String dose = '1 tablet',
 }) => MedicineDraft(
   name: name,
-  dose: '1 tablet',
+  dose: dose,
   times: [for (final x in times) t(x)],
   weekdays: weekdays,
   remind: remind,
@@ -197,6 +198,67 @@ void main() {
     ]);
   });
 
+  group('a new dose', () {
+    /// The dose in the words of each reminder that came.
+    List<String> cameWith() => [
+      for (final (wall, r) in phone.came)
+        '${r.dayShownAt(wall).toString().substring(8)} ${r.due} ${r.dose}',
+    ];
+
+    test('is in every reminder from now on', () async {
+      final (m, _) = await store.create(draft(['09:00', '20:00']));
+      await sync();
+      final ids = [...phone.alarms.keys];
+      wait(const Duration(hours: 4));
+      await store.update(m, draft(['09:00', '20:00'], dose: '2 tablets'));
+      await sync();
+      expect(phone.alarms.keys, ids);
+      // Also on the one that is on the screen, without another sound.
+      expect(phone.screen.values.single.dose, '2 tablets');
+      wait(const Duration(days: 1));
+      expect(cameWith(), [
+        '26 09:00 1 tablet',
+        '26 20:00 2 tablets',
+        '27 09:00 2 tablets',
+      ]);
+    });
+
+    test('that starts tomorrow leaves today’s reminders as they were, and '
+        'then needs no help', () async {
+      final (m, _) = await store.create(draft(['09:00', '20:00']));
+      await sync();
+      wait(const Duration(hours: 4));
+      await store.answer(m.id, today, t('09:00'), DoseStatus.taken);
+      await store.update(m, draft(['09:00', '20:00'], dose: '2 tablets'));
+      await sync();
+      phone.came.clear();
+      wait(const Duration(days: 8));
+      expect(cameWith().take(3), [
+        '26 20:00 1 tablet',
+        '27 09:00 2 tablets',
+        '27 20:00 2 tablets',
+      ]);
+      expect(cameWith().skip(1), everyElement(endsWith('2 tablets')));
+      expect(phone.came, hasLength(16));
+    });
+
+    test('is in one that the phone was off for', () async {
+      final (m, _) = await store.create(draft(['09:00', '20:00']));
+      await sync();
+      wait(const Duration(hours: 4));
+      await store.answer(m.id, today, t('09:00'), DoseStatus.taken);
+      await store.update(m, draft(['09:00', '20:00'], dose: '2 tablets'));
+      await sync();
+      phone.came.clear();
+      now = DateTime(2026, 12, 26, 22);
+      await sync(all: true);
+      expect(cameWith(), ['26 20:00 1 tablet']);
+      now = DateTime(2026, 12, 27, 12);
+      await sync(all: true);
+      expect(cameWith().last, '27 09:00 2 tablets');
+    });
+  });
+
   test('stopping, turning off and removing all go quiet', () async {
     final (a, _) = await store.create(draft(['09:00'], name: 'a'));
     final (b, _) = await store.create(draft(['09:00'], name: 'b'));
@@ -325,6 +387,39 @@ void main() {
       phone.came.clear();
       wait(const Duration(days: 1));
       expect(cameFor(phone), ['26 01:00 Iron', '27 21:00 Iron']);
+    });
+
+    test('answers the open dose after its time was changed', () async {
+      wait(const Duration(hours: 15, minutes: 3));
+      final (from, undo) = await store.update(
+        m,
+        draft(['01:00', '20:00'], dose: '2 tablets'),
+      );
+      expect(from, today.addDays(1));
+      await sync();
+      expect(screen(), ['21:00 Iron']);
+      expect(phone.screen.values.single.dose, '1 tablet');
+      await press(takenButton);
+      Future<List<String>> shown() async => [
+        for (final d in await doses(today, today.addDays(1)))
+          '${d.day.toString().substring(8)} ${d.due} ${d.dose} ${d.state.name}',
+      ];
+      expect(await shown(), [
+        '26 21:00 1 tablet taken',
+        '26 01:00 1 tablet upcoming',
+        '27 20:00 2 tablets upcoming',
+        '27 01:00 2 tablets upcoming',
+      ]);
+      // Undoing the change keeps the answer.
+      await undo.undo();
+      await sync();
+      expect(await shown(), [
+        '26 21:00 1 tablet taken',
+        '26 01:00 1 tablet upcoming',
+        '27 21:00 1 tablet upcoming',
+        '27 01:00 1 tablet upcoming',
+      ]);
+      expect(screen(), isEmpty);
     });
 
     test('after midnight still means the evening before', () async {
@@ -776,6 +871,7 @@ void main() {
             firstDay: today,
             times: [t('09:00')],
             weekdays: {1, 2, 3, 4, 5, 6},
+            dose: '1',
           ),
       ],
       doses: const [],
@@ -824,6 +920,7 @@ void main() {
         name: 'm${random.nextInt(99)}',
         weekdays: some([1, 2, 3, 4, 5, 6, 7]).toSet(),
         remind: random.nextInt(6) > 0,
+        dose: '${1 + random.nextInt(3)}',
       );
       for (var i = 0; i < 3; i++) {
         await store.create(any());
@@ -865,12 +962,11 @@ void main() {
             LocalDay.ofWall(wall()),
           ))
             if (d.state == DoseState.due || d.state == DoseState.missed)
-              '${d.due} ${d.medicine.name}',
+              '${d.due} ${d.medicine.id} ${d.medicine.name}, ${d.dose}',
         };
         for (final r in phone.screen.values) {
-          expect(medicines.map((m) => m.id), contains(r.medicineId));
           expect(
-            open.any((o) => o.startsWith('${r.due} ')),
+            open.contains('${r.due} ${r.medicineId} ${r.name}, ${r.dose}'),
             isTrue,
             reason: 'seed $seed, step $step: $r on the screen, open: $open',
           );
@@ -888,6 +984,8 @@ void main() {
               ..travel(jump)
               ..zone = 'Zone/$step';
           }
+          // Nothing stays on the screen of a phone that is turned off.
+          if (off) phone.screen.clear();
           now = now.add(jump);
           // Android delivers what is overdue at any point of the sync, or
           // after it.
@@ -913,7 +1011,7 @@ void main() {
               d.medicine.remind &&
               d.wall.isAfter(from) &&
               !d.wall.isAfter(wall())) {
-            expected.add('${d.wall} ${d.medicine.name}');
+            expected.add('${d.wall} ${d.medicine.name}, ${d.dose}');
           }
         }
       }
@@ -925,7 +1023,7 @@ void main() {
             // as one that is still to come.
             if (r.dayShownAt(at) == LocalDay.ofWall(at) &&
                 !dueWall(r.dayShownAt(at), r.due).isAfter(at))
-              '${dueWall(r.dayShownAt(at), r.due)} ${r.name}',
+              '${dueWall(r.dayShownAt(at), r.due)} ${r.name}, ${r.dose}',
         ]..sort(),
         expected..sort(),
         reason: 'seed $seed',

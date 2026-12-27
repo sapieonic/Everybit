@@ -399,7 +399,10 @@ void main() {
     }
     await tap(tester, button('Save medicine'));
     expect(
-      find.textContaining('so the new times start tomorrow'),
+      find.text(
+        'Iron saved. Today’s doses stay as they are, and the change starts '
+        'tomorrow.',
+      ),
       findsOneWidget,
     );
     expect(find.text('Taken at 15:40'), findsOneWidget);
@@ -417,8 +420,32 @@ void main() {
     expect(phone.alarms, isEmpty);
     await tap(tester, find.widgetWithText(ListTile, 'Iron'));
     await tap(tester, find.text('Start again'));
-    expect(find.text('Iron started again'), findsOneWidget);
+    expect(
+      find.text(
+        'Iron started again, from tomorrow. Today’s doses stay as they are.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('Taken at 15:40'), findsOneWidget);
     expect(phone.alarms, isNotEmpty);
+    await tap(tester, find.widgetWithText(ListTile, 'Iron'));
+    await tap(tester, find.text('Stop this medicine'));
+    await tap(tester, find.widgetWithText(ListTile, 'Iron'));
+  });
+
+  testWidgets('a new dose, with earlier days as they were', (tester) async {
+    await start(tester, before: () => add('Iron', ['09:00', '21:00']));
+    await tap(tester, find.text('Medicines'));
+    await tap(tester, find.widgetWithText(ListTile, 'Iron'));
+    expect(find.text('Earlier days keep the dose they had.'), findsOneWidget);
+    await tester.enterText(field('How much each time'), '2 tablets');
+    await tap(tester, button('Save medicine'));
+    expect(find.text('Iron saved'), findsOneWidget);
+    expect(find.text('2 tablets, 09:00'), findsOneWidget);
+    expect(find.text('2 tablets, 21:00'), findsOneWidget);
+    await tap(tester, find.byTooltip('Previous day'));
+    expect(find.text('1 tablet, 09:00'), findsOneWidget);
+    expect(find.text('1 tablet, 21:00'), findsOneWidget);
   });
 
   testWidgets('Back asks before typed text is lost', (tester) async {

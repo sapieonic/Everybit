@@ -46,7 +46,8 @@ class BackupService {
   ///
   /// 1: trackers, entries and usuals.
   /// 2: also medicines, explanations and preferences.
-  static const _dataVersion = 2;
+  /// 3: each schedule has its own dose.
+  static const _dataVersion = 3;
 
   Future<Uint8List> export(String password, {required DateTime at}) async {
     final data = await _db.transaction(
@@ -99,13 +100,23 @@ class BackupService {
         if (version >= since)
           for (final m in data[key] as List) read((m as Map).cast()),
       ];
+      final medicines = list('medicines', _medicineIn, since: 2);
+      final doseNow = {for (final m in medicines) m.id: m.dose};
       final contents = BackupContents(
         madeAt: DateTime.parse(data['made_at'] as String),
         trackers: list('trackers', _trackerIn),
         entries: list('entries', _entryIn),
         usuals: list('usuals', _usualIn),
-        medicines: list('medicines', _medicineIn, since: 2),
-        schedules: list('schedules', _scheduleIn, since: 2),
+        medicines: medicines,
+        schedules: list(
+          'schedules',
+          (m) => _scheduleIn({
+            ...m,
+            // Before version 3 there was only one dose per medicine.
+            if (version < 3) 'dose': doseNow[m['medicine']],
+          }),
+          since: 2,
+        ),
         doses: list('doses', _doseIn, since: 2),
         explanations: list('explanations', _explanationIn, since: 2),
         preferences: list(
@@ -305,6 +316,7 @@ class BackupService {
     'last_day': s.lastDay?.toString(),
     'times': [for (final t in s.times) '$t'],
     'weekdays': s.weekdays.toList()..sort(),
+    'dose': s.dose,
   };
 
   static Schedule _scheduleIn(Map<String, Object?> m) => Schedule(
@@ -316,6 +328,7 @@ class BackupService {
         : LocalDay.parse(m['last_day'] as String),
     times: [for (final t in m['times'] as List) ClockTime.parse(t as String)],
     weekdays: (m['weekdays'] as List).cast<int>().toSet(),
+    dose: m['dose'] as String,
   );
 
   static Map<String, Object?> _doseOut(Dose d) => {

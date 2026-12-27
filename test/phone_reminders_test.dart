@@ -84,6 +84,32 @@ void main() {
     expect(b['onlyAlertOnce'], isTrue);
   });
 
+  test('reads back what a reminder on the screen says', () async {
+    final phone = PhoneReminders();
+    await phone.show(
+      7,
+      friday,
+      stays: const Duration(hours: 6),
+      zone: 'Asia/Kolkata',
+      exact: true,
+    );
+    final shown = calls['show']!;
+    final tag = (shown['platformSpecifics']! as Map<Object?, Object?>)['tag'];
+    android.setMockMethodCallHandler(plugin, (call) async {
+      if (call.method != 'getActiveNotifications') return true;
+      return [
+        {'id': 7, 'tag': tag, 'title': shown['title'], 'body': shown['body']},
+        // From another version of the app, and not a reminder at all.
+        {'id': 8, 'tag': tag, 'title': 'Iron', 'body': 'Something else'},
+        {'id': 9, 'tag': null, 'title': 'Iron', 'body': null},
+      ];
+    });
+    expect(await phone.shown(), [
+      (id: 7, reminder: friday),
+      (id: 8, reminder: friday.named('', '')),
+    ]);
+  });
+
   test('reads when each comes next, or knows that it can’t', () async {
     final phone = PhoneReminders();
     // Behind a button on a reminder, nothing answers.

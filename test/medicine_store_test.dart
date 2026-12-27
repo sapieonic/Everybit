@@ -23,9 +23,10 @@ MedicineDraft draft(
   String name = 'Iron',
   Set<int> weekdays = MedicineDraft.everyDay,
   bool remind = true,
+  String dose = '1 tablet',
 }) => MedicineDraft(
   name: name,
-  dose: '1 tablet',
+  dose: dose,
   times: [for (final x in times) t(x)],
   weekdays: weekdays,
   remind: remind,
@@ -55,6 +56,9 @@ void main() {
   Future<List<String>> due(LocalDay day) async => [
     for (final d in await on(day))
       d.answer == null ? '${d.due}' : '${d.due} ${d.state.name}',
+  ];
+  Future<List<String>> withDose(LocalDay day) async => [
+    for (final d in await on(day)) '${d.due} ${d.dose} ${d.state.name}',
   ];
   Future<List<String>> everything() async => [
     ...fields(await store.medicines()),
@@ -153,11 +157,12 @@ void main() {
   group('changing the times', () {
     test('never touches a day that is over', () async {
       final m = await longAgo(['09:00', '21:00']);
-      final (from, _) = await store.update(m, draft(['08:00']));
+      final (from, _) = await store.update(m, draft(['09:00', '20:00']));
       expect(from, today);
+      expect(await due(today), ['09:00', '20:00']);
       expect(await due(today.addDays(-1)), ['09:00', '21:00']);
       expect(await due(today.addDays(-6)), ['09:00', '21:00']);
-      expect(await due(today.addDays(1)), ['08:00']);
+      expect(await due(today.addDays(1)), ['09:00', '20:00']);
     });
 
     test('counts from today, without new times already past', () async {
@@ -177,6 +182,44 @@ void main() {
       expect(await due(today.addDays(1)), ['21:00']);
     });
 
+    test('an open dose of today doesn’t vanish', () async {
+      final m = await longAgo(['09:00', '21:00']);
+      final before = await everything();
+      for (final change in [
+        draft(['08:30', '20:00']),
+        draft(['11:00']),
+        draft(['23:00']),
+        draft(['09:00', '21:00'], weekdays: {1, 2, 3}),
+      ]) {
+        final (from, undo) = await store.update(m, change);
+        expect(from, today.addDays(1));
+        expect(await due(today), ['09:00', '21:00']);
+        expect(await due(today.addDays(-1)), ['09:00', '21:00']);
+        // 28 December is a Monday.
+        expect(await due(today.addDays(2)), change.times.map((t) => '$t'));
+        await undo.undo();
+        expect(await everything(), before);
+      }
+      // It can still be answered, and changed back.
+      await store.update(m, draft(['08:30']));
+      await store.answer(m.id, today, t('09:00'), DoseStatus.taken);
+      final (from, _) = await store.update(m, draft(['09:00', '21:00']));
+      expect(from, today);
+      expect(await due(today), ['09:00 taken', '21:00']);
+      expect(await due(today.addDays(1)), ['09:00', '21:00']);
+    });
+
+    test('an open dose survives stopping, a change and a restart', () async {
+      final m = await longAgo(['09:00', '21:00']);
+      await store.stop(m);
+      await store.update(m, draft(['08:30', '20:00'], dose: '2 tablets'));
+      expect(await withDose(today), ['09:00 1 tablet due']);
+      final (from, _) = await store.restart(m);
+      expect(from, today.addDays(1));
+      expect(await withDose(today), ['09:00 1 tablet due']);
+      expect(await due(today.addDays(1)), ['08:30', '20:00']);
+    });
+
     test('another dose can move today when the taken one stays', () async {
       final m = await longAgo(['09:00', '20:00']);
       await store.answer(m.id, today, t('09:00'), DoseStatus.taken);
@@ -186,11 +229,11 @@ void main() {
     });
 
     test('again on the same day replaces the first change', () async {
-      final m = await longAgo(['09:00']);
+      final m = await longAgo(['19:00']);
       await store.update(m, draft(['20:00']));
       await store.update(m, draft(['21:00']));
       await store.update(m, draft(['22:00']));
-      expect(await due(today.addDays(-1)), ['09:00']);
+      expect(await due(today.addDays(-1)), ['19:00']);
       expect(await due(today), ['22:00']);
       expect(await due(today.addDays(1)), ['22:00']);
       expect(await store.schedules(), hasLength(2));
@@ -230,6 +273,75 @@ void main() {
       expect((saved.name, saved.remind), ('Iron plus', false));
       await undo.undo();
       expect((await store.medicines()).single, m);
+    });
+  });
+
+  group('changing the dose', () {
+    test('counts from today, and earlier days keep the old one', () async {
+      final m = await longAgo(['09:00', '21:00']);
+      await store.answer(m.id, today.addDays(-1), t('09:00'), DoseStatus.taken);
+      final before = await everything();
+      final (from, undo) = await store.update(
+        m,
+        draft(['09:00', '21:00'], dose: '2 tablets'),
+      );
+      expect(from, today);
+      expect(await withDose(today.addDays(-1)), [
+        '09:00 1 tablet taken',
+        '21:00 1 tablet missed',
+      ]);
+      expect(await withDose(today), [
+        '09:00 2 tablets due',
+        '21:00 2 tablets upcoming',
+      ]);
+      expect(await store.schedules(), hasLength(2));
+      await undo.undo();
+      expect(await everything(), before);
+    });
+
+    test('waits for tomorrow once today has an answer', () async {
+      final m = await longAgo(['09:00', '21:00']);
+      // Also when the answer came early.
+      await store.answer(m.id, today, t('21:00'), DoseStatus.skipped);
+      for (final dose in ['2 tablets', '3 tablets']) {
+        final (from, _) = await store.update(
+          m,
+          draft(['09:00', '21:00', '23:00'], dose: dose),
+        );
+        expect(from, today.addDays(1));
+        expect(await withDose(today), [
+          '09:00 1 tablet due',
+          '21:00 1 tablet skipped',
+        ]);
+        expect(await withDose(today.addDays(1)), [
+          for (final t in ['09:00', '21:00', '23:00']) '$t $dose upcoming',
+        ]);
+      }
+      expect((await store.medicines()).single.dose, '3 tablets');
+      // And back to what it was starts at once.
+      final (from, _) = await store.update(m, draft(['09:00', '21:00']));
+      expect(from, today);
+      expect(await withDose(today.addDays(1)), [
+        '09:00 1 tablet upcoming',
+        '21:00 1 tablet upcoming',
+      ]);
+    });
+
+    test('of a stopped medicine is for when it starts again', () async {
+      final m = await longAgo(['09:00', '21:00']);
+      await store.answer(m.id, today, t('09:00'), DoseStatus.taken);
+      await store.stop(m);
+      await store.update(m, draft(['09:00', '21:00'], dose: '2 tablets'));
+      expect(await withDose(today), ['09:00 1 tablet taken']);
+      now = DateTime(2026, 12, 28, 6);
+      final (from, _) = await store.restart(m);
+      expect(from, today.addDays(2));
+      expect(await withDose(today), ['09:00 1 tablet taken']);
+      expect(await due(today.addDays(1)), isEmpty);
+      expect(await withDose(today.addDays(2)), [
+        '09:00 2 tablets upcoming',
+        '21:00 2 tablets upcoming',
+      ]);
     });
   });
 
@@ -299,7 +411,9 @@ void main() {
     final undoStop = await store.stop(m);
     expect(await everything(), isNot(before));
     final stopped = await everything();
-    final undoStart = await store.restart((await store.medicines()).single);
+    final (_, undoStart) = await store.restart(
+      (await store.medicines()).single,
+    );
     await undoStart.undo();
     expect(await everything(), stopped);
     await undoStop.undo();
@@ -466,16 +580,28 @@ void main() {
         d.compareTo(LocalDay.ofWall(now)) < 0;
         d = d.addDays(1)
       ) {
-        over[d] = await due(d);
+        over[d] = await withDose(d);
       }
       final m = (await store.medicines()).single;
       final today = LocalDay.ofWall(now);
       final answered = {for (final d in await store.doses(today, today)) d.due};
+      // Neither may an open dose of today vanish, nor what you took change.
+      final had = {
+        for (final d in await on(today))
+          if (d.state == DoseState.due)
+            '${d.due}'
+          else if (d.answer != null)
+            '${d.due} ${d.dose}',
+      };
       switch (random.nextInt(5)) {
         case 0:
           await store.update(
             m,
-            draft(some(clock), weekdays: some([1, 2, 3, 4, 5, 6, 7]).toSet()),
+            draft(
+              some(clock),
+              weekdays: some([1, 2, 3, 4, 5, 6, 7]).toSet(),
+              dose: '${1 + random.nextInt(3)}',
+            ),
           );
         case 1:
           await store.stop(m);
@@ -493,14 +619,18 @@ void main() {
           answered.add(open.first.due);
           await store.answer(m.id, today, open.first.due, DoseStatus.taken);
       }
+      final has = await on(today);
       expect({
-        for (final d in await on(today))
+        for (final d in has)
           if (d.answer != null) d.due,
       }, answered);
+      expect({
+        for (final d in has) ...{'${d.due}', '${d.due} ${d.dose}'},
+      }, containsAll(had));
     }
     expect(over.length, greaterThan(60));
     for (final MapEntry(key: day, value: doses) in over.entries) {
-      expect(await due(day), doses, reason: '$day');
+      expect(await withDose(day), doses, reason: '$day');
     }
   });
 }
