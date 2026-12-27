@@ -41,6 +41,9 @@ enum HealthProblem {
 ///   once a day, and on "Sync now", the last 30 days are read again and
 ///   compared, but only a week of heart rate, which is far more to read. If
 ///   something has gone unannounced, everything older is compared too.
+/// * After a pause, the changes of heart rate would be too much at once. Then the
+///   last 30 days are read again and compared instead, and once a week at most
+///   everything older. Until that is done, it is owed.
 ///
 /// Each sync has two parts. First comes what is new, for every kind. Then come
 /// older days, in pieces, for as long as there are any left to read or compare.
@@ -76,6 +79,9 @@ class HealthSync {
   /// After a longer pause, heart rate is read by the day instead.
   static const _changesOfHeartRate = Duration(days: 2);
 
+  /// How often to compare all of it after such pauses.
+  static const _lookEvery = Duration(days: 7);
+
   /// What went wrong the last time, or null.
   HealthProblem? get problem =>
       _failed.isEmpty ? _problem : _problem ?? HealthProblem.failed;
@@ -91,6 +97,9 @@ class HealthSync {
 
   /// Someone asked for a sync while one was running that already did the job.
   bool _joined = false;
+
+  /// A sync is running that will also answer [_asked].
+  bool _listens = false;
 
   /// Only older days are still being read. A new sync goes in between.
   bool _older = false;
@@ -109,7 +118,9 @@ class HealthSync {
   /// older days. [onOlder] is called when what is new is saved and older days
   /// follow.
   Future<HealthProblem?> run({bool force = false, void Function()? onOlder}) {
-    if (_older) {
+    // "Sync now" must not wait for all the older days of a sync that began by
+    // itself.
+    if (_older || (force && _listens)) {
       final asked = _asked;
       final next = (
         force: force || (asked?.force ?? false),
@@ -124,12 +135,18 @@ class HealthSync {
       return _running!;
     }
     return _alone(() async {
+      // Another "Sync now" has nothing to add to this one.
+      _listens = !force;
       do {
         _joined = false;
         await _recent(force);
         // You left the app for a moment and are back.
       } while (_problem == HealthProblem.interrupted && _joined);
-      if (_problem == null) await _readOlder(onOlder);
+      if (_problem == null || _asked != null) {
+        await _readOlder(onOlder);
+      } else {
+        _listens = false;
+      }
       return problem;
     }, all: force);
   }
@@ -215,6 +232,7 @@ class HealthSync {
     bool force,
   ) async {
     if (await _store.connection() == null) return null;
+    await _store.catchUp(_today());
     final access = await _source.access();
     if (_blocked(access) case final problem?) return problem;
     await _saveAccess(access);
@@ -305,7 +323,8 @@ class HealthSync {
     // Without a bookmark that works, start again with the last week. What is
     // older follows in pieces.
     final week = _today().addDays(1 - _firstDays);
-    // Only a pause: read from a little before it, and the rest is still good.
+    // Only a pause: read from a little before it. The days before that are
+    // probably good, and compared later.
     final paused =
         tooMuch && !sync!.lapsed && away < const Duration(days: _pieceDays);
     final start = paused
@@ -317,22 +336,26 @@ class HealthSync {
     if (sync == null) {
       after = _started(read, from);
     } else {
-      after = sync
-          .copyWith(
-            bookmark: read.bookmark,
-            at: read.to,
-            compared: paused ? null : read.to,
-            recheck: paused ? null : () => null,
-            // Anything older may have changed too. A bookmark lasts a month, so
-            // one that fails sooner didn't expire: often there was simply too
-            // much new data, such as months that Google Health added at once.
-            checked: paused ? null : from,
-            lapsed: false,
-          )
-          // The day it stopped was read only in part, and those after it not
-          // at all.
-          .missing(_later(_store.zone.dayOf(sync.at), sync.first), from)
-          .filled(from, _today().addDays(1));
+      // Anything older may have changed too. After a pause, that can wait. A
+      // bookmark lasts a month, so one that fails sooner didn't expire: often
+      // there was simply too much new data, such as months that Google Health
+      // added at once.
+      after =
+          (paused
+                  ? sync.owing(from, _today())
+                  : sync.copyWith(
+                      compared: read.to,
+                      recheck: () => null,
+                      recheckTo: () => null,
+                      checked: from,
+                      owed: false,
+                      look: () => null,
+                    ))
+              .copyWith(bookmark: read.bookmark, at: read.to, lapsed: false)
+              // The day it stopped was read only in part, and those after it not
+              // at all.
+              .missing(_later(_store.zone.dayOf(sync.at), sync.first), from)
+              .filled(from, _today().addDays(1));
     }
     await _save(kind, read, after, from);
   }
@@ -391,6 +414,7 @@ class HealthSync {
     // hour when the clocks go back.
     final start = _store.zone.startOf(reach);
     final shown = _now().toUtc().subtract(const Duration(days: _daysBack));
+    final looking = after.look;
     await _store.saveRead(
       kind,
       records: read.records,
@@ -407,6 +431,12 @@ class HealthSync {
       ifGone: after.copyWith(
         checked: _later(after.checked, from),
         recheck: () => null,
+        recheckTo: () => null,
+        // That includes what was left to look through, unless these days came
+        // before it.
+        look: looking != null && looking.compareTo(from) <= 0
+            ? () => null
+            : null,
       ),
     );
   }
@@ -492,7 +522,7 @@ class HealthSync {
         }
       }
     } finally {
-      _older = false;
+      _older = _listens = false;
       // Only after an error in the loop itself. Nobody may wait for ever.
       _asked?.done.complete(HealthProblem.failed);
       _asked = null;
@@ -540,13 +570,17 @@ class HealthSync {
       final recent = _today().addDays(
         1 - (kind == HealthKind.heartRate ? _firstDays : _daysBack),
       );
-      final limit = _later(sync.first, recent);
+      final limit = _later(
+        sync.first,
+        _earlier(recent, sync.recheckTo ?? recent),
+      );
       if (until.compareTo(limit) > 0) {
         return piece(
           until,
           limit,
           (from) => sync.copyWith(
             recheck: () => from.compareTo(limit) > 0 ? from : null,
+            recheckTo: from.compareTo(limit) > 0 ? null : () => null,
           ),
         );
       }
@@ -556,7 +590,13 @@ class HealthSync {
     // history permission, this goes on to where it was out of reach before.
     final limit = history ? sync.first : _later(sync.first, oldest);
     if (sync.checked.compareTo(limit) > 0) {
-      return piece(sync.checked, limit, (from) => sync.copyWith(checked: from));
+      return piece(
+        // One day more. On the first day in reach without the permission, a
+        // record that was further back before had to stay as it was saved.
+        history ? sync.checked.addDays(1) : sync.checked,
+        limit,
+        (from) => sync.copyWith(checked: from),
+      );
     }
     if (sync.first.compareTo(oldest) > 0) {
       return piece(
@@ -565,7 +605,31 @@ class HealthSync {
         (from) => sync.copyWith(first: from, checked: from),
       );
     }
-    return null;
+
+    // What is owed after a pause comes last, and only where it can be seen.
+    if (kind != HealthKind.heartRate || !history) return null;
+    final looking = sync.look;
+    if (looking == null && !(sync.owed && _mayLook(sync))) return null;
+    // The last 30 days were compared right after the pause. One day more, as
+    // above.
+    final until = looking ?? _today().addDays(2 - _daysBack);
+    if (until.compareTo(sync.first) <= 0) return null;
+    final now = _now();
+    return piece(
+      until,
+      sync.first,
+      (from) => sync.copyWith(
+        // A pause from now on is owed again.
+        owed: looking == null ? false : null,
+        looked: looking == null ? now : null,
+        look: () => from.compareTo(sync.first) > 0 ? from : null,
+      ),
+    );
+  }
+
+  bool _mayLook(KindSync sync) {
+    final since = sync.looked == null ? null : _now().difference(sync.looked!);
+    return since == null || since.isNegative || since >= _lookEvery;
   }
 
   // Another source -----------------------------------------------------------

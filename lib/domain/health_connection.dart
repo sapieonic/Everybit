@@ -136,6 +136,10 @@ class KindSync {
     LocalDay? checked,
     this.recheck,
     this.compared,
+    this.recheckTo,
+    this.owed = false,
+    this.look,
+    this.looked,
     this.gaps = const [],
     this.lapsed = false,
   }) : checked = checked ?? first;
@@ -143,19 +147,22 @@ class KindSync {
   factory KindSync.decode(String json) {
     final m = jsonDecode(json) as Map;
     LocalDay day(Object? s) => LocalDay.parse(s as String);
+    LocalDay? maybeDay(String key) => m[key] == null ? null : day(m[key]);
+    DateTime? maybeTime(String key) => m[key] == null
+        ? null
+        : DateTime.fromMillisecondsSinceEpoch(m[key] as int, isUtc: true);
     return KindSync(
       bookmark: m['bookmark'] as String,
       first: day(m['first']),
       at: DateTime.fromMillisecondsSinceEpoch(m['at'] as int, isUtc: true),
       // Earlier versions had no such notes.
-      checked: m['checked'] == null ? null : day(m['checked']),
-      recheck: m['recheck'] == null ? null : day(m['recheck']),
-      compared: m['compared'] == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(
-              m['compared'] as int,
-              isUtc: true,
-            ),
+      checked: maybeDay('checked'),
+      recheck: maybeDay('recheck'),
+      recheckTo: maybeDay('recheckTo'),
+      compared: maybeTime('compared'),
+      owed: m['owed'] as bool? ?? false,
+      look: maybeDay('look'),
+      looked: maybeTime('looked'),
       gaps: [
         for (final g in m['gaps'] as List? ?? const [])
           (from: day((g as List).first), to: day(g.last)),
@@ -188,6 +195,24 @@ class KindSync {
   /// When that last started.
   final DateTime? compared;
 
+  /// It has to go back to this day, although that is further than usual.
+  final LocalDay? recheckTo;
+
+  // Only for heart rate. After a pause its changes aren't followed, so any day
+  // may have changed, however old. Comparing a year of it is a lot of work and
+  // happens at most once a week, so until then it is owed.
+
+  /// Older days may have changed since [look] last began.
+  final bool owed;
+
+  /// Everything older is being compared and has come this far back, or null
+  /// when that is done. A new pause doesn't send it back to the start, or it
+  /// might never reach the end.
+  final LocalDay? look;
+
+  /// When that last began.
+  final DateTime? looked;
+
   /// Days after [first] that were never read as a whole, oldest first. Either
   /// that is still to come, or they are out of reach without the history
   /// permission.
@@ -207,6 +232,10 @@ class KindSync {
     LocalDay? checked,
     LocalDay? Function()? recheck,
     DateTime? compared,
+    LocalDay? Function()? recheckTo,
+    bool? owed,
+    LocalDay? Function()? look,
+    DateTime? looked,
     List<DaySpan>? gaps,
     bool? lapsed,
   }) => KindSync(
@@ -216,8 +245,20 @@ class KindSync {
     checked: checked ?? this.checked,
     recheck: recheck == null ? this.recheck : recheck(),
     compared: compared ?? this.compared,
+    recheckTo: recheckTo == null ? this.recheckTo : recheckTo(),
+    owed: owed ?? this.owed,
+    look: look == null ? this.look : look(),
+    looked: looked ?? this.looked,
     gaps: gaps ?? this.gaps,
     lapsed: lapsed ?? this.lapsed,
+  );
+
+  /// Heart rate from before [day] may have changed unnoticed. The last 30 days
+  /// before [today] are compared soon, and what is older when its turn comes.
+  KindSync owing(LocalDay day, LocalDay today) => copyWith(
+    recheck: () => day,
+    recheckTo: () => _earlier(recheckTo ?? today, today.addDays(-29)),
+    owed: true,
   );
 
   /// The days from [from] up to [until], without that day itself, have now
@@ -254,6 +295,10 @@ class KindSync {
     'checked': '$checked',
     if (recheck != null) 'recheck': '$recheck',
     if (compared != null) 'compared': compared!.millisecondsSinceEpoch,
+    if (recheckTo != null) 'recheckTo': '$recheckTo',
+    'owed': owed,
+    if (look != null) 'look': '$look',
+    if (looked != null) 'looked': looked!.millisecondsSinceEpoch,
     'gaps': [
       for (final g in gaps) ['${g.from}', '${g.to}'],
     ],

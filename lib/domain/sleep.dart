@@ -1,4 +1,5 @@
 import '../data/database.dart';
+import 'day.dart';
 import 'health.dart';
 import 'zone.dart';
 
@@ -86,6 +87,40 @@ class DaySleep {
   /// [longestNap] is a nap. Longer sleep by day is a night, for anyone who
   /// works nights.
   static const napFrom = 9, napUntil = 20, longestNap = 3 * 60;
+
+  /// The day each of [records] counts towards, by its ID. That is the day it
+  /// ends on, [endDay]. But when you fall asleep at 22:00 and are up from 23:40
+  /// to 00:30, the first part belongs to the same night as the rest, and so to
+  /// the next day. Sleep from before [napUntil] stays an evening nap.
+  static Map<String, LocalDay> daysOf(
+    List<HealthRecord> records,
+    LocalDay Function(HealthRecord) endDay,
+  ) {
+    final sorted =
+        [
+          for (final r in records)
+            if (r.endAt.isAfter(r.startAt)) r,
+        ]..sort((a, b) {
+          final byStart = a.startAt.compareTo(b.startAt);
+          return byStart != 0 ? byStart : a.endAt.compareTo(b.endAt);
+        });
+    final days = {for (final r in records) r.id: endDay(r)};
+    // From the last to the first, as a night can have more than two parts.
+    for (var i = sorted.length - 1; i >= 0; i--) {
+      final r = sorted[i];
+      final start = SleepBlock._wallStart(r);
+      final evening = LocalDay(start.year, start.month, start.day);
+      if (start.hour < napUntil || days[r.id] != evening) continue;
+      final latest = r.endAt.add(longestBreak);
+      for (final next in sorted.skip(i + 1)) {
+        if (next.startAt.isAfter(latest)) break;
+        if (days[next.id]!.compareTo(days[r.id]!) > 0) {
+          days[r.id] = days[next.id]!;
+        }
+      }
+    }
+    return days;
+  }
 
   factory DaySleep.of(List<HealthRecord> records) {
     final sorted = [...records]..sort((a, b) => a.startAt.compareTo(b.startAt));

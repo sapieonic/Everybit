@@ -204,7 +204,7 @@ class HealthRecords extends Table {
   IntColumn get offsetMinutes => integer()();
 
   /// The first calendar day this counts towards. A night counts towards the
-  /// day you wake up.
+  /// day you wake up, with every part of it. See DaySleep.daysOf in domain/sleep.dart.
   TextColumn get day => text().map(const DayConverter())();
 
   /// The value of a record that has just one.

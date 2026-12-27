@@ -362,6 +362,53 @@ void main() {
     expect(find.text('Add older data'), findsNothing);
   });
 
+  testWidgets(
+    'Sync now works after adding older data, although coming back from '
+    'Android’s own screen starts a sync too',
+    (tester) async {
+      final phone = _OwnScreen(() => now);
+      source = phone;
+      source.put(walk('a'));
+      await start(tester, connected: true);
+      // Long enough for the sync on coming back to look for something new.
+      now = now.add(const Duration(minutes: 10));
+      final gate = Completer<void>();
+      source.before = (call) async {
+        if (!phone.slow) return;
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        if (call.startsWith('read') &&
+            source.reads.last.to.isBefore(DateTime(2026, 11, 25))) {
+          await gate.future;
+        }
+      };
+      await show(tester, find.text('Add older data'));
+      phone.slow = true;
+      await tester.tap(find.text('Add older data'));
+      Future<void> wait() async {
+        for (var i = 0; i < 100; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      final button = find.widgetWithText(
+        FilledButton,
+        'Sync now',
+        skipOffstage: false,
+      );
+      await wait();
+      // It has come to the older days, and those take long.
+      expect(source.reads.last.to.isBefore(DateTime(2026, 11, 25)), isTrue);
+      expect(
+        find.text('Looking for new data…', skipOffstage: false),
+        findsNothing,
+      );
+      expect(tester.widget<FilledButton>(button).enabled, isTrue);
+      gate.complete();
+      await wait();
+      expect(tester.widget<FilledButton>(button).enabled, isTrue);
+    },
+  );
+
   testWidgets('Sync now works while older days are read', (tester) async {
     await start(tester, connected: true);
     final gate = Completer<void>();
@@ -456,4 +503,28 @@ void main() {
     await expectRow(tester, 'Heart rate variability', 'Off');
     await show(tester, filled('Sync now'));
   });
+}
+
+/// Leaves the app for Android's own screen when asked for older data, and comes
+/// back.
+class _OwnScreen extends FakeHealthSource {
+  _OwnScreen(super.now);
+
+  /// As on a phone, every answer takes a moment. So the sync that starts on
+  /// coming back is ahead.
+  bool slow = false;
+
+  @override
+  Future<void> requestHistory() async {
+    final app = TestWidgetsFlutterBinding.instance;
+    app.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await super.requestHistory();
+    app.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  }
+
+  @override
+  Future<HealthAccess> access() async {
+    if (slow) await Future<void>.delayed(const Duration(milliseconds: 1));
+    return super.access();
+  }
 }
