@@ -56,12 +56,14 @@ class DaySummary {
           unit = 'L';
         }
         if (goal == null) {
-          return isEmpty ? ('–', null) : (formatNumber(sum), unit);
+          return isEmpty
+              ? ('–', null)
+              : (formatNumber(sum), unitFor(sum, unit));
         }
         final word = tracker.goalKind == GoalKind.atMost ? 'of at most' : 'of';
         return (
           formatNumber(sum),
-          '$word ${formatNumber(goal)} $unit'.trimRight(),
+          '$word ${formatNumber(goal)} ${unitFor(goal, unit)}'.trimRight(),
         );
       case TrackerType.yesNo:
         return (anyYes == null ? '–' : (anyYes! ? 'Yes' : 'No'), null);
@@ -81,14 +83,50 @@ String formatNumber(double v, [int decimals = 2]) => decimals == 2
     ? _number.format(v)
     : NumberFormat('#,##0.${'#' * decimals}', 'en').format(v);
 
-/// "250 ml", "1.5 L", "2 cup". Millilitres turn into litres from 1,000 up.
+/// Things you count, one and many. Other units, such as ml, never change.
+const _countable = {
+  'bottle': 'bottles',
+  'bowl': 'bowls',
+  'can': 'cans',
+  'cigarette': 'cigarettes',
+  'cup': 'cups',
+  'drink': 'drinks',
+  'egg': 'eggs',
+  'glass': 'glasses',
+  'mug': 'mugs',
+  'page': 'pages',
+  'piece': 'pieces',
+  'plate': 'plates',
+  'portion': 'portions',
+  'serving': 'servings',
+  'slice': 'slices',
+  'spoon': 'spoons',
+  'step': 'steps',
+  'tablet': 'tablets',
+  'time': 'times',
+};
+
+/// The unit as it is said with [v]: "1 cup", "2 cups", whichever was typed.
+String unitFor(double v, String unit) {
+  final low = unit.toLowerCase();
+  final many = v == 0 || v > 1;
+  for (final MapEntry(key: one, value: more) in _countable.entries) {
+    if (low == (many ? one : more)) {
+      final right = many ? more : one;
+      return unit[0] + right.substring(1);
+    }
+  }
+  return unit;
+}
+
+/// "250 ml", "1.5 L", "2 cups". Millilitres turn into litres from 1,000 up.
 String formatAmount(double v, String? unit, [int decimals = 2]) {
   final u = unit?.trim() ?? '';
   if (u.toLowerCase() == 'ml' && v >= 1000) {
     return '${formatNumber(v / 1000, decimals)} L';
   }
   final number = formatNumber(v, decimals);
-  return u.isEmpty ? number : '$number $u';
+  return u.isEmpty ? number : '$number ${unitFor(v, u)}';
 }
 
 /// A value as people read it, for lists and messages.

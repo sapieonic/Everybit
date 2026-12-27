@@ -31,7 +31,7 @@ void main() {
   test('every kind of value changes as the screen says, or not at all', () {
     for (final (from, unit, to, before, after) in [
       (amount, 'ml', words, n(1500, 'x'), w('1.5 L', 'x')),
-      (amount, 'cup', yesNo, n(2), n(1, '2 cup')),
+      (amount, 'cup', yesNo, n(2), n(1, '2 cups')),
       (amount, null, rating, n(4), n(4)),
       (amount, null, rating, n(2.5), null),
       (amount, null, rating, n(6), null),

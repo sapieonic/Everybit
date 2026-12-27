@@ -374,7 +374,7 @@ void main() {
         ('Do I sleep worse after coffee past 14:30?', 'Coffee after 14:30'),
         ('Do I sleep worse after late coffee?', 'Coffee after 15:00'),
         // Coffee every day: only the amount can tell the days apart.
-        ('Does coffee affect my sleep?', 'Coffee, 2 cup or more'),
+        ('Does coffee affect my sleep?', 'Coffee, 2 cups or more'),
         ('Do I sleep better when my mood is good?', 'Mood, 4 or more'),
       ]) {
         expect(ask(words)?.withName, name, reason: words);

@@ -282,9 +282,9 @@ void main() {
           (3.0, null, null),
         ]);
         await to(TrackerType.words);
-        expect((await all()).first, (null, '2 cup', '2 cups'));
+        expect((await all()).first, (null, '2 cups', '2 cups'));
         await to(TrackerType.yesNo);
-        expect((await all()).last, (1.0, null, '3 cup'));
+        expect((await all()).last, (1.0, null, '3 cups'));
         expect((await repo.entriesOn(day)).first.tags, ['a']);
       },
     );
@@ -410,6 +410,17 @@ void main() {
   });
 
   test('numbers read and print the way people write them', () {
+    for (final (v, unit, text) in [
+      (1.0, 'cup', '1 cup'),
+      (1.0, 'Cups', '1 Cup'),
+      (2.0, 'cup', '2 cups'),
+      (.5, 'glass', '0.5 glass'),
+      (1.5, 'glass', '1.5 glasses'),
+      (3.0, 'min', '3 min'),
+      (3.0, 'katori', '3 katori'),
+    ]) {
+      expect(formatAmount(v, unit), text);
+    }
     expect(parseNumber('1,5'), 1.5);
     expect(parseNumber(' 250 '), 250);
     expect(parseNumber('.5'), .5);

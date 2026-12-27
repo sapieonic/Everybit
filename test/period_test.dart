@@ -176,7 +176,7 @@ void main() {
         s.add(s.coffee, dec(d), 8, number: d < 14 ? 1 : 2);
       }
       final f = of(summary(s, period: lastWeek), 'tracker:coffee');
-      expect(f.big, ('2 cup', 'a logged day'));
+      expect(f.big, ('2 cups', 'a logged day'));
       expect(f.lines, [
         'Logged on 2 of 7 days.',
         'Week before: 1 cup, logged on 2 of 7 days.',
@@ -206,7 +206,7 @@ void main() {
       );
       expect(
         of(p, 'tracker:coffee').lines,
-        contains('Goal of at most 2 cup: kept on 3 of 4 logged days.'),
+        contains('Goal of at most 2 cups: kept on 3 of 4 logged days.'),
       );
       expect(
         p.headline,

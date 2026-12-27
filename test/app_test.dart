@@ -170,7 +170,7 @@ void main() {
     await tap(tester, find.text('Tea').first);
     expect(find.text('Tea, 1 cup added'), findsOneWidget);
     await tap(tester, find.text('Close'));
-    expect(find.textContaining('of at most 3 cup'), findsOneWidget);
+    expect(find.textContaining('of at most 3 cups'), findsOneWidget);
     expect(find.text('Tea, 1 cup'), findsOneWidget);
   });
 
@@ -578,7 +578,7 @@ void main() {
           find.descendant(of: f, matching: find.byType(RichText)),
         )
         .didExceedMaxLines;
-    final over = find.text('1.5 cup over', skipOffstage: false);
+    final over = find.text('1.5 cups over', skipOffstage: false);
     await tester.scrollUntilVisible(
       over,
       100,
@@ -626,11 +626,11 @@ void main() {
     await reach(tester, find.widgetWithText(ChoiceChip, 'cup'));
     await tap(tester, find.widgetWithText(ChoiceChip, 'cup'));
     await tap(tester, button('Save tracker'));
-    // Nothing to ask: 2 just becomes 2 cup.
+    // Nothing to ask: 2 just becomes 2 cups.
     expect(find.text('Chai saved'), findsOneWidget);
     expect((await tracker('Chai')).unit, 'cup');
     await tap(tester, find.text('Today'));
-    expect(find.text('Chai, 2 cup'), findsOneWidget);
+    expect(find.text('Chai, 2 cups'), findsOneWidget);
   });
 
   testWidgets('chai logged as yes or no turns into cups', (tester) async {
