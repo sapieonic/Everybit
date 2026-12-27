@@ -753,6 +753,31 @@ void main() {
         );
       });
 
+      test('five days in a row are too few to judge a single week', () {
+        const doubt = 'There are too few days to tell.';
+        for (final yes in [false, true]) {
+          // Five days every four weeks, and these are the last five.
+          final rare = doing((ago) => (ago - 1) % 28 < 5);
+          for (final length in [7, 14]) {
+            final t = explain(rare, length, yes: yes);
+            expect(t, contains('on 5 of 7 days in the last 7 full days'));
+            expect(t, contains('and on none of ${length == 7 ? 21 : 7} days'));
+            expect(t, endsWith(doubt));
+          }
+          // The other way round: only these days it was left out.
+          final pause = doing((ago) => (ago - 1) % 28 >= 5);
+          expect(explain(pause, 7, yes: yes), endsWith(doubt));
+
+          // A whole week of it is no such chance.
+          final all = doing((ago) => ago <= 7 || ago > 100);
+          final none = doing((ago) => ago > 7);
+          for (final length in [7, 14]) {
+            expect(explain(all, length, yes: yes), contains('more often now'));
+            expect(explain(none, length, yes: yes), contains('less often now'));
+          }
+        }
+      });
+
       test('with too few days to tell, both counts are given and no claim', () {
         // Whatever day of the week the three workouts start.
         for (var shift = 0; shift < 7; shift++) {
@@ -820,6 +845,26 @@ void main() {
         expect(
           explain(stopped, 90, yes: true),
           contains('On the other days it could be either'),
+        );
+
+        // Without any answer on one side, there is nothing to count.
+        String detail(bool Function(int ago) isAnswered) => trend(
+          answers((ago) => !isAnswered(ago) ? null : (ago % 4 == 0 ? 0 : 1)),
+          90,
+          yes: true,
+        ).detail;
+        const unsure =
+            'On the other days it could be either. So this can’t say whether '
+            'it is changing.';
+        expect(
+          detail((ago) => ago > 45),
+          'Yes on 21 of 28 days with an answer at the start, and no answers at '
+          'the end. $unsure',
+        );
+        expect(
+          detail((ago) => ago < 45),
+          'No answers at the start, and yes on 21 of 28 days with an answer at '
+          'the end. $unsure',
         );
 
         // With an answer each day, the answers tell.

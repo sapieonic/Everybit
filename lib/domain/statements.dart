@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import '../data/database.dart';
 import 'daily.dart';
 import 'day.dart';
@@ -536,6 +538,18 @@ class StatementBook {
         '${g.count == 1 ? days.replaceFirst('days', 'day') : days} $when';
   }
 
+  /// Whether you did it, or didn't, on too few days to judge a single week.
+  ///
+  /// What happens on five days a month often comes in one go, like a trip, a
+  /// cold or a period. It then fills most of one week, with none in the weeks
+  /// before, although nothing changed. Over 28 days or more, those few days
+  /// don't stand out as a clear change.
+  static bool _isRare(Comparison c) {
+    final all = [...c.before.values, ...c.after.values];
+    final done = all.where((v) => v == 1).length;
+    return min(done, all.length - done) <= 5;
+  }
+
   Statement _counts(
     Comparison c,
     _Stretch s,
@@ -551,7 +565,9 @@ class StatementBook {
     final (now, then) = (c.after, c.before);
     String part(Group g, String when) => _part(g, days, when);
     final (a, b) = (then.average ?? 0, now.average ?? 0);
-    final isDoubtful = c.isDoubtful(atLeast: Trend.needed);
+    final isDoubtful =
+        c.isDoubtful(atLeast: Trend.needed) ||
+        length <= 14 && _isRare(c) && c.isClear(atLeast: Trend.needed);
     final change = isUnfair || isDoubtful
         ? Change.tooEarly
         : _judge(c, (a * 100).round() != (b * 100).round(), b > a);
