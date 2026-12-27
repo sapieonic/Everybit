@@ -191,7 +191,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: false,
-          title: Text(
+          title: FittedTitle(
             widget.medicineId == null ? 'New medicine' : 'Edit medicine',
           ),
           actions: [

@@ -37,7 +37,7 @@ class _ScoreScreenState extends ConsumerState<ScoreScreen> {
     final rules = _changed ?? saved;
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Your own score')),
+      appBar: AppBar(title: const FittedTitle('Your own score')),
       body: SafeArea(
         child: rules == null
             ? const SizedBox()
