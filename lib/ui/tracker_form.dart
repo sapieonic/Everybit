@@ -86,11 +86,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     _start = _state;
   }
 
-  static String _plain(double? v) => v == null
-      ? ''
-      : v == v.roundToDouble()
-      ? v.toStringAsFixed(0)
-      : '$v';
+  static String _plain(double? v) => v == null ? '' : plainNumber(v);
 
   @override
   void dispose() {
@@ -100,9 +96,9 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     super.dispose();
   }
 
-  double? _number(TextEditingController c, String what) {
+  double? _number(TextEditingController c, String what, double? was) {
     if (c.text.trim().isEmpty) return null;
-    return parseNumber(c.text) ??
+    return parseNumber(c.text, was: was) ??
         (throw InvalidValue(
           'Check the $what. Use a number with up to two decimals, such as 1500 or 1.5.',
         ));
@@ -117,10 +113,12 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
       name: _name.text,
       type: _type,
       unit: isAmount && unit.isNotEmpty ? unit : null,
-      usualAmount: isAmount ? _number(_usual, 'usual amount') : null,
+      usualAmount: isAmount
+          ? _number(_usual, 'usual amount', _old?.usualAmount)
+          : null,
       goalKind: isAmount ? _goalKind : null,
       goalValue: isAmount && _goalKind != null
-          ? _number(_goal, 'daily goal')
+          ? _number(_goal, 'daily goal', _old?.goalValue)
           : null,
       showOnToday: _show,
       // An icon this version doesn't know stays, unless you pick another.
@@ -212,6 +210,9 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
 
   void _use(Idea idea) => setState(() {
     _idea = idea;
+    // The idea comes with its own.
+    _icon = null;
+    _iconPicked = true;
     _name.text = idea.name;
     _type = idea.type;
     _unit.text = idea.unit ?? '';
@@ -341,6 +342,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                       listenable: _unit,
                       builder: (_, _) => Wrap(
                         spacing: 8,
+                        runSpacing: 8,
                         children: [
                           for (final u in commonUnits)
                             ChoiceChip(
@@ -360,6 +362,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                     const SectionTitle('Daily goal, if you want one'),
                     Wrap(
                       spacing: 8,
+                      runSpacing: 8,
                       children: [
                         for (final g in [null, ...GoalKind.values])
                           ChoiceChip(

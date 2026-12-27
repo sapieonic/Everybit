@@ -751,6 +751,10 @@ class AverageFigure extends Figure {
       DayMetric.asleepMinutes => (_brief(average, beside), 'a night'),
       DayMetric.restingHeartRate => (metric.format(average, beside), null),
       _ when _isRating => (_brief(average, beside), 'of 5'),
+      _ when _isAmount && isReading(tracker!.unit) => (
+        metric.format(average, beside),
+        'on average',
+      ),
       _ => (metric.format(average, beside), 'a $_day'),
     };
   }

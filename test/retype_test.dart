@@ -30,9 +30,12 @@ void main() {
 
   test('every kind of value changes as the screen says, or not at all', () {
     for (final (from, unit, to, before, after) in [
-      (amount, 'ml', words, n(1500, 'x'), w('1.5 L', 'x')),
+      (amount, 'ml', words, n(1500, 'x'), w('1500 ml', 'x')),
+      (amount, 'steps', words, n(8500), w('8500 steps')),
+      (amount, 'L', words, n(.004), w('0.004 L')),
       (amount, 'cup', yesNo, n(2), n(1, '2 cups')),
       (amount, null, rating, n(4), n(4)),
+      (amount, 'cup', rating, n(3), n(3, '3 cups')),
       (amount, null, rating, n(2.5), null),
       (amount, null, rating, n(6), null),
       (yesNo, null, amount, n(1), n(1)),
@@ -43,18 +46,62 @@ void main() {
       (rating, null, yesNo, n(1, 'y'), n(1, '1 of 5 · y')),
       (words, null, amount, w('2,5 cups'), n(2.5, '2,5 cups')),
       (words, null, amount, w('2'), n(2)),
-      (words, null, amount, w('0'), n(1, '0')),
+      (words, null, amount, w('0'), null),
+      (words, null, amount, w('0 cups'), null),
+      (words, null, amount, w('No'), null),
+      (words, null, amount, w('1,500'), n(1500, '1,500')),
+      (words, null, amount, w('1,00,000 steps'), n(1e5, '1,00,000 steps')),
+      (words, null, amount, w('0,500'), n(.5)),
+      (words, null, amount, w('250ml'), n(250, '250ml')),
+      (words, null, amount, w('1/2 cup'), n(1, '1/2 cup')),
       (words, null, amount, w('7up'), n(1, '7up')),
       (words, null, amount, w('99999999999'), null),
       (words, null, rating, w(' 3 '), n(3)),
       (words, null, rating, w('3 stars'), null),
       (words, null, yesNo, w('Dosa'), n(1, 'Dosa')),
+      (words, null, yesNo, w('No', 'x'), n(0, 'x')),
+      (words, null, yesNo, w('yes'), n(1)),
     ]) {
       expect(
         carryOver(tracker(from, unit), to, before),
         after,
         reason: '$from to $to: $before',
       );
+    }
+  });
+
+  test('words with a unit become an amount in the new one', () {
+    for (final (said, unit, after) in [
+      ('1.5 L', 'ml', n(1500, '1.5 L')),
+      ('250ml', 'ml', n(250)),
+      ('250 ml tea', 'ml', n(250, '250 ml tea')),
+      ('2 cups', 'cup', n(2)),
+      ('90 min', 'hours', n(1.5, '90 min')),
+      ('2 cups', 'ml', n(2, '2 cups')),
+      ('2 cups', null, n(2, '2 cups')),
+    ]) {
+      expect(
+        carryOver(tracker(words), amount, w(said), unit: unit),
+        after,
+        reason: '$said to $unit',
+      );
+    }
+  });
+
+  test('an amount or an answer survives the way to words and back', () {
+    for (final (unit, v) in [
+      ('ml', 1500.0),
+      ('steps', 8500.0),
+      ('L', .125),
+      ('cup', 1.041666667),
+      ('kg', 1234567.89),
+    ]) {
+      final said = carryOver(tracker(amount, unit), words, n(v))!;
+      expect(carryOver(tracker(words), amount, said, unit: unit), n(v));
+    }
+    for (final v in [0, 1]) {
+      final said = carryOver(tracker(yesNo), words, n(v))!;
+      expect(carryOver(tracker(words), yesNo, said), n(v));
     }
   });
 
@@ -83,6 +130,9 @@ void main() {
     expect(knownFactor('ml', 'Litres'), .001);
     expect(knownFactor('hours', 'min'), 60);
     expect(knownFactor('kg', 'mg'), 1e6);
+    expect(knownFactor('lb', 'kg'), closeTo(.45359237, 1e-12));
+    expect(knownFactor('oz', 'g'), closeTo(28.349523125, 1e-9));
+    expect(knownFactor('mg', 'µg'), 1000);
     expect(knownFactor('ml', 'cup'), isNull);
     expect(knownFactor('ml', 'g'), isNull);
   });
@@ -109,6 +159,15 @@ void main() {
         ('Blood pressure', Glyph.heart),
         ('Fasting', Glyph.noFood),
         ('Team meeting', Glyph.work),
+        ('Stomach', Glyph.unwell),
+        ('Note', Glyph.journal),
+        ('Notes', Glyph.journal),
+        ('Tea without sugar', Glyph.tea),
+        ('Migraine strength', Glyph.unwell),
+        ('Strength training', Glyph.gym),
+        ('Sugar level', Glyph.blood),
+        ('Chicken', Glyph.meal),
+        ('Without', null),
         ('Rebreathing', null),
         ('', null),
       ]) {

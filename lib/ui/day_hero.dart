@@ -121,6 +121,8 @@ class DayHero extends ConsumerWidget {
                             asleepFrom: night?.start,
                             things: [
                               for (final t in things) t.wall,
+                              // Also the first half of a broken night.
+                              for (final n in sleep?.naps ?? const []) n.start,
                               ?now,
                               ?next,
                             ],

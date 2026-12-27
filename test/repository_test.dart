@@ -41,6 +41,21 @@ void main() {
       expect(cs.overBy, 1);
     });
 
+    test('take the latest of two weighings, as they don’t add up', () async {
+      final t = await repo.createTracker(
+        const TrackerDraft(
+          name: 'Weight',
+          type: TrackerType.amount,
+          unit: 'kg',
+        ),
+      );
+      await repo.addEntry(t, at: at(2026, 12, 26, 9), number: 71);
+      await repo.addEntry(t, at: at(2026, 12, 26, 7), number: 70.5);
+      final s = DaySummary(t, await repo.entriesOn(day));
+      expect((s.total, s.value), (71, ('71', 'kg')));
+      expect(DaySummary(t, const []).total, 0);
+    });
+
     test('count late-night entries towards the evening before', () async {
       final w = await repo.createTracker(water);
       await repo.addEntry(w, at: at(2026, 12, 26, 3, 59), number: 1);
@@ -250,6 +265,27 @@ void main() {
       expect(await only(), w);
     });
 
+    test('a usual named after its value is renamed with it', () async {
+      final w = await repo.createTracker(water);
+      await repo.addUsual(w, label: '250 ml', number: 250);
+      await repo.addUsual(w, label: 'Bottle', number: 750);
+      final undo = await repo.updateTracker(
+        w,
+        const TrackerDraft(
+          name: 'Water',
+          type: TrackerType.amount,
+          unit: 'cup',
+        ),
+        factor: 1 / 250,
+      );
+      Future<Set<(String, double?)>> usuals() async => {
+        for (final u in await repo.usuals()) (u.label, u.number),
+      };
+      expect(await usuals(), {('1 cup', 1.0), ('Bottle', 3.0)});
+      await undo.undo();
+      expect(await usuals(), {('250 ml', 250.0), ('Bottle', 750.0)});
+    });
+
     test(
       'words, yes or no and ratings change without losing anything',
       () async {
@@ -276,12 +312,12 @@ void main() {
         ];
         await to(TrackerType.amount, 'cup');
         expect(await all(), [
-          (2.0, null, '2 cups'),
+          (2.0, null, null),
           (1.0, null, 'with ginger · late'),
           (3.0, null, null),
         ]);
         await to(TrackerType.words);
-        expect((await all()).first, (null, '2 cups', '2 cups'));
+        expect((await all()).first, (null, '2 cups', null));
         await to(TrackerType.yesNo);
         expect((await all()).last, (1.0, null, '3 cups'));
         expect((await repo.entriesOn(day)).first.tags, ['a']);

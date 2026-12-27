@@ -36,6 +36,15 @@ void main() {
       );
       expect(arc.start, at(27, 4));
     });
+
+    test('from the first half of a broken night', () {
+      final arc = DayArc(
+        day,
+        asleepFrom: at(27, 1, 30),
+        things: [at(26, 22, 10)],
+      );
+      expect(arc.start, at(26, 22));
+    });
   });
 
   group('marks on the arc', () {

@@ -607,6 +607,8 @@ class StatementBook {
   }
 
   Statement? _total(Tracker t, Subject s, int length) {
+    // Weights don't add up.
+    if (isReading(t.unit)) return null;
     final (first, last) = _whole(length, fullDays: true);
     final own = [for (var i = first; i <= last; i++) ?days[i].trackers[t.id]];
     if (own.isEmpty) return null;

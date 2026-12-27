@@ -17,11 +17,18 @@ class DaySummary {
   int get count => entries.length;
   bool get isEmpty => entries.isEmpty;
 
-  /// Sum of an amount tracker.
-  double get total => entries.fold(0, (sum, e) => sum + (e.number ?? 0));
+  /// What an amount tracker comes to: the sum, or for readings the latest one,
+  /// as two weighings don't add up.
+  double get total => !isReading(tracker.unit)
+      ? _sum
+      : isEmpty
+      ? 0
+      : entries.last.number ?? 0;
+
+  double get _sum => entries.fold(0, (sum, e) => sum + (e.number ?? 0));
 
   /// Average of a rating tracker, or null when nothing was logged.
-  double? get average => isEmpty ? null : total / count;
+  double? get average => isEmpty ? null : _sum / count;
 
   /// True if any yes was logged. Null when nothing was logged, because "not
   /// logged" and "no" are different things.
@@ -113,10 +120,21 @@ bool isCounted(String? unit) {
   return _countable.containsKey(low) || _countable.containsValue(low);
 }
 
+const _readings = {
+  'kg', 'kgs', 'lb', 'lbs', 'st', 'cm', 'in', 'inch', 'inches', //
+  '°c', '°f', 'c', 'f', 'bpm', 'mmhg', '%', 'mg/dl', 'mmol/l', 'bmi',
+};
+
+/// Whether [unit] measures how something is at that moment, such as your
+/// weight, rather than how much of it there was.
+bool isReading(String? unit) => _readings.contains(unit?.trim().toLowerCase());
+
 /// The unit as it is said with [v]: "1 cup", "2 cups", whichever was typed.
 String unitFor(double v, String unit) {
   final low = unit.toLowerCase();
-  final many = v == 0 || v > 1;
+  // As it is shown: 1.004 is "1 cup".
+  final shown = double.parse(v.toStringAsFixed(2));
+  final many = shown == 0 || shown > 1;
   for (final MapEntry(key: one, value: more) in _countable.entries) {
     if (low == (many ? one : more)) {
       final right = many ? more : one;
@@ -145,10 +163,21 @@ String formatValue(Tracker t, double? number, String? words) =>
       TrackerType.words => words ?? '',
     };
 
+/// A number exactly as it is, without thousands separators, so that it can be
+/// typed over and read back.
+String plainNumber(double v) =>
+    v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
+
 /// Reads what someone typed, such as "250", "1.5", ".5" or "2.", accepting a
 /// comma as the decimal point. "1,500" is refused rather than guessed at.
-double? parseNumber(String text) {
+///
+/// When the text is still [was], the number that the app filled in, that number
+/// is kept exactly. One that was converted can have more decimals than you may
+/// type.
+double? parseNumber(String text, {double? was, int decimals = 2}) {
   final t = text.trim();
-  if (!RegExp(r'^(\d+([.,]\d{0,2})?|[.,]\d{1,2})$').hasMatch(t)) return null;
+  if (was != null && t == plainNumber(was)) return was;
+  final fits = RegExp('^(\\d+([.,]\\d{0,$decimals})?|[.,]\\d{1,$decimals})\$');
+  if (!fits.hasMatch(t)) return null;
   return double.tryParse(t.replaceAll(',', '.'));
 }

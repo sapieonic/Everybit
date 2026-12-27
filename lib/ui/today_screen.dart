@@ -201,8 +201,12 @@ class _EntryRow extends StatelessWidget {
     );
     // Large text needs the whole width.
     final below = oneColumn(context);
+    // A name in Arabic, say, would pull the number to its other side.
+    final name = Bidi.hasAnyRtl(tracker.name)
+        ? '\u2068${tracker.name}\u2069'
+        : tracker.name;
     final line =
-        '${tracker.name}, '
+        '$name, '
         '${formatValue(tracker, entry.number, entry.words)}';
     return Semantics(
       button: true,

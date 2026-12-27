@@ -5,7 +5,9 @@ import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../domain/day.dart';
 import '../domain/links.dart';
+import '../domain/quick_items.dart' show shorten;
 import '../domain/retype.dart';
+import '../domain/summary.dart' show formatValue;
 import '../domain/tracker_type.dart';
 import 'database.dart';
 
@@ -122,11 +124,13 @@ class Repository {
     final entries = rewritten ? await entriesOf(old.id) : const <Entry>[];
     final usuals = rewritten ? await _usualsOf(old.id) : const <Usual>[];
     for (final e in entries) {
-      final v = carryOver(old, d.type, (
-        number: e.number,
-        words: e.words,
-        note: e.note,
-      ), factor: factor);
+      final v = carryOver(
+        old,
+        d.type,
+        (number: e.number, words: e.words, note: e.note),
+        factor: factor,
+        unit: d.unit,
+      );
       if (v == null) {
         throw InvalidValue(
           'Some entries can’t be changed to ${d.type.label.toLowerCase()}, '
@@ -143,17 +147,29 @@ class Repository {
       );
     }
     for (final u in usuals) {
-      final v = carryOver(old, d.type, (
-        number: u.number,
-        words: u.words,
-        note: null,
-      ), factor: factor);
+      final v = carryOver(
+        old,
+        d.type,
+        (number: u.number, words: u.words, note: null),
+        factor: factor,
+        unit: d.unit,
+      );
       // A usual is only a shortcut, so one that makes no sense any more goes.
-      await (v == null
-          ? (db.delete(db.usuals)..where((x) => x.id.equals(u.id))).go()
-          : _putBackUsual(
-              u.copyWith(number: Value(v.number), words: Value(v.words)),
-            ));
+      if (v == null) {
+        await (db.delete(db.usuals)..where((x) => x.id.equals(u.id))).go();
+        continue;
+      }
+      // One without a name of its own is named after its value.
+      final named = u.label != shorten(formatValue(old, u.number, u.words));
+      await _putBackUsual(
+        u.copyWith(
+          label: named
+              ? u.label
+              : shorten(formatValue(changed, v.number, v.words)),
+          number: Value(v.number),
+          words: Value(v.words),
+        ),
+      );
     }
     final link = await _convertLink(old, factor);
     await _writeTracker(changed);
@@ -259,9 +275,11 @@ class Repository {
   Future<TrackerDraft> _checked(TrackerDraft d, String? id) async {
     final name = d.name.trim();
     if (name.isEmpty) throw InvalidValue('Give the tracker a name.');
-    if (name.length > 40) throw InvalidValue('Use a shorter name.');
+    if (name.characters.length > 40) {
+      throw InvalidValue('Use a name of at most 40 letters.');
+    }
     if ((d.unit?.trim().length ?? 0) > 15) {
-      throw InvalidValue('Use a shorter unit.');
+      throw InvalidValue('Use a unit of at most 15 letters.');
     }
     await _checkNameFree(name, id);
     final isAmount = d.type == TrackerType.amount;

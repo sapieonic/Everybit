@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -108,6 +110,42 @@ bool oneColumn(BuildContext context) {
   return media.size.width / (media.textScaler.scale(10) / 10) < 280;
 }
 
+/// A page on its side or on a large screen: no wider than reads well, and in the
+/// middle.
+class PageWidth extends StatelessWidget {
+  const PageWidth({super.key, required this.child});
+  final Widget child;
+
+  static const widest = 560 + 2 * sides;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    final spare = max(0.0, media.size.width - widest) / 2;
+    // What lies under a camera at the side is already free.
+    EdgeInsets inside(EdgeInsets e) => e.copyWith(
+      left: max(0, e.left - spare),
+      right: max(0, e.right - spare),
+    );
+    return ColoredBox(
+      color: Theme.of(context).colorScheme.surface,
+      child: Center(
+        child: SizedBox(
+          width: media.size.width - 2 * spare,
+          child: MediaQuery(
+            data: media.copyWith(
+              size: Size(media.size.width - 2 * spare, media.size.height),
+              padding: inside(media.padding),
+              viewPadding: inside(media.viewPadding),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Keeps a number on one line with the word after it, such as "3 skipped", and
 /// "8 h 38 min" and "7 of 8" whole.
 String keepWhole(String line) => line
@@ -144,7 +182,8 @@ class FittedTitle extends StatelessWidget {
 }
 
 /// A name that may take several lines, made smaller only when a word of it
-/// would otherwise be broken in two, which happens with large text.
+/// would otherwise be broken in two, which happens with large text. A word that
+/// would get too small to read is broken after all.
 ///
 /// It can't be used where something asks for its height in advance, such as in
 /// an [IntrinsicHeight].
@@ -170,7 +209,9 @@ class WholeWords extends StatelessWidget {
         // A little less than fits, as text sizes don't scale evenly.
         style: widest <= box.maxWidth
             ? style
-            : style.copyWith(fontSize: size * box.maxWidth / widest * .97),
+            : style.copyWith(
+                fontSize: size * max(.6, box.maxWidth / widest * .97),
+              ),
       );
     },
   );

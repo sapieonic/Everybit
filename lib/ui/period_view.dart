@@ -330,7 +330,9 @@ class _FigurePickerState extends State<FigurePicker> {
   /// It may be far to the right.
   void _showChosen() => WidgetsBinding.instance.addPostFrameCallback((_) {
     if (_chosen.currentContext case final context?) {
-      Scrollable.ensureVisible(context, alignment: .5);
+      // Only this row: the page would move along with it.
+      Scrollable.of(context).position
+          .ensureVisible(context.findRenderObject()!, alignment: .5);
     }
   });
 
@@ -441,7 +443,7 @@ class _Card extends StatelessWidget {
                   Expanded(
                     child: oneColumn(context)
                         ? WholeWords(name, style: style)
-                        : name.contains(' ')
+                        : name.contains(' ') || name.length > 24
                         ? Text(
                             name,
                             maxLines: 2,

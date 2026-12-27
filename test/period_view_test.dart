@@ -466,6 +466,49 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('choosing a figure leaves the page where it is', (tester) async {
+    for (final scale in [1.0, 2.0]) {
+      await start(
+        tester,
+        size: const Size(390, 844),
+        textScale: scale,
+        before: fill,
+      );
+      await tap(tester, choice('Month'));
+      final page = find
+          .descendant(
+            of: find.byType(PeriodView),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      double offset() => tester.state<ScrollableState>(page).position.pixels;
+      expect(offset(), 0);
+      await tester.drag(page, const Offset(0, -130));
+      await tester.pumpAndSettle();
+      final before = offset();
+      expect(before, greaterThan(80));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byType(FigurePicker),
+              matching: find.byType(InkWell),
+            )
+            .at(1),
+      );
+      await tester.pumpAndSettle();
+      expect(offset(), before);
+    }
+  });
+
+  testWidgets('on its side, the page keeps to the middle', (tester) async {
+    await start(tester, size: const Size(844, 390), before: fill);
+    for (final view in ['Day', 'Week', 'Month']) {
+      await tap(tester, choice(view));
+      final page = tester.getRect(find.byType(Scaffold).first);
+      expect((page.left, page.right), (126, 718));
+    }
+  });
+
   testWidgets('each kind of card is there', (tester) async {
     await start(tester, before: fill, size: const Size(390, 5000));
     for (final view in ['Week', 'Month']) {

@@ -19,7 +19,12 @@ Future<double?> askAboutValues(
   required List<Entry> entries,
   required List<Usual> usuals,
 }) async {
-  if (entries.isEmpty && usuals.isEmpty) return 1;
+  if (entries.isEmpty && usuals.isEmpty) {
+    // Only the usual amount and the goal are left, and the form shows those.
+    return type == TrackerType.amount && type == old.type
+        ? knownFactor(old.unit, unit) ?? 1
+        : 1;
+  }
   final next = old.copyWith(type: type, unit: Value(unit));
   if (type != old.type) {
     return showDialog<double>(
@@ -65,7 +70,7 @@ class _TypeDialog extends StatelessWidget {
         number: e.number,
         words: e.words,
         note: null,
-      ));
+      ), unit: next.unit);
       if (v == null) {
         stuck.add(before);
       } else if (examples.length < 3) {
@@ -93,16 +98,19 @@ class _TypeDialog extends StatelessWidget {
         ],
       );
     }
-    final gone = [
-      for (final u in usuals)
-        if (carryOver(old, next.type, (
-              number: u.number,
-              words: u.words,
-              note: null,
-            )) ==
-            null)
-          u.label,
-    ];
+    final gone = <String>[], cut = <String>[];
+    for (final u in usuals) {
+      final v = carryOver(old, next.type, (
+        number: u.number,
+        words: u.words,
+        note: null,
+      ), unit: next.unit);
+      if (v == null) {
+        gone.add(u.label);
+      } else if (v.note != null) {
+        cut.add(u.label);
+      }
+    }
     return AlertDialog(
       scrollable: true,
       title: Text('Change this to $to?'),
@@ -130,8 +138,15 @@ class _TypeDialog extends StatelessWidget {
             Text(
               '${gone.length == 1 ? 'This usual doesn’t' : 'These usuals don’t'}'
               ' fit any more and will go: ${gone.join(', ')}.',
-            )
-          else if (entries.isEmpty)
+            ),
+          // A usual has no note where the rest could go.
+          if (cut.isNotEmpty)
+            Text(
+              '${cut.length == 1 ? 'This usual keeps' : 'These usuals keep'}'
+              ' only the new value, and the rest of ${cut.length == 1 ? 'it' : 'them'}'
+              ' goes: ${cut.join(', ')}.',
+            ),
+          if (gone.isEmpty && cut.isEmpty && entries.isEmpty)
             Text(
               'The ${usuals.length == 1 ? 'usual changes' : 'usuals change'} '
               'along with it.',
@@ -186,7 +201,8 @@ class _UnitDialogState extends State<_UnitDialog> {
   double? get _factor {
     if (!_convert) return 1;
     if (_known != null) return _known;
-    final many = parseNumber(_many.text);
+    // 1 lb is 0.4536 kg, and two decimals would change every amount.
+    final many = parseNumber(_many.text, decimals: 9);
     if (many == null || many == 0) return null;
     return _askNew ? 1 / many : many;
   }
@@ -232,7 +248,7 @@ class _UnitDialogState extends State<_UnitDialog> {
     final factor = _convert ? _factor : null;
     return AlertDialog(
       scrollable: true,
-      title: Text('From $from to $to'),
+      title: Text('From ${unitFor(2, from)} to ${unitFor(2, to)}'),
       content: RadioGroup<bool>(
         groupValue: _convert,
         onChanged: (v) => setState(() => _convert = v!),
@@ -257,7 +273,7 @@ class _UnitDialogState extends State<_UnitDialog> {
               title: const Text('Convert them'),
               subtitle: Text(switch (factor == null ? null : _shown(factor)) {
                 final s? => s,
-                null => 'Turn the amounts into $to',
+                null => 'Turn the amounts into ${unitFor(2, to)}',
               }),
             ),
             if (_wrong && _known != null)

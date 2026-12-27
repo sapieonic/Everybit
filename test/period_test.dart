@@ -264,6 +264,45 @@ void main() {
       expect(lines(1010).last, 'Week before: 1.05 L');
     });
 
+    test('steady days are hardly ever called a clear change', () {
+      final r = Random(7);
+      double bell() =>
+          sqrt(-2 * log(1 - r.nextDouble())) * cos(2 * pi * r.nextDouble());
+      for (final (alike, most) in [(0.0, .02), (.3, .03), (.5, .04)]) {
+        const runs = 1000;
+        var claimed = 0;
+        for (var run = 0; run < runs; run++) {
+          final s = blank();
+          var x = bell();
+          for (var d = 7; d <= 20; d++) {
+            x = alike * x + sqrt(1 - alike * alike) * bell();
+            s.add(s.water, dec(d), 9, number: 1500 + 150 * x);
+          }
+          final f = of(
+            summary(s, period: lastWeek, trackers: [s.water]),
+            'tracker:water',
+          );
+          if ((f as AverageFigure).change != null) claimed++;
+        }
+        expect(claimed / runs, lessThan(most), reason: '$alike alike');
+      }
+    });
+
+    test('a weight is an average, not so much a day', () {
+      final s = blank();
+      final t = s.tracker('weight', TrackerType.amount, unit: 'kg');
+      for (var d = 14; d <= 20; d++) {
+        s
+          ..add(t, dec(d), 7, number: 70)
+          ..add(t, dec(d), 21, number: 71);
+      }
+      final f = of(
+        summary(s, period: lastWeek, trackers: [t]),
+        'tracker:weight',
+      );
+      expect(f.big, ('71 kg', 'on average'));
+    });
+
     test('today alone is shown as today', () {
       final s = blank()..add(blank().water, dec(21), 9, number: 250);
       final p = summary(s, now: dec(21));

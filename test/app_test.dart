@@ -838,6 +838,81 @@ void main() {
     expect((await tracker('Coffee')).unit, 'mug');
   });
 
+  testWidgets('a converted amount can be used and saved as it is', (
+    tester,
+  ) async {
+    await start(tester);
+    // 250 ml in cups of 240 ml.
+    await repo.createTracker(
+      const TrackerDraft(
+        name: 'Chai',
+        type: TrackerType.amount,
+        unit: 'cup',
+        usualAmount: 1.041666667,
+        goalKind: GoalKind.atMost,
+        goalValue: 2.083333333,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openTracker(tester, 'Chai');
+    await tester.enterText(field('Name'), 'Tea');
+    await tap(tester, button('Save tracker'));
+    final tea = await tracker('Tea');
+    expect((tea.usualAmount, tea.goalValue), (1.041666667, 2.083333333));
+    await tap(tester, find.text('Today'));
+    await reachAndTap(tester, find.text('Tea'));
+    await tap(tester, button('Save'));
+    expect((await repo.entriesOn(today)).single.number, 1.041666667);
+  });
+
+  testWidgets('a known unit converts the usual amount without a question', (
+    tester,
+  ) async {
+    await start(tester);
+    await openTracker(tester, 'Water');
+    await reach(tester, field('Unit'));
+    await tester.enterText(field('Unit'), 'L');
+    await tap(tester, button('Save tracker'));
+    final water = await tracker('Water');
+    expect((water.unit, water.usualAmount), ('L', .25));
+  });
+
+  testWidgets('a tracker can be edited from where you log it', (tester) async {
+    await start(tester);
+    await tap(tester, find.text('Coffee'));
+    await tester.enterText(field('Note'), 'strong');
+    await tap(tester, find.byTooltip('Edit tracker'));
+    await reach(tester, field('Unit'));
+    await tester.enterText(field('Unit'), 'mug');
+    await tester.enterText(field('Usual amount'), '2');
+    await tap(tester, button('Save tracker'));
+    expect(field('2'), findsOneWidget);
+    await tap(tester, button('Save'));
+    final e = (await repo.entriesOn(today)).single;
+    expect((e.number, e.note), (2, 'strong'));
+    expect((await tracker('Coffee')).unit, 'mug');
+  });
+
+  testWidgets('a usual that loses words is named before the change', (
+    tester,
+  ) async {
+    await start(tester);
+    final meals = await tracker('Meals');
+    await repo.addUsual(meals, label: 'Tiffin', words: '2 dosas with chutney');
+    await repo.addUsual(meals, label: 'Two', words: '2');
+    await tester.pumpAndSettle();
+    await openTracker(tester, 'Meals');
+    await tap(tester, find.text('Amount'));
+    await tap(tester, button('Save tracker'));
+    expect(
+      find.text(
+        'This usual keeps only the new value, and the rest of it goes: '
+        'Tiffin.',
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('an idea fills in the form, and an icon can be picked', (
     tester,
   ) async {

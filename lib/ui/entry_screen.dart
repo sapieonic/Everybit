@@ -82,7 +82,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       _tags.text = old.tags.join(', ');
       switch (t.type) {
         case TrackerType.amount:
-          _value.text = _plain(old.number!);
+          _value.text = plainNumber(old.number!);
         case TrackerType.words:
           _value.text = old.words!;
         case TrackerType.yesNo || TrackerType.rating:
@@ -97,7 +97,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       _chosen = Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
     }
     if (t.type == TrackerType.amount && t.usualAmount != null) {
-      _value.text = _plain(t.usualAmount!);
+      _value.text = plainNumber(t.usualAmount!);
       _value.selection = TextSelection(
         baseOffset: 0,
         extentOffset: _value.text.length,
@@ -105,10 +105,6 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     }
     if (t.type == TrackerType.yesNo) _choice = 1;
   }
-
-  /// Without thousands separators, so it can be typed over and read back.
-  static String _plain(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
 
   @override
   void dispose() {
@@ -130,11 +126,10 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     final typed = _value.text;
     final number = switch (t.type) {
       TrackerType.words => null,
-      // An untouched value is kept exactly, however it was first saved.
-      TrackerType.amount =>
-        old != null && typed == _plain(old.number!)
-            ? old.number
-            : parseNumber(typed),
+      TrackerType.amount => parseNumber(
+        typed,
+        was: old == null ? t.usualAmount : old.number,
+      ),
       _ => _choice,
     };
     final words = t.type == TrackerType.words ? typed : null;
@@ -197,6 +192,31 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     );
   }
 
+  /// For its unit, its goal and so on. What you typed here stays, unless the
+  /// tracker asks for something else afterwards.
+  Future<void> _editTracker() async {
+    final before = _tracker!;
+    await context.push('/tracker/${before.id}');
+    final all = await ref.read(repositoryProvider).trackers();
+    if (!mounted) return;
+    final now = all.where((t) => t.id == before.id).firstOrNull;
+    if (now == null) return setState(() => _missing = true);
+    final untouched = _state == _start;
+    setState(() {
+      _tracker = now;
+      if (now.type != before.type ||
+          now.unit != before.unit ||
+          untouched && now.usualAmount != before.usualAmount) {
+        final chosen = _chosen;
+        _value.clear();
+        _choice = null;
+        _fill(now, null, _known);
+        _chosen = chosen;
+      }
+    });
+    if (untouched) _start = _state;
+  }
+
   Future<void> _delete() async {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
@@ -238,6 +258,12 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
             ],
           ),
           actions: [
+            if (_old == null)
+              IconButton(
+                tooltip: 'Edit tracker',
+                icon: const Icon(Icons.tune_rounded),
+                onPressed: _busy ? null : _editTracker,
+              ),
             if (_old != null)
               IconButton(
                 tooltip: 'Delete entry',

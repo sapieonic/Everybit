@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'domain/day.dart';
 import 'domain/explain.dart';
 import 'ui/add_screen.dart';
+import 'ui/common.dart' show PageWidth;
 import 'ui/connect_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
@@ -99,7 +100,7 @@ GoRouter _buildRouter() => GoRouter(
   initialLocation: '/today',
   routes: [
     StatefulShellRoute.indexedStack(
-      builder: (_, _, shell) => _Home(shell),
+      builder: (_, _, shell) => PageWidth(child: _Home(shell)),
       branches: [
         for (final (path, screen) in const [
           ('/today', TodayScreen()),
@@ -112,45 +113,43 @@ GoRouter _buildRouter() => GoRouter(
           ),
       ],
     ),
-    GoRoute(path: '/add', builder: (_, _) => const AddScreen()),
-    GoRoute(
-      path: '/log/:tracker',
-      builder: (_, s) => EntryScreen.add(
+    _page('/add', (_) => const AddScreen()),
+    _page(
+      '/log/:tracker',
+      (s) => EntryScreen.add(
         trackerId: s.pathParameters['tracker']!,
         at: s.extra as Moment?,
       ),
     ),
-    GoRoute(
-      path: '/entry/:id',
-      builder: (_, s) => EntryScreen.edit(entryId: s.pathParameters['id']!),
+    _page(
+      '/entry/:id',
+      (s) => EntryScreen.edit(entryId: s.pathParameters['id']!),
     ),
-    GoRoute(
-      path: '/sleep/:day',
-      builder: (_, s) =>
-          SleepScreen(day: LocalDay.parse(s.pathParameters['day']!)),
+    _page(
+      '/sleep/:day',
+      (s) => SleepScreen(day: LocalDay.parse(s.pathParameters['day']!)),
     ),
-    GoRoute(path: '/score', builder: (_, _) => const ScoreScreen()),
-    GoRoute(path: '/tracker', builder: (_, _) => const TrackerForm()),
-    GoRoute(
-      path: '/tracker/:id',
-      builder: (_, s) => TrackerForm(trackerId: s.pathParameters['id']),
+    _page('/score', (_) => const ScoreScreen()),
+    _page('/tracker', (_) => const TrackerForm()),
+    _page(
+      '/tracker/:id',
+      (s) => TrackerForm(trackerId: s.pathParameters['id']),
     ),
-    GoRoute(
-      path: '/explain',
-      builder: (_, s) => ExplainScreen(topic: s.extra as ExplainTopic?),
-    ),
-    GoRoute(path: '/connect', builder: (_, _) => const ConnectScreen()),
-    GoRoute(
-      path: '/health-privacy',
-      builder: (_, _) => const HealthPrivacyScreen(),
-    ),
-    GoRoute(path: '/medicines', builder: (_, _) => const MedicinesScreen()),
-    GoRoute(path: '/medicine', builder: (_, _) => const MedicineForm()),
-    GoRoute(
-      path: '/medicine/:id',
-      builder: (_, s) => MedicineForm(medicineId: s.pathParameters['id']),
+    _page('/explain', (s) => ExplainScreen(topic: s.extra as ExplainTopic?)),
+    _page('/connect', (_) => const ConnectScreen()),
+    _page('/health-privacy', (_) => const HealthPrivacyScreen()),
+    _page('/medicines', (_) => const MedicinesScreen()),
+    _page('/medicine', (_) => const MedicineForm()),
+    _page(
+      '/medicine/:id',
+      (s) => MedicineForm(medicineId: s.pathParameters['id']),
     ),
   ],
+);
+
+GoRoute _page(String path, Widget Function(GoRouterState) screen) => GoRoute(
+  path: path,
+  builder: (_, s) => PageWidth(child: screen(s)),
 );
 
 class _Home extends ConsumerWidget {

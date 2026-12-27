@@ -176,6 +176,11 @@ enum Glyph {
       'kcal',
       'ate',
       'eating',
+      'meat',
+      'chicken',
+      'mutton',
+      'paneer',
+      'salt',
     ],
   ),
   greens('greens', 'Leaf', GlyphGroup.food, Icons.eco_rounded, Hue.leaf, [
@@ -190,14 +195,13 @@ enum Glyph {
     'fiber',
     'vegan',
     'vegetarian',
+    'banana',
+    'apple',
   ]),
   egg('egg', 'Egg', GlyphGroup.food, Icons.egg_alt_rounded, Hue.honey, ['egg']),
   fish('fish', 'Fish', GlyphGroup.food, Icons.set_meal_rounded, Hue.sky, [
     'fish',
     'seafood',
-    'meat',
-    'chicken',
-    'mutton',
   ]),
   snack('snack', 'Cookie', GlyphGroup.food, Icons.cookie_rounded, Hue.cocoa, [
     'snack',
@@ -208,6 +212,7 @@ enum Glyph {
     'samosa',
     'chips',
     'nuts',
+    'almond',
   ]),
   sweets('sweets', 'Cake', GlyphGroup.food, Icons.cake_rounded, Hue.rose, [
     'sweet',
@@ -294,7 +299,8 @@ enum Glyph {
       'exercised',
       'weights',
       'lifting',
-      'strength',
+      'strength training',
+      'weight training',
       'pushup',
       'push up',
       'pullup',
@@ -309,7 +315,15 @@ enum Glyph {
     GlyphGroup.moving,
     Icons.accessibility_new_rounded,
     Hue.lagoon,
-    ['stretch', 'stretched', 'stretching', 'posture', 'mobility'],
+    [
+      'stretch',
+      'stretched',
+      'stretching',
+      'posture',
+      'mobility',
+      'physio',
+      'physiotherapy',
+    ],
   ),
   hike('hike', 'Hiking', GlyphGroup.moving, Icons.hiking_rounded, Hue.leaf, [
     'hike',
@@ -357,7 +371,7 @@ enum Glyph {
     GlyphGroup.body,
     Icons.monitor_weight_rounded,
     Hue.lagoon,
-    ['weight', 'weigh in', 'bmi'],
+    ['weight', 'weigh in', 'bmi', 'weighing', 'weighed'],
   ),
   heart('heart', 'Heart', GlyphGroup.body, Icons.favorite_rounded, Hue.rose, [
     'heart',
@@ -369,6 +383,8 @@ enum Glyph {
   ]),
   blood('blood', 'Blood', GlyphGroup.body, Icons.bloodtype_rounded, Hue.coral, [
     'blood sugar',
+    'sugar level',
+    'fasting sugar',
     'glucose',
     'blood',
     'insulin',
@@ -407,6 +423,15 @@ enum Glyph {
       'bloating',
       'allergy',
       'symptom',
+      'stomach',
+      'stomach ache',
+      'tummy',
+      'indigestion',
+      'gas',
+      'heartburn',
+      'runny nose',
+      'sneezing',
+      'asthma',
     ],
   ),
   pill(
@@ -424,6 +449,7 @@ enum Glyph {
     'sunscreen',
     'hair',
     'face',
+    'haircut',
   ]),
   shower('shower', 'Shower', GlyphGroup.body, Icons.shower_rounded, Hue.sky, [
     'shower',
@@ -444,6 +470,13 @@ enum Glyph {
     'stool',
     'bowel',
     'poop',
+    'constipation',
+    'loose motion',
+    'motion',
+    'diarrhoea',
+    'urine',
+    'pee',
+    'diaper',
   ]),
   smoking(
     'smoking',
@@ -508,12 +541,14 @@ enum Glyph {
       'pranayama',
       'dhyan',
       'mindfulness',
+      'surya namaskar',
     ],
   ),
   breath('breath', 'Air', GlyphGroup.mind, Icons.air_rounded, Hue.sky, [
     'breathing',
     'breath',
     'breathe',
+    'inhaler',
   ]),
   sleep(
     'sleep',
@@ -537,7 +572,7 @@ enum Glyph {
     GlyphGroup.mind,
     Icons.edit_note_rounded,
     Hue.plum,
-    ['journal', 'diary', 'gratitude', 'writing', 'wrote'],
+    ['journal', 'diary', 'gratitude', 'writing', 'wrote', 'note'],
   ),
   prayer(
     'prayer',
@@ -591,6 +626,7 @@ enum Glyph {
     'office',
     'overtime',
     'meeting',
+    'productivity',
   ]),
   computer(
     'computer',
@@ -772,6 +808,8 @@ enum Glyph {
     // Words only, with single spaces, so that "tea" is not found in "team".
     final words = name
         .toLowerCase()
+        // "Tea without sugar" is a tea.
+        .replaceFirst(RegExp(r'(?<=\S)\s(without|w/o)\s.*'), '')
         .split(RegExp(r'[^\p{L}\p{N}]+', unicode: true))
         .where((w) => w.isNotEmpty);
     final text = ' ${words.join(' ')} ';
