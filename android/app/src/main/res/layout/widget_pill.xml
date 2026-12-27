@@ -10,5 +10,5 @@
     android:maxLines="1"
     android:minWidth="48dp"
     android:paddingHorizontal="9dp"
-    android:textColor="@color/widget_on_hot"
+    android:textColor="@color/widget_on_main"
     android:textSize="15sp"/>

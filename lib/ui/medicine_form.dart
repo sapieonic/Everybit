@@ -181,7 +181,6 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final colors = Theme.of(context).colorScheme;
     final stopped = _old?.stopped ?? false;
     const gap = SizedBox(height: 20);
     final late = _times.where((t) => t.hour < dayStartHour);
@@ -192,7 +191,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: false,
-          title: Text(
+          title: FittedTitle(
             widget.medicineId == null ? 'New medicine' : 'Edit medicine',
           ),
           actions: [
@@ -212,7 +211,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
         body: !_ready
             ? null
             : ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                padding: const EdgeInsets.fromLTRB(sides, 12, sides, 20),
                 children: [
                   TextField(
                     controller: _name,
@@ -236,12 +235,10 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
                       helperMaxLines: 3,
                     ),
                   ),
-                  gap,
-                  Text('Times', style: text.bodySmall),
-                  const SizedBox(height: 6),
+                  const SectionTitle('Times'),
                   Wrap(
                     spacing: 8,
-                    runSpacing: 4,
+                    runSpacing: 8,
                     children: [
                       for (final t in _times)
                         InputChip(
@@ -273,12 +270,10 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
                         style: text.bodySmall,
                       ),
                     ),
-                  gap,
-                  Text('Days', style: text.bodySmall),
-                  const SizedBox(height: 6),
+                  const SectionTitle('Days'),
                   Wrap(
                     spacing: 8,
-                    runSpacing: 4,
+                    runSpacing: 8,
                     children: [
                       for (var d = 1; d <= 7; d++)
                         FilterChip(
@@ -287,12 +282,9 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
                           // A tick as well, so that colour is not the only
                           // sign.
                           showCheckmark: true,
-                          checkmarkColor: colors.onPrimary,
-                          labelStyle: _weekdays.contains(d)
-                              ? text.labelLarge?.copyWith(
-                                  color: colors.onPrimary,
-                                )
-                              : null,
+                          checkmarkColor: Theme.of(context)
+                              .colorScheme
+                              .onPrimary,
                           onSelected: (on) => setState(
                             () => _weekdays = {
                               for (final x in _weekdays)
@@ -303,21 +295,27 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Remind me'),
-                    subtitle: Text(
-                      'With Taken and Skip on the reminder. Your phone keeps '
-                      'the name off a locked screen if it is set to hide '
-                      'sensitive notifications there.',
-                      style: text.bodySmall,
+                  gap,
+                  PlainCard(
+                    padding: EdgeInsets.zero,
+                    child: SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      title: const Text('Remind me'),
+                      subtitle: Text(
+                        'With Taken and Skip on the reminder. Your phone keeps '
+                        'the name off a locked screen if it is set to hide '
+                        'sensitive notifications there.',
+                        style: text.bodySmall,
+                      ),
+                      value: _remind,
+                      onChanged: (v) => setState(() => _remind = v),
                     ),
-                    value: _remind,
-                    onChanged: (v) => setState(() => _remind = v),
                   ),
                   if (_old != null) ...[
-                    const SizedBox(height: 20),
+                    gap,
                     OutlinedButton(
                       onPressed: _busy ? null : _stopOrStart,
                       child: Text(

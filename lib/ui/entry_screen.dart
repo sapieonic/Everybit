@@ -11,6 +11,7 @@ import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'day_line.dart';
 import 'providers.dart';
+import 'tracker_icon.dart';
 
 /// Adds an entry to a tracker, or edits one.
 class EntryScreen extends ConsumerStatefulWidget {
@@ -229,7 +230,13 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       busy: _busy,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(t.name),
+          title: Row(
+            children: [
+              TrackerIcon(t, size: 40),
+              const SizedBox(width: 12),
+              Flexible(child: Text(t.name)),
+            ],
+          ),
           actions: [
             if (_old != null)
               IconButton(
@@ -244,7 +251,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
           onPressed: _busy ? null : _save,
         ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          padding: const EdgeInsets.fromLTRB(sides, 12, sides, 20),
           children: [
             _valueField(t),
             gap,
@@ -274,12 +281,14 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
                   labelText: 'Tags',
                   hintText: 'outside food, travel',
                   helperText: 'Separate tags with commas',
+                  helperMaxLines: 2,
                 ),
               ),
               if (_known.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: [
                     for (final tag in _known)
                       ActionChip(
@@ -290,18 +299,25 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
                 ),
               ],
             ],
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Keep as a usual'),
-              subtitle: Text(
-                'Log it with one tap from Add',
-                style: text.bodySmall,
+            gap,
+            PlainCard(
+              padding: EdgeInsets.zero,
+              child: SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                title: const Text('Keep as a usual'),
+                subtitle: Text(
+                  'Log it with one tap from Add',
+                  style: text.bodySmall,
+                ),
+                value: _saveUsual,
+                onChanged: _keepAsUsual,
               ),
-              value: _saveUsual,
-              onChanged: _keepAsUsual,
             ),
-            if (_saveUsual)
+            if (_saveUsual) ...[
+              const SizedBox(height: 14),
               TextField(
                 key: _usualNameKey,
                 controller: _usualName,
@@ -311,6 +327,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
                   hintText: 'Breakfast',
                 ),
               ),
+            ],
           ],
         ),
       ),
@@ -365,10 +382,12 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _choices({for (var i = 1; i <= 5; i++) i: '$i'}),
-        const SizedBox(height: 4),
-        Text(
-          '1 is low, 5 is high',
-          style: Theme.of(context).textTheme.bodySmall,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+          child: Text(
+            '1 is low, 5 is high',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
       ],
     ),
@@ -376,13 +395,11 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
 
   Widget _choices(Map<int, String> options) => Wrap(
     spacing: 8,
+    runSpacing: 8,
     children: [
       for (final MapEntry(:key, :value) in options.entries)
         ChoiceChip(
-          label: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Text(value),
-          ),
+          label: Text(value),
           selected: _choice == key,
           onSelected: (_) => setState(() => _choice = key.toDouble()),
         ),

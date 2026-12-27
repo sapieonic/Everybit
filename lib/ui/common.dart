@@ -106,6 +106,21 @@ bool oneColumn(BuildContext context) {
       (scale >= 1.3 && MediaQuery.sizeOf(context).width < 360);
 }
 
+/// The title at the top of a main screen, which has no app bar.
+class ScreenTitle extends StatelessWidget {
+  const ScreenTitle(this.title, {super.key});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
+    child: Semantics(
+      header: true,
+      child: Text(title, style: Theme.of(context).textTheme.headlineMedium),
+    ),
+  );
+}
+
 /// The title of a screen beside a button. Large text shrinks to fit, so that no
 /// word is cut off.
 class FittedTitle extends StatelessWidget {
@@ -165,6 +180,7 @@ class SectionTitle extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(
+            container: true,
             header: true,
             child: Text(title, style: text.titleMedium?.copyWith(fontSize: 18)),
           ),
@@ -182,17 +198,25 @@ class PlainCard extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(14),
     this.radius = 24,
+    this.color,
   });
   final Widget child;
   final EdgeInsets padding;
   final double radius;
 
+  /// Another colour, such as [Palette.tint] for a notice.
+  final Color? color;
+
   @override
-  Widget build(BuildContext context) => Material(
-    color: Palette.of(context).card,
-    borderRadius: BorderRadius.circular(radius),
-    clipBehavior: Clip.antiAlias,
-    child: Padding(padding: padding, child: child),
+  Widget build(BuildContext context) => Semantics(
+    // Or a screen reader runs its text together with what is around it.
+    container: true,
+    child: Material(
+      color: color ?? Palette.of(context).card,
+      borderRadius: BorderRadius.circular(radius),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(padding: padding, child: child),
+    ),
   );
 }
 
@@ -641,35 +665,39 @@ class BottomButton extends StatelessWidget {
     child: SafeArea(
       top: false,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+        padding: const EdgeInsets.fromLTRB(sides, 6, sides, 12),
         child: FilledButton(onPressed: onPressed, child: Text(label)),
       ),
     ),
   );
 }
 
-/// A name and its value side by side. Both wrap when the text is large.
+/// A name and its value side by side, as a row in a card. The value goes below
+/// when there is no room for both, so that no word is cut in two.
 class LabelRow extends StatelessWidget {
-  const LabelRow(this.label, this.value, {super.key});
+  const LabelRow(this.label, this.value, {super.key, this.leading});
   final String label;
   final String value;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: MergeSemantics(
         child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Flexible(child: Text(label, style: text.bodyLarge)),
-            const SizedBox(width: 12),
-            Flexible(
-              child: Text(
-                value,
-                textAlign: TextAlign.end,
-                style: text.bodySmall,
+            if (leading != null) ...[leading!, const SizedBox(width: 12)],
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 12,
+                children: [
+                  Text(label, style: text.bodyLarge),
+                  Text(value, style: text.bodySmall),
+                ],
               ),
             ),
           ],

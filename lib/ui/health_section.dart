@@ -13,6 +13,7 @@ import 'health_providers.dart';
 import 'health_words.dart';
 import 'providers.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
 /// The Fitbit part of the Data screen: how fresh each number is, what is
 /// switched off, and where the data comes from.
@@ -35,31 +36,31 @@ class _NotConnected extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(top: TileGrid.gap),
+      child: PlainCard(
         color: Palette.of(context).tint,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Semantics(
-            header: true,
-            child: Text('Have a Fitbit?', style: text.titleMedium),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Everybit can add your sleep, heart rate and steps. It only reads '
-            'them, and they stay on this phone.',
-            style: text.bodyMedium,
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: () => context.push('/connect'),
-            child: const Text('Connect'),
-          ),
-        ],
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Semantics(
+              container: true,
+              header: true,
+              child: Text('Have a Fitbit?', style: text.titleMedium),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Everybit can add your sleep, heart rate and steps. It only '
+              'reads them, and they stay on this phone.',
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton(
+              onPressed: () => context.push('/connect'),
+              child: const Text('Connect'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -85,80 +86,103 @@ class _Connected extends ConsumerWidget {
     }.difference({connection.app}).toList()..sort();
     final empty = latest.hasValue && readings.isEmpty && last != null;
 
+    const gap = SizedBox(height: TileGrid.gap);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            fitbit
-                ? 'From your Fitbit'
-                : 'From ${healthAppName(connection.app)}',
-            style: text.titleLarge,
-          ),
+        SectionTitle(
+          fitbit ? 'From your Fitbit' : 'From ${healthAppName(connection.app)}',
+          detail: 'Syncs each time you open the app.',
         ),
-        const SizedBox(height: 4),
-        Text('Syncs each time you open the app.', style: text.bodySmall),
-        const SizedBox(height: 12),
-        const Divider(),
-        LabelRow(
-          'Last synced',
-          last == null ? 'Not yet' : _when(context, last, now),
-        ),
-        if (sync.stage != SyncStage.idle)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const LinearProgressIndicator(),
-                const SizedBox(height: 6),
-                Text(
-                  sync.stage == SyncStage.readingOlder
-                      ? 'Reading older days…'
-                      : 'Looking for new data…',
-                  style: text.bodySmall,
-                ),
-              ],
+        RowsCard(
+          rows: [
+            LabelRow(
+              'Last synced',
+              last == null ? 'Not yet' : _when(context, last, now),
             ),
-          ),
-        if (sync.problem case final problem?) _Problem(problem, sync.failed),
-        const Divider(),
-        if (empty && sync.stage == SyncStage.idle && sync.problem == null) ...[
-          const SizedBox(height: 16),
-          _NoData(connection: connection, others: others),
-          const SizedBox(height: 16),
-          const Divider(),
-        ] else ...[
-          for (final kinds in kindGroups.values)
-            for (final k in kinds)
-              if (connection.supported.contains(k)) ...[
-                LabelRow(k.label, _latest(context, k, readings[k], now)),
-                const Divider(),
-              ],
-        ],
-        // So that nobody goes looking for a switch.
-        if (fitbit) ...[
-          const LabelRow('Blood oxygen', 'Not shared by Google'),
-          const Divider(),
-        ],
-        _Access(connection),
-        if (!empty && others.isNotEmpty) _Source(connection, others),
-        const SizedBox(height: 16),
-        FilledButton(
-          onPressed: sync.stage == SyncStage.reading
-              ? null
-              : () => ref.read(healthSyncProvider.notifier).sync(force: true),
-          child: const Text('Sync now'),
+            if (sync.stage != SyncStage.idle)
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 6),
+                    Text(
+                      sync.stage == SyncStage.readingOlder
+                          ? 'Reading older days…'
+                          : 'Looking for new data…',
+                      style: text.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            if (sync.problem case final problem?)
+              _Problem(problem, sync.failed),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton(
+                    onPressed: sync.stage == SyncStage.reading
+                        ? null
+                        : () => ref
+                              .read(healthSyncProvider.notifier)
+                              .sync(force: true),
+                    child: const Text('Sync now'),
+                  ),
+                  if (fitbit) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      'Numbers look old? Open Google Health and pull down to '
+                      'sync your Fitbit.',
+                      style: text.bodySmall,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
         ),
-        if (fitbit) ...[
-          const SizedBox(height: 12),
-          Text(
-            'Numbers look old? Open Google Health and pull down to sync your '
-            'Fitbit.',
-            style: text.bodySmall,
+        gap,
+        if (empty && sync.stage == SyncStage.idle && sync.problem == null)
+          _NoData(connection: connection, others: others)
+        else
+          RowsCard(
+            rows: [
+              for (final kinds in kindGroups.values)
+                for (final k in kinds)
+                  if (connection.supported.contains(k))
+                    LabelRow(
+                      k.label,
+                      _latest(context, k, readings[k], now),
+                      leading: TrackerIcon.glyph(glyphOfKind(k), size: 34),
+                    ),
+              // So that nobody goes looking for a switch.
+              if (fitbit)
+                const LabelRow(
+                  'Blood oxygen',
+                  'Not shared by Google',
+                  leading: TrackerIcon.glyph(
+                    Glyph.blood,
+                    size: 34,
+                    hue: Hue.stone,
+                  ),
+                ),
+            ],
           ),
-        ],
+        gap,
+        PlainCard(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _Access(connection),
+              if (!empty && others.isNotEmpty) _Source(connection, others),
+            ],
+          ),
+        ),
       ],
     );
   }
@@ -198,7 +222,7 @@ class _Problem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
+    padding: const EdgeInsets.all(14),
     child: Semantics(
       liveRegion: true,
       child: Column(
@@ -254,38 +278,35 @@ class _AccessState extends ConsumerState<_Access> {
   Widget build(BuildContext context) {
     final c = widget.connection;
     final text = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          c.off.isEmpty
+              ? 'You choose in Health Connect what Everybit may read.'
+              : 'Kinds marked Off aren’t read. What was saved before stays. '
+                    'You can change this in Health Connect.',
+          style: text.bodySmall,
+        ),
+        TextButton(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero),
+          onPressed: () => _openHealthConnect(context, ref),
+          child: const Text('Open Health Connect'),
+        ),
+        if (c.history == HistoryAccess.off && c.granted.isNotEmpty) ...[
+          const SizedBox(height: 10),
           Text(
-            c.off.isEmpty
-                ? 'You choose in Health Connect what Everybit may read.'
-                : 'Kinds marked Off aren’t read. What was saved before stays. '
-                      'You can change this in Health Connect.',
+            'Everybit started with the last 30 days. It can add up to a '
+            'year, if you allow it.',
             style: text.bodySmall,
           ),
           TextButton(
             style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: () => _openHealthConnect(context, ref),
-            child: const Text('Open Health Connect'),
+            onPressed: _asking ? null : _addOlder,
+            child: const Text('Add older data'),
           ),
-          if (c.history == HistoryAccess.off && c.granted.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Text(
-              'Everybit started with the last 30 days. It can add up to a '
-              'year, if you allow it.',
-              style: text.bodySmall,
-            ),
-            TextButton(
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              onPressed: _asking ? null : _addOlder,
-              child: const Text('Add older data'),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 }
@@ -301,30 +322,41 @@ class _NoData extends StatelessWidget {
     final text = Theme.of(context).textTheme;
     final name = healthAppName(connection.app);
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text('Nothing from $name yet', style: text.titleMedium),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          others.isEmpty
-              ? 'Health Connect is working, but there is no data in it for the '
-                    'last few days.'
-              : 'Health Connect only has data from other apps.',
-          style: text.bodyMedium,
+        PlainCard(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                container: true,
+                header: true,
+                child: Text('Nothing from $name yet', style: text.titleMedium),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                others.isEmpty
+                    ? 'Health Connect is working, but there is no data in it '
+                          'for the last few days.'
+                    : 'Health Connect only has data from other apps.',
+              ),
+              if (others.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                OutlinedButton(
+                  onPressed: () => _chooseSource(context, connection, others),
+                  child: const Text(
+                    'Use another app’s data',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
         if (connection.app == googleHealthApp) ...[
-          const SizedBox(height: 12),
+          const SizedBox(height: TileGrid.gap),
           const GoogleHealthSteps(),
-        ],
-        if (others.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: () => _chooseSource(context, connection, others),
-            child: const Text('Use another app’s data'),
-          ),
         ],
       ],
     );
@@ -338,7 +370,7 @@ class _Source extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 14),
+    padding: const EdgeInsets.only(top: 10),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [

@@ -336,6 +336,11 @@ ThemeData everybitTheme(Brightness brightness) {
   final button = weight(t.titleMedium, FontWeight.w600).copyWith(fontSize: 16);
   return base.copyWith(
     textTheme: t.copyWith(
+      // The one large number of a screen.
+      displaySmall: weight(
+        t.displaySmall,
+        FontWeight.w700,
+      ).copyWith(fontSize: 36, height: 1.22, letterSpacing: -1.6),
       headlineMedium: weight(
         t.headlineMedium,
         FontWeight.w600,
@@ -392,6 +397,9 @@ ThemeData everybitTheme(Brightness brightness) {
         textStyle: button,
       ),
     ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(textStyle: button),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: p.card,
@@ -407,7 +415,16 @@ ThemeData everybitTheme(Brightness brightness) {
       side: BorderSide(color: p.line),
       shape: pill,
       showCheckmark: false,
-      secondaryLabelStyle: TextStyle(color: onMain),
+      // With one line of text, 48 high.
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
+      labelStyle: weight(t.labelLarge, FontWeight.w500).copyWith(
+        fontSize: 16,
+        height: 1.3,
+        letterSpacing: 0,
+        color: WidgetStateColor.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? onMain : ink,
+        ),
+      ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: ground,

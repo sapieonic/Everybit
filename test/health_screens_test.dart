@@ -175,8 +175,9 @@ void main() {
     expect(source.askedHistory, 1);
     // Back on Data, with the first numbers.
     await expectRow(tester, 'Last synced', 'Today, 15:40');
-    // Values line up on the right, with the same margin as the names.
-    expect(tester.getTopRight(find.text('Today, 15:40')).dx, 340);
+    // Values line up on the right, as far from the card's side as the names.
+    expect(tester.getTopRight(find.text('Today, 15:40')).dx, 330);
+    expect(tester.getTopLeft(find.text('Last synced')).dx, 30);
     await expectRow(tester, 'Steps', 'Today, 10:05');
     await expectRow(tester, 'Weight', 'Off');
     await expectRow(tester, 'Sleep', 'Nothing yet');
@@ -354,6 +355,9 @@ void main() {
     source.allowHistory = false;
     await tap(tester, find.text('Add older data'));
     expect(find.textContaining('wasn’t allowed'), findsOneWidget);
+    // The message covers the button for a moment.
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
     await expectRow(tester, 'Weight', 'Nothing yet');
     source.allowHistory = true;
     await tap(tester, find.text('Add older data'));

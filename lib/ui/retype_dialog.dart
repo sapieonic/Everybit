@@ -122,7 +122,7 @@ class _TypeDialog extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
                   '“$key” becomes $value',
-                  style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                  style: text.titleMedium?.copyWith(fontSize: 16),
                 ),
               ),
           ],

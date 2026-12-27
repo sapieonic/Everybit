@@ -137,41 +137,52 @@ class _DataScreenState extends ConsumerState<DataScreen> {
     final text = Theme.of(context).textTheme;
     final last = ref.watch(lastBackupProvider).value?.toLocal();
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      padding: const EdgeInsets.fromLTRB(sides, 16, sides, belowList),
       children: [
-        Text('Your data', style: text.headlineSmall),
-        const SizedBox(height: 8),
-        Text(
-          'Your entries exist only on this phone. If you lose it or remove the '
-          'app, only a backup file brings them back.',
-          style: text.bodyMedium,
+        const ScreenTitle('Your data'),
+        RowsCard(
+          rows: [
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'Your entries exist only on this phone. If you lose it or '
+                'remove the app, only a backup file brings them back.',
+              ),
+            ),
+            LabelRow(
+              'Your last backup',
+              last == null
+                  ? 'None yet'
+                  : '${formatDate(last)}, ${formatTime(context, last)}',
+            ),
+            Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton(
+                    onPressed: _busy ? null : _backUp,
+                    child: const Text('Back up'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton(
+                    onPressed: _busy ? null : _restore,
+                    child: const Text(
+                      'Restore a backup',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Save the file somewhere other than this phone. It is '
+                    'locked with your password, so its contents stay private.',
+                    style: text.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 16),
-        const Divider(),
-        LabelRow(
-          'Your last backup',
-          last == null
-              ? 'None yet'
-              : '${formatDate(last)}, ${formatTime(context, last)}',
-        ),
-        const Divider(),
-        const SizedBox(height: 20),
-        FilledButton(
-          onPressed: _busy ? null : _backUp,
-          child: const Text('Back up'),
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton(
-          onPressed: _busy ? null : _restore,
-          child: const Text('Restore a backup'),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          'Save the file somewhere other than this phone. It is locked with '
-          'your password, so its contents stay private.',
-          style: text.bodySmall,
-        ),
-        const SizedBox(height: 32),
         const HealthSection(),
       ],
     );
