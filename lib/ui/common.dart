@@ -100,11 +100,22 @@ const sides = 16.0;
 const belowList = 88.0;
 
 /// Whether two things side by side would leave too little room for their text.
+///
+/// It goes by the room that is left for normal text, so 360 dp wide at 1.3 times
+/// the size counts like 277 dp.
 bool oneColumn(BuildContext context) {
-  final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
-  return scale >= 1.6 ||
-      (scale >= 1.3 && MediaQuery.sizeOf(context).width < 360);
+  final media = MediaQuery.of(context);
+  return media.size.width / (media.textScaler.scale(10) / 10) < 280;
 }
+
+/// Keeps a number on one line with the word after it, such as "3 skipped", and
+/// "8 h 38 min" and "7 of 8" whole.
+String keepWhole(String line) => line
+    .replaceAllMapped(
+      RegExp(r'(\d( h)?) (?=\S)'),
+      (m) => '${m[1]!.replaceAll(' ', '\u00a0')}\u00a0',
+    )
+    .replaceAllMapped(RegExp(r'(?<=\d\u00a0)of (?=\d)'), (_) => 'of\u00a0');
 
 /// The title at the top of a main screen, which has no app bar.
 class ScreenTitle extends StatelessWidget {
@@ -184,7 +195,12 @@ class SectionTitle extends StatelessWidget {
             header: true,
             child: Text(title, style: text.titleMedium?.copyWith(fontSize: 18)),
           ),
-          if (detail != null) Text(detail!, style: text.bodySmall),
+          if (detail != null)
+            Semantics(
+              // Or it is read before the title.
+              container: true,
+              child: Text(detail!, style: text.bodySmall),
+            ),
         ],
       ),
     );
