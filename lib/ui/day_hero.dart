@@ -153,7 +153,7 @@ class DayHero extends ConsumerWidget {
               usual: usual,
               isToday: isToday,
               offerFitbit: switch (ref.watch(healthConnectionProvider)) {
-                AsyncData(value: null) => isToday,
+                AsyncData(value: null) => isToday && numbers.isEmpty,
                 _ => false,
               },
             ),
@@ -500,8 +500,7 @@ class _Below extends StatelessWidget {
             beside: usualResting == null ? null : 'resting',
             small: usualResting == null
                 ? 'resting'
-                : 'usually '
-                      '${formatMetric(DayMetric.restingHeartRate, usualResting)}',
+                : 'usually ${usualResting.round()}',
             spoken: [
               'Resting heart rate '
                   '${formatMetric(DayMetric.restingHeartRate, resting)}',

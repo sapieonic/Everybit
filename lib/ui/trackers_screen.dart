@@ -56,7 +56,7 @@ class TrackersScreen extends ConsumerWidget {
               vertical: 6,
             ),
             leading: const TrackerIcon.glyph(Glyph.pill),
-            title: Text('Medicines', style: text.titleMedium),
+            title: WholeWords('Medicines', style: text.titleMedium),
             subtitle: Text(
               'Doses, times and reminders',
               style: text.bodySmall?.copyWith(
@@ -95,7 +95,7 @@ class TrackersScreen extends ConsumerWidget {
       contentPadding: const EdgeInsets.only(left: 14, right: 4),
       minTileHeight: 68,
       leading: TrackerIcon(t),
-      title: Text(t.name, style: Theme.of(context).textTheme.titleMedium),
+      title: WholeWords(t.name, style: Theme.of(context).textTheme.titleMedium),
       subtitle: Text(describe(t), style: Theme.of(context).textTheme.bodySmall),
       onTap: edit,
       trailing: MenuAnchor(

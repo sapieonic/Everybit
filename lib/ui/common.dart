@@ -117,6 +117,39 @@ class FittedTitle extends StatelessWidget {
       FittedBox(fit: BoxFit.scaleDown, child: Text(title));
 }
 
+/// A name that may take several lines, made smaller only when a word of it
+/// would otherwise be broken in two, which happens with large text.
+///
+/// It can't be used where something asks for its height in advance, such as in
+/// an [IntrinsicHeight].
+class WholeWords extends StatelessWidget {
+  const WholeWords(this.text, {super.key, required this.style});
+  final String text;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) {
+      final style = DefaultTextStyle.of(context).style.merge(this.style);
+      final painter = TextPainter(
+        text: TextSpan(text: text, style: style),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final widest = painter.minIntrinsicWidth;
+      painter.dispose();
+      final size = style.fontSize ?? 14;
+      return Text(
+        text,
+        // A little less than fits, as text sizes don't scale evenly.
+        style: widest <= box.maxWidth
+            ? style
+            : style.copyWith(fontSize: size * box.maxWidth / widest * .97),
+      );
+    },
+  );
+}
+
 /// The title of a part of a screen, with an optional line below it.
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.title, {super.key, this.detail});

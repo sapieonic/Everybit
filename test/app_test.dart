@@ -1047,6 +1047,32 @@ void main() {
     await tap(tester, find.text('Data'));
   });
 
+  testWidgets('no name in Trackers is broken in two by the largest text', (
+    tester,
+  ) async {
+    await start(tester);
+    tester.view.physicalSize = const Size(640, 1280);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await repo.createTracker(
+      const TrackerDraft(
+        name: 'Walk with the neighbour’s dog',
+        type: TrackerType.amount,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Trackers').last);
+    for (final name in ['Medicines', 'Walk with the neighbour’s dog']) {
+      await reach(tester, find.text(name));
+      final words = tester.renderObject<RenderParagraph>(find.text(name));
+      expect(
+        words.size.width,
+        greaterThanOrEqualTo(words.getMinIntrinsicWidth(1e9)),
+        reason: name,
+      );
+    }
+  });
+
   testWidgets('the last backup is readable with the largest text', (
     tester,
   ) async {

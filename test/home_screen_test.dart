@@ -16,6 +16,7 @@ import 'package:everybit/platform/background.dart' show OpenData;
 import 'package:everybit/platform/home_screen.dart';
 import 'package:everybit/ui/home_screen_link.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/tab_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -498,7 +499,7 @@ void main() {
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       expect(find.text('Add to today'), findsNothing);
-      expect(find.text('Nothing logged yet today'), findsOneWidget);
+      expect(find.text('things logged today'), findsOneWidget);
       expect(await repo.entriesOn(today), isEmpty);
     });
 
@@ -507,7 +508,7 @@ void main() {
       for (final calendar in [false, true]) {
         await tester.tap(find.byTooltip('Previous day'));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+        await tester.tap(find.byType(AddButton));
         await tester.pumpAndSettle();
         expect(find.text('Add to yesterday'), findsOneWidget);
         if (calendar) {
@@ -538,13 +539,15 @@ void main() {
         await tester.tap(find.byTooltip('Previous ${view.toLowerCase()}'));
         await tester.pumpAndSettle();
         await open(tester, HomeScreenTarget.today);
-        expect(find.text('Nothing logged yet today'), findsOneWidget);
+        expect(find.text('things logged today'), findsOneWidget);
       }
     });
 
     testWidgets('Add keeps a half-typed entry for another day', (tester) async {
       await start(tester);
       await tester.tap(find.byTooltip('Previous day'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Meals'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Meals'));
       await tester.pumpAndSettle();
@@ -573,9 +576,9 @@ void main() {
       await tester.pumpAndSettle();
       await open(tester, HomeScreenTarget.add);
       await open(tester, HomeScreenTarget.today);
-      expect(find.text('Nothing logged yet today'), findsOneWidget);
+      expect(find.text('things logged today'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+      await tester.tap(find.byType(AddButton));
       await tester.pumpAndSettle();
       await tester.tap(find.text('New tracker'));
       await tester.pumpAndSettle();
