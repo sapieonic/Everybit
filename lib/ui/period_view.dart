@@ -12,6 +12,7 @@ import 'period_charts.dart';
 import 'period_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
 /// Day, Week or Month, on top of Today.
 class ViewSwitch extends StatelessWidget {
@@ -108,7 +109,7 @@ class PeriodView extends ConsumerWidget {
       ],
       const SizedBox(height: 12),
       if (isWeek)
-        DayStrip(s, onDay: page.openDay)
+        DayStrip(s, onDay: page.openDayFromHere)
       else
         ..._calendar(context, ref, s, s.choose(choice)),
       const SizedBox(height: 4),
@@ -159,7 +160,10 @@ class PeriodView extends ConsumerWidget {
     child: FigureCard(
       f,
       chart: kind == PeriodKind.week
-          ? WeekChart(f, onDay: ref.read(todayPageProvider.notifier).openDay)
+          ? WeekChart(
+              f,
+              onDay: ref.read(todayPageProvider.notifier).openDayFromHere,
+            )
           : null,
     ),
   );
@@ -188,7 +192,7 @@ class PeriodView extends ConsumerWidget {
     MonthCalendar(
       figure,
       today: s.today,
-      onDay: ref.read(todayPageProvider.notifier).openDay,
+      onDay: ref.read(todayPageProvider.notifier).openDayFromHere,
     ),
     const SizedBox(height: 8),
     CalendarKey(figure),
@@ -267,8 +271,7 @@ class FigureCard extends StatelessWidget {
   }
 }
 
-/// The sign at the start of a card. A tracker shows the first letter of its
-/// name.
+/// The sign at the start of a card. A tracker has its own.
 class _FigureIcon extends StatelessWidget {
   const _FigureIcon(this.figure);
   final Figure figure;
@@ -286,7 +289,7 @@ class _FigureIcon extends StatelessWidget {
         DayMetric.steps => Icons.directions_walk,
         _ => Icons.favorite_outline,
       },
-      _ => null,
+      _ => Glyph.ofTracker(figure.tracker!).icon,
     };
     return ExcludeSemantics(
       child: Container(
@@ -297,14 +300,7 @@ class _FigureIcon extends StatelessWidget {
           color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: icon != null
-            ? Icon(icon, size: 20, color: colour)
-            : Text(
-                figure.name.characters.first.toUpperCase(),
-                textScaler: TextScaler.noScaling,
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(color: colour),
-              ),
+        child: Icon(icon, size: 20, color: colour),
       ),
     );
   }

@@ -79,7 +79,7 @@ class _DayView extends ConsumerWidget {
           : date,
       day: day,
       today: today,
-      onChanged: ref.read(todayPageProvider.notifier).openDay,
+      onChanged: ref.read(todayPageProvider.notifier).moveTo,
     );
     if (trackers == null || entries == null) {
       return ListView(padding: _padding, children: [header]);
@@ -110,7 +110,7 @@ class _DayView extends ConsumerWidget {
             child: TextButton(
               style: TextButton.styleFrom(padding: EdgeInsets.zero),
               onPressed: () =>
-                  ref.read(todayPageProvider.notifier).openDay(today),
+                  ref.read(todayPageProvider.notifier).moveTo(today),
               child: const Text('Back to today'),
             ),
           ),

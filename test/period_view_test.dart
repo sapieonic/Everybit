@@ -208,6 +208,13 @@ void main() {
       await back(tester);
       expect((shown(tester), left), (TodayView.day, 0));
     }
+    // A day opened from the week leads back to it, also from the day before.
+    await tap(tester, choice('Week'));
+    await tap(tester, find.bySemanticsLabel(RegExp('^Thu.* 24')).first);
+    expect(shown(tester), TodayView.day);
+    await tap(tester, find.byTooltip('Previous day'));
+    await back(tester);
+    expect((shown(tester), left), (TodayView.week, 0));
     // From another tab, it goes to what Today showed.
     await tap(tester, choice('Week'));
     await tap(tester, tab('Trends'));

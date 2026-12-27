@@ -158,7 +158,7 @@ class _Home extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final view = ref.watch(todayPageProvider.select((p) => p.view));
+    ref.watch(todayPageProvider);
     final onToday = shell.currentIndex == 0;
     // Held by the scaffold, so that messages with Undo sit above the button
     // and never cover it.
@@ -168,13 +168,13 @@ class _Home extends ConsumerWidget {
       _ => null,
     };
     return PopScope(
-      // Back goes to Today first, then to a single day, and only then leaves
-      // the app.
-      canPop: onToday && view == TodayView.day,
+      // Back goes to Today first, then to where you opened the day from or to a
+      // single day, and only then leaves the app.
+      canPop: onToday && !ref.read(todayPageProvider.notifier).canGoBack,
       onPopInvokedWithResult: (popped, _) {
         if (popped) return;
         if (onToday) {
-          ref.read(todayPageProvider.notifier).show(TodayView.day);
+          ref.read(todayPageProvider.notifier).goBack();
         } else {
           shell.goBranch(0);
         }

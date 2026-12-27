@@ -112,7 +112,22 @@ class TodayPageNotifier extends Notifier<TodayPage> {
   @override
   TodayPage build() {
     ref.watch(returnsProvider);
+    _before = null;
     return (view: TodayView.day, day: ref.watch(todayProvider));
+  }
+
+  /// The week or month that the shown day was opened from.
+  TodayPage? _before;
+
+  /// Whether Back has a view to go to, rather than leaving the app.
+  bool get canGoBack => state.view != TodayView.day || _before != null;
+
+  /// From a day to the week or month you opened it from, and from there to
+  /// the day view.
+  void goBack() {
+    final before = _before;
+    before == null ? show(TodayView.day) : state = before;
+    _before = null;
   }
 
   LocalDay _notAfterToday(LocalDay day) {
@@ -121,11 +136,23 @@ class TodayPageNotifier extends Notifier<TodayPage> {
   }
 
   /// Opens [day] in the day view.
-  void openDay(LocalDay day) =>
-      state = (view: TodayView.day, day: _notAfterToday(day));
+  void openDay(LocalDay day) {
+    _before = null;
+    state = (view: TodayView.day, day: _notAfterToday(day));
+  }
+
+  /// Opens a day of the week or month on the screen. Back returns there.
+  void openDayFromHere(LocalDay day) {
+    final here = state;
+    openDay(day);
+    _before = here;
+  }
 
   /// Shows the same days in another view.
-  void show(TodayView view) => state = (view: view, day: state.day);
+  void show(TodayView view) {
+    _before = null;
+    state = (view: view, day: state.day);
+  }
 
   /// Day, week, month, and day again.
   void showNext() =>
