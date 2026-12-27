@@ -440,7 +440,11 @@ void main() {
     expect(find.text('Earlier days keep the dose they had.'), findsOneWidget);
     await tester.enterText(field('How much each time'), '2 tablets');
     await tap(tester, button('Save medicine'));
-    expect(find.text('Iron saved'), findsOneWidget);
+    // The one at 09:00 is due already, and gets the new dose too.
+    expect(
+      find.text('Iron saved. The new dose counts for all of today.'),
+      findsOneWidget,
+    );
     expect(find.text('2 tablets, 09:00'), findsOneWidget);
     expect(find.text('2 tablets, 21:00'), findsOneWidget);
     await tap(tester, find.byTooltip('Previous day'));

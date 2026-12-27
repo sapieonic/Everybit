@@ -115,6 +115,9 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
           : from != null && from != ref.read(todayProvider)
           ? '$name saved. Today’s doses stay as they are, and the change '
                 'starts tomorrow.'
+          // Also for one that is due already, but not marked.
+          : from != null && draft.dose.trim() != old.dose
+          ? '$name saved. The new dose counts for all of today.'
           : '$name saved',
       undo: undo,
     );
