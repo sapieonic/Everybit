@@ -9,6 +9,7 @@ import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import 'common.dart';
 import 'providers.dart';
+import 'tracker_icon.dart';
 
 class AddScreen extends ConsumerStatefulWidget {
   const AddScreen({super.key});
@@ -124,7 +125,12 @@ class _AddScreenState extends ConsumerState<AddScreen> {
             TileGrid(
               tiles: [
                 for (final q in quick)
-                  Tile(title: q.title, detail: q.detail, onTap: () => _log(q)),
+                  Tile(
+                    icon: Glyph.ofTracker(q.tracker).icon,
+                    title: q.title,
+                    detail: q.detail,
+                    onTap: () => _log(q),
+                  ),
               ],
             ),
           ],
@@ -136,10 +142,15 @@ class _AddScreenState extends ConsumerState<AddScreen> {
               for (final t in trackers)
                 if (!t.hidden)
                   Tile(
+                    icon: Glyph.ofTracker(t).icon,
                     title: t.name,
                     onTap: () => context.push('/log/${t.id}', extra: _chosen),
                   ),
-              Tile(title: 'New tracker', onTap: () => context.push('/tracker')),
+              Tile(
+                icon: Icons.add_rounded,
+                title: 'New tracker',
+                onTap: () => context.push('/tracker'),
+              ),
             ],
           ),
         ],

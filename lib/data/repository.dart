@@ -4,7 +4,8 @@ import 'package:drift/drift.dart';
 import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../domain/day.dart';
-import '../domain/quick_items.dart';
+import '../domain/links.dart';
+import '../domain/retype.dart';
 import '../domain/tracker_type.dart';
 import 'database.dart';
 
@@ -24,6 +25,7 @@ class TrackerDraft {
     this.goalKind,
     this.goalValue,
     this.showOnToday = true,
+    this.icon,
   });
 
   final String name;
@@ -33,6 +35,9 @@ class TrackerDraft {
   final GoalKind? goalKind;
   final double? goalValue;
   final bool showOnToday;
+
+  /// The code of an icon you picked, or null for the one that suits the name.
+  final String? icon;
 }
 
 /// Everything the screens may do with your data.
@@ -66,15 +71,6 @@ class Repository {
         (t) => OrderingTerm(expression: t.id),
       ]);
 
-  Future<bool> hasEntries(String trackerId) async {
-    final row =
-        await (db.select(db.entries)
-              ..where((e) => e.trackerId.equals(trackerId))
-              ..limit(1))
-            .getSingleOrNull();
-    return row != null;
-  }
-
   Future<Tracker> createTracker(TrackerDraft draft) => db.transaction(() async {
     final d = await _checked(draft, null);
     final maxOrder = db.trackers.sortOrder.max();
@@ -93,41 +89,162 @@ class Repository {
       hidden: false,
       sortOrder: (last ?? -1) + 1,
       createdAt: _stamp(),
+      icon: d.icon,
     );
     await db.into(db.trackers).insert(tracker);
     return tracker;
   });
 
-  /// Saves changes to a tracker. Its type and unit are locked once it has
-  /// entries, because changing them would change what old numbers mean. Usuals
-  /// go when they no longer fit, so ask first ([usualsStillFit]).
-  Future<void> updateTracker(Tracker old, TrackerDraft draft) =>
-      db.transaction(() async {
-        final d = await _checked(draft, old.id);
-        if ((d.type != old.type || d.unit != old.unit) &&
-            await hasEntries(old.id)) {
-          throw InvalidValue(
-            'This tracker already has entries, so its type and unit stay as '
-            'they are. Hide it and start a new one instead.',
-          );
-        }
-        if (!usualsStillFit(old, d.type, d.unit)) {
-          await (db.delete(
-            db.usuals,
-          )..where((u) => u.trackerId.equals(old.id))).go();
-        }
-        await (db.update(db.trackers)..where((t) => t.id.equals(old.id))).write(
-          TrackersCompanion(
-            name: Value(d.name),
-            type: Value(d.type),
-            unit: Value(d.unit),
-            usualAmount: Value(d.usualAmount),
-            goalKind: Value(d.goalKind),
-            goalValue: Value(d.goalValue),
-            showOnToday: Value(d.showOnToday),
-          ),
+  /// Saves changes to a tracker. When its type or unit changes, everything
+  /// already logged moves along as [carryOver] says, all or nothing.
+  /// [factor] turns old amounts into the new unit; 1 keeps the numbers.
+  Future<Undoable> updateTracker(
+    Tracker old,
+    TrackerDraft draft, {
+    double factor = 1,
+  }) => db.transaction(() async {
+    await _checkUnchanged(old);
+    final d = await _checked(draft, old.id);
+    final changed = old.copyWith(
+      name: d.name,
+      type: d.type,
+      unit: Value(d.unit),
+      usualAmount: Value(d.usualAmount),
+      goalKind: Value(d.goalKind),
+      goalValue: Value(d.goalValue),
+      showOnToday: d.showOnToday,
+      icon: Value(d.icon),
+    );
+    final restated = d.type != old.type || d.unit != old.unit;
+    final rewritten = d.type != old.type || factor != 1;
+    final stamp = _stamp();
+
+    final entries = rewritten ? await entriesOf(old.id) : const <Entry>[];
+    final usuals = rewritten ? await _usualsOf(old.id) : const <Usual>[];
+    for (final e in entries) {
+      final v = carryOver(old, d.type, (
+        number: e.number,
+        words: e.words,
+        note: e.note,
+      ), factor: factor);
+      if (v == null) {
+        throw InvalidValue(
+          'Some entries can’t be changed to ${d.type.label.toLowerCase()}, '
+          'so nothing was saved.',
         );
-      });
+      }
+      await _putBack(
+        e.copyWith(
+          number: Value(v.number),
+          words: Value(v.words),
+          note: Value(v.note),
+          updatedAt: stamp,
+        ),
+      );
+    }
+    for (final u in usuals) {
+      final v = carryOver(old, d.type, (
+        number: u.number,
+        words: u.words,
+        note: null,
+      ), factor: factor);
+      // A usual is only a shortcut, so one that makes no sense any more goes.
+      await (v == null
+          ? (db.delete(db.usuals)..where((x) => x.id.equals(u.id))).go()
+          : _putBackUsual(
+              u.copyWith(number: Value(v.number), words: Value(v.words)),
+            ));
+    }
+    final link = await _convertLink(old, factor);
+    await _writeTracker(changed);
+
+    return Undoable(
+      () => db.transaction(() async {
+        final now = await _tracker(old.id);
+        if (now == null) throw InvalidValue('This tracker is no longer here.');
+        if (!now.hidden) await _checkNameFree(old.name, old.id);
+        final here = {for (final e in await entriesOf(old.id)) e.id: e};
+        final before = {for (final e in entries) e.id};
+        // Something logged since then has the new type or unit, and would
+        // mean something else in the old one.
+        if (restated &&
+            here.values.any(
+              (e) => rewritten
+                  ? !before.contains(e.id) || e.updatedAt != stamp
+                  : e.updatedAt.isAfter(stamp),
+            )) {
+          throw InvalidValue('You have logged something since then.');
+        }
+        await _writeTracker(old.copyWith(hidden: now.hidden));
+        for (final e in entries) {
+          if (here.containsKey(e.id)) await _putBack(e);
+        }
+        for (final u in usuals) {
+          await _putBackUsual(u);
+        }
+        if (link != null) await _setLink(link);
+      }),
+    );
+  });
+
+  Future<void> _writeTracker(Tracker t) =>
+      (db.update(db.trackers)..where((x) => x.id.equals(t.id))).write(
+        TrackersCompanion(
+          name: Value(t.name),
+          type: Value(t.type),
+          unit: Value(t.unit),
+          usualAmount: Value(t.usualAmount),
+          goalKind: Value(t.goalKind),
+          goalValue: Value(t.goalValue),
+          showOnToday: Value(t.showOnToday),
+          hidden: Value(t.hidden),
+          icon: Value(t.icon),
+        ),
+      );
+
+  /// The question you last asked on Trends may be "at least 500 ml of water".
+  /// Returns how it was saved before, or null when it has nothing to change.
+  Future<String?> _convertLink(Tracker old, double factor) async {
+    if (factor == 1) return null;
+    final saved = await (db.select(
+      db.preferences,
+    )..where((p) => p.key.equals(LinkChoice.key))).getSingleOrNull();
+    final choice = LinkChoice.decode(saved?.value, [old]);
+    final habit = choice.habit;
+    if (habit?.kind != HabitKind.atLeast) return null;
+    await _setLink(
+      LinkChoice(
+        habit: Habit.atLeast(old.id, convert(habit!.number!, factor)),
+        outcome: choice.outcome,
+      ).encode(),
+    );
+    return saved!.value;
+  }
+
+  Future<void> _setLink(String value) => db
+      .into(db.preferences)
+      .insertOnConflictUpdate(Preference(key: LinkChoice.key, value: value));
+
+  Future<Tracker?> _tracker(String id) =>
+      (db.select(db.trackers)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  /// A screen, or the home screen widget, may still hold a tracker as it was
+  /// before its unit changed. A "250" for ml must not be saved as 250 cups.
+  Future<void> _checkUnchanged(Tracker t) async {
+    final now = await _tracker(t.id);
+    if (now != null && (now.type != t.type || now.unit != t.unit)) {
+      throw InvalidValue(
+        '${now.name} has just been changed. Go back and open it again.',
+      );
+    }
+  }
+
+  /// Newest first.
+  Future<List<Entry>> entriesOf(String trackerId) =>
+      (db.select(db.entries)
+            ..where((e) => e.trackerId.equals(trackerId))
+            ..orderBy([(e) => OrderingTerm.desc(e.at)]))
+          .get();
 
   Future<Undoable> setHidden(Tracker t, bool hidden) async {
     if (!hidden) await _checkNameFree(t.name, t.id);
@@ -167,6 +284,7 @@ class Repository {
       goalKind: isAmount ? d.goalKind : null,
       goalValue: isAmount && d.goalKind != null ? d.goalValue : null,
       showOnToday: d.showOnToday,
+      icon: d.icon,
     );
   }
 
@@ -230,8 +348,9 @@ class Repository {
     String? words,
     String? note,
     List<String> tags = const [],
-  }) async {
+  }) => db.transaction(() async {
     checkValue(tracker.type, number, words);
+    await _checkUnchanged(tracker);
     final now = _stamp();
     final entry = Entry(
       id: newId(),
@@ -248,7 +367,7 @@ class Repository {
     );
     await db.into(db.entries).insert(entry);
     return (entry, Undoable(() => _remove(entry.id)));
-  }
+  });
 
   Future<Undoable> editEntry(
     Entry old,
@@ -258,8 +377,9 @@ class Repository {
     String? words,
     String? note,
     List<String> tags = const [],
-  }) async {
+  }) => db.transaction(() async {
     checkValue(tracker.type, number, words);
+    await _checkUnchanged(tracker);
     final changed = Entry(
       id: old.id,
       trackerId: old.trackerId,
@@ -277,7 +397,7 @@ class Repository {
       throw InvalidValue('This entry is no longer here, so nothing was saved.');
     }
     return Undoable(() => _putBack(old));
-  }
+  });
 
   Future<Undoable> deleteEntry(Entry entry) async {
     await _remove(entry.id);
@@ -315,8 +435,9 @@ class Repository {
     double? number,
     String? words,
     List<String> tags = const [],
-  }) async {
+  }) => db.transaction(() async {
     checkValue(tracker.type, number, words);
+    await _checkUnchanged(tracker);
     if (label.trim().isEmpty) throw InvalidValue('Give the usual a name.');
     if (label.trim().characters.length > 60) {
       throw InvalidValue('Use a shorter name for the usual.');
@@ -330,10 +451,7 @@ class Repository {
       tags: _cleanTags(tags),
       createdAt: _stamp(),
     );
-    final all = await (db.select(
-      db.usuals,
-    )..where((u) => u.trackerId.equals(tracker.id))).get();
-    for (final u in all) {
+    for (final u in await _usualsOf(tracker.id)) {
       if (u.label == usual.label &&
           u.number == usual.number &&
           u.words == usual.words &&
@@ -343,11 +461,18 @@ class Repository {
     }
     await db.into(db.usuals).insert(usual);
     return usual;
-  }
+  });
+
+  Future<List<Usual>> _usualsOf(String trackerId) =>
+      (_usualsInOrder()..where((u) => u.trackerId.equals(trackerId))).get();
+
+  /// As [_putBack], empty columns too.
+  Future<void> _putBackUsual(Usual u) =>
+      db.into(db.usuals).insertOnConflictUpdate(u.toCompanion(false));
 
   Future<Undoable> deleteUsual(Usual u) async {
     await (db.delete(db.usuals)..where((x) => x.id.equals(u.id))).go();
-    return Undoable(() => db.into(db.usuals).insertOnConflictUpdate(u));
+    return Undoable(() => _putBackUsual(u));
   }
 
   /// Saves an entry change and a new usual together: both or neither, and one

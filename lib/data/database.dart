@@ -126,6 +126,9 @@ class Trackers extends Table {
   IntColumn get sortOrder => integer()();
   IntColumn get createdAt => integer().map(const InstantConverter())();
 
+  /// The code of an icon you picked. Empty means the one that suits the name.
+  TextColumn get icon => text().nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -338,7 +341,7 @@ class EverybitDatabase extends _$EverybitDatabase {
   EverybitDatabase(super.e);
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   /// Runs again when the widget or a reminder was saving at the same moment, so
   /// [action] must only touch the database.
@@ -395,6 +398,7 @@ class EverybitDatabase extends _$EverybitDatabase {
             ),
           );
         }
+        if (from < 4) await m.addColumn(trackers, trackers.icon);
         await customStatement('PRAGMA user_version = $to');
       });
     },

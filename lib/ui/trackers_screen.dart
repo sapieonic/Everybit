@@ -7,6 +7,7 @@ import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'providers.dart';
+import 'tracker_icon.dart';
 
 /// "Amount in ml, at least 2 L a day".
 String describe(Tracker t) {
@@ -43,6 +44,7 @@ class TrackersScreen extends ConsumerWidget {
         const SizedBox(height: 12),
         ListTile(
           contentPadding: EdgeInsets.zero,
+          leading: const TrackerIcon.glyph(Glyph.pill),
           title: const Text('Medicines'),
           subtitle: Text('Doses, times and reminders', style: text.bodySmall),
           trailing: const Icon(Icons.chevron_right),
@@ -67,19 +69,39 @@ class TrackersScreen extends ConsumerWidget {
     );
   }
 
-  Widget _row(BuildContext context, WidgetRef ref, Tracker t) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(t.name),
-    subtitle: Text(describe(t), style: Theme.of(context).textTheme.bodySmall),
-    onTap: () => context.push('/tracker/${t.id}'),
-    trailing: TextButton(
-      onPressed: () => _toggle(context, ref, t),
-      child: Text(
-        t.hidden ? 'Show' : 'Hide',
-        semanticsLabel: '${t.hidden ? 'Show' : 'Hide'} ${t.name}',
+  Widget _row(BuildContext context, WidgetRef ref, Tracker t) {
+    void edit() => context.push('/tracker/${t.id}');
+    return ListTile(
+      contentPadding: EdgeInsets.zero,
+      leading: TrackerIcon(t),
+      title: Text(t.name),
+      subtitle: Text(describe(t), style: Theme.of(context).textTheme.bodySmall),
+      onTap: edit,
+      trailing: MenuAnchor(
+        menuChildren: [
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.edit_outlined),
+            onPressed: edit,
+            child: const Text('Edit'),
+          ),
+          MenuItemButton(
+            leadingIcon: Icon(
+              t.hidden
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
+            ),
+            onPressed: () => _toggle(context, ref, t),
+            child: Text(t.hidden ? 'Show again' : 'Hide'),
+          ),
+        ],
+        builder: (_, menu, _) => IconButton(
+          tooltip: 'Edit or hide ${t.name}',
+          icon: const Icon(Icons.more_vert),
+          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Future<void> _toggle(BuildContext context, WidgetRef ref, Tracker t) async {
     final messenger = ScaffoldMessenger.of(context);

@@ -62,6 +62,11 @@ void showMessage(
                 onPressed: () async {
                   try {
                     await undo.undo();
+                  } on InvalidValue catch (e) {
+                    showMessage(
+                      messenger,
+                      'That could not be undone. ${e.message}',
+                    );
                   } catch (_) {
                     showMessage(messenger, 'That could not be undone.');
                   }
@@ -88,7 +93,14 @@ Future<T?> trySaving<T extends Object>(
 
 /// The apricot tile used for usuals and trackers on Add.
 class Tile extends StatelessWidget {
-  const Tile({super.key, required this.title, this.detail, this.onTap});
+  const Tile({
+    super.key,
+    required this.title,
+    this.detail,
+    this.icon,
+    this.onTap,
+  });
+  final IconData? icon;
   final String title;
   final String? detail;
   final VoidCallback? onTap;
@@ -114,6 +126,14 @@ class Tile extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (icon != null) ...[
+                    Icon(
+                      icon,
+                      size: 28,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(height: 6),
+                  ],
                   Text(
                     title,
                     style: text.titleMedium?.copyWith(fontSize: 15),

@@ -80,6 +80,21 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Scrolls the form until it shows [f].
+  Future<void> reach(WidgetTester tester, Finder f) async {
+    await tester.scrollUntilVisible(
+      f,
+      150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).hitTestable(),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+  }
+
   testWidgets('a usual is logged in two taps from Today, and undone', (
     tester,
   ) async {
@@ -143,9 +158,12 @@ void main() {
     await tap(tester, button('Add'));
     await tap(tester, find.text('New tracker'));
     await tester.enterText(field('Name'), 'Tea');
+    await reach(tester, field('Usual amount'));
     await tester.enterText(field('Unit'), 'cup');
     await tester.enterText(field('Usual amount'), '1');
+    await reach(tester, find.text('At most'));
     await tap(tester, find.text('At most'));
+    await reach(tester, field('At most, each day'));
     await tester.enterText(field('At most, each day'), '3');
     await tap(tester, button('Save tracker'));
     expect(find.text('Tea is ready to use'), findsOneWidget);
@@ -359,12 +377,14 @@ void main() {
   testWidgets('hide a tracker and bring it back', (tester) async {
     await start(tester);
     await tap(tester, find.text('Trackers'));
-    await tap(tester, find.text('Hide').first);
+    await tap(tester, find.byTooltip('Edit or hide Water'));
+    await tap(tester, find.text('Hide'));
     expect(find.text('Hidden'), findsOneWidget);
     await tap(tester, find.text('Today'));
     expect(find.text('Water'), findsNothing);
     await tap(tester, find.text('Trackers'));
-    await tap(tester, find.text('Show'));
+    await tap(tester, find.byTooltip('Edit or hide Water'));
+    await tap(tester, find.text('Show again'));
     expect(find.text('Hidden'), findsNothing);
   });
 
@@ -584,31 +604,161 @@ void main() {
     }
   });
 
-  testWidgets('a new unit asks before usuals go', (tester) async {
+  /// Opens a tracker for editing from the Trackers tab.
+  Future<void> openTracker(WidgetTester tester, String name) async {
+    await tap(tester, find.text('Trackers').first);
+    await tap(tester, find.text(name).hitTestable());
+  }
+
+  Future<Tracker> tracker(String name) async =>
+      (await repo.trackers()).singleWhere((t) => t.name == name);
+
+  testWidgets('chai without a unit gets cups, and keeps what was logged', (
+    tester,
+  ) async {
     await start(tester);
-    final coffee = (await repo.trackers())[1];
-    await repo.addUsual(coffee, label: 'Big mug', number: 2);
-    await tap(tester, find.text('Trackers'));
-    await tap(tester, find.text('Coffee'));
-    await tester.enterText(field('Unit'), 'ml');
+    final chai = await repo.createTracker(
+      const TrackerDraft(name: 'Chai', type: TrackerType.amount),
+    );
+    await repo.addEntry(chai, at: Moment.fromLocal(now), number: 2);
+    await tester.pumpAndSettle();
+    await openTracker(tester, 'Chai');
+    await reach(tester, find.widgetWithText(ChoiceChip, 'cup'));
+    await tap(tester, find.widgetWithText(ChoiceChip, 'cup'));
     await tap(tester, button('Save tracker'));
-    expect(find.text('Remove its usual?'), findsOneWidget);
+    // Nothing to ask: 2 just becomes 2 cup.
+    expect(find.text('Chai saved'), findsOneWidget);
+    expect((await tracker('Chai')).unit, 'cup');
+    await tap(tester, find.text('Today'));
+    expect(find.text('Chai, 2 cup'), findsOneWidget);
+  });
+
+  testWidgets('chai logged as yes or no turns into cups', (tester) async {
+    await start(tester);
+    final chai = await repo.createTracker(
+      const TrackerDraft(name: 'Chai', type: TrackerType.yesNo),
+    );
+    await repo.addEntry(chai, at: Moment.fromLocal(now), number: 1);
+    await tester.pumpAndSettle();
+    await openTracker(tester, 'Chai');
+    await tap(tester, find.text('Amount'));
+    await reach(tester, field('Unit'));
+    await tester.enterText(field('Unit'), 'cup');
+    await tap(tester, button('Save tracker'));
+    expect(find.text('Change this to amount?'), findsOneWidget);
+    expect(find.text('“Yes” becomes 1 cup'), findsOneWidget);
     await tap(tester, find.text('Cancel').last);
-    expect((await repo.trackers())[1].unit, 'cup');
-    expect(await repo.db.select(repo.db.usuals).get(), hasLength(1));
+    expect((await tracker('Chai')).type, TrackerType.yesNo);
+    await tap(tester, button('Save tracker'));
+    await tap(tester, button('Change'));
+    expect((await tracker('Chai')).type, TrackerType.amount);
+    await tap(tester, find.text('Undo'));
+    expect((await tracker('Chai')).type, TrackerType.yesNo);
+    expect((await repo.entriesOn(today)).single.number, 1);
+  });
+
+  testWidgets('a “no” can’t be an amount, and the app says so', (tester) async {
+    await start(tester);
+    final chai = await repo.createTracker(
+      const TrackerDraft(name: 'Chai', type: TrackerType.yesNo),
+    );
+    await repo.addEntry(chai, at: Moment.fromLocal(now), number: 0);
+    await tester.pumpAndSettle();
+    await openTracker(tester, 'Chai');
+    await tap(tester, find.text('Amount'));
+    await tap(tester, button('Save tracker'));
+    expect(find.text('Can’t change this to amount'), findsOneWidget);
+    expect(find.textContaining('such as “No”'), findsOneWidget);
+    await tap(tester, button('OK'));
+    expect((await tracker('Chai')).type, TrackerType.yesNo);
+  });
+
+  testWidgets('another unit asks: keep the numbers, or convert', (
+    tester,
+  ) async {
+    await start(tester);
+    var coffee = await tracker('Coffee');
+    await repo.addUsual(coffee, label: 'Big mug', number: 2);
+    await repo.addEntry(coffee, at: Moment.fromLocal(now), number: 3);
 
     // The same unit written differently asks nothing.
-    await tester.enterText(field('Unit'), 'Cup');
+    await openTracker(tester, 'Coffee');
+    await reach(tester, field('Unit'));
+    await tester.enterText(field('Unit'), 'Cups');
     await tap(tester, button('Save tracker'));
-    expect((await repo.trackers())[1].unit, 'Cup');
-    expect(await repo.db.select(repo.db.usuals).get(), hasLength(1));
+    expect((await tracker('Coffee')).unit, 'Cups');
 
-    await tap(tester, find.text('Coffee'));
+    await openTracker(tester, 'Coffee');
+    await reach(tester, field('Unit'));
     await tester.enterText(field('Unit'), 'ml');
     await tap(tester, button('Save tracker'));
-    await tap(tester, button('Remove'));
-    expect((await repo.trackers())[1].unit, 'ml');
-    expect(await repo.db.select(repo.db.usuals).get(), isEmpty);
+    expect(find.textContaining('1 entry and 1 usual'), findsOneWidget);
+    expect(find.textContaining('3 Cups becomes 3 ml'), findsOneWidget);
+    await tap(tester, find.text('Convert them'));
+    await tap(tester, button('Save'));
+    expect(find.text('Enter a number such as 150'), findsOneWidget);
+    await tester.enterText(field('1 Cups is how many ml?'), '150');
+    await tester.pumpAndSettle();
+    expect(find.text('3 Cups becomes 450 ml'), findsOneWidget);
+    await tap(tester, button('Save'));
+    coffee = await tracker('Coffee');
+    expect((coffee.unit, coffee.usualAmount), ('ml', 150));
+    expect((await repo.entriesOn(today)).single.number, 450);
+    expect((await repo.usuals()).single.number, 300);
+
+    await openTracker(tester, 'Coffee');
+    await reach(tester, field('Unit'));
+    await tester.enterText(field('Unit'), 'mug');
+    await tap(tester, button('Save tracker'));
+    await tap(tester, button('Save'));
+    expect((await repo.entriesOn(today)).single.number, 450);
+    expect((await tracker('Coffee')).unit, 'mug');
+  });
+
+  testWidgets('an idea fills in the form, and an icon can be picked', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('New tracker'));
+    // Water is there already.
+    expect(find.widgetWithText(ActionChip, 'Water'), findsNothing);
+    await tap(tester, find.widgetWithText(ActionChip, 'Chai'));
+    expect(find.byType(ActionChip), findsNothing);
+    await tap(tester, find.byTooltip('Icon: Teacup. Change it'));
+    await tap(tester, find.byTooltip('Coffee'));
+    await tap(tester, button('Save tracker'));
+    final chai = await tracker('Chai');
+    expect(
+      (chai.type, chai.unit, chai.usualAmount, chai.icon),
+      (TrackerType.amount, 'cup', 1, 'coffee'),
+    );
+    await tap(tester, find.text('Close'));
+    await openTracker(tester, 'Chai');
+    await tap(tester, find.byTooltip('Icon: Coffee. Change it'));
+    await tap(tester, find.text('Suits the name'));
+    await tap(tester, button('Save tracker'));
+    expect((await tracker('Chai')).icon, isNull);
+  });
+
+  testWidgets('the tracker form and its questions fit a small screen with '
+      'large text', (tester) async {
+    await start(tester);
+    tester.view.physicalSize = const Size(640, 1280);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    final coffee = await tracker('Coffee');
+    await repo.addEntry(coffee, at: Moment.fromLocal(now), number: 3);
+    await tester.pumpAndSettle();
+    await openTracker(tester, 'Coffee');
+    await reach(tester, field('Unit'));
+    await tester.enterText(field('Unit'), 'ml');
+    await reach(tester, find.text('Show on Today'));
+    await tap(tester, button('Save tracker'));
+    await tester.ensureVisible(find.text('Convert them'));
+    await tap(tester, find.text('Convert them'));
+    await tap(tester, find.text('Cancel').last);
+    expect((await tracker('Coffee')).unit, 'cup');
   });
 
   testWidgets('the name for a usual comes into view above the keyboard', (

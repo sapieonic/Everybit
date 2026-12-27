@@ -16,6 +16,8 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 - There is one score of your own, for sleep and recovery together, instead of two.
 - The first trackers are Water, Coffee, Meals and Mood. The plan drew Meal, Drink, Mood, Stomach and Note. You can add any of those yourself.
 - Only trackers that record words have tags.
+- A tracker's type and unit can change after you have logged something. The app shows what your entries turn into and asks first, except when it only names the unit ("1" becomes "1 cup") or spells it another way. Nothing is dropped: what the new type has no room for goes to the note. A change that doesn't fit every entry, such as a "No" that should be an amount, is refused. `lib/domain/retype.dart` holds the rules.
+- A tracker's icon follows its name until you pick one yourself. The icons and the names they suit are in `lib/ui/tracker_icon.dart`.
 - Today's headline counts what you logged. It doesn't say what is still missing, such as "dinner to log".
 - Sleep looks like every other screen. The plan drew it dark.
 - Exercise shows as minutes a day. The kind of workout and its distance are stored, but not shown.

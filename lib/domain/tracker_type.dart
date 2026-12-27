@@ -1,14 +1,17 @@
 /// What a tracker records. The [code] is stored in the database and in
 /// backups, so never change an existing one.
 enum TrackerType {
-  amount('amount', 'Amount'),
-  yesNo('yes_no', 'Yes or no'),
-  rating('rating', 'Rating 1 to 5'),
-  words('words', 'Words');
+  amount('amount', 'Amount', 'Such as 2 cups, 250 ml or 30 min'),
+  yesNo('yes_no', 'Yes or no', 'Such as whether you ate out'),
+  rating('rating', 'Rating 1 to 5', 'Such as your mood or energy'),
+  words('words', 'Words', 'Such as what you had for lunch');
 
-  const TrackerType(this.code, this.label);
+  const TrackerType(this.code, this.label, this.example);
   final String code;
   final String label;
+
+  /// What it is good for, for the screen where you choose.
+  final String example;
 
   static TrackerType fromCode(String code) => values.firstWhere(
     (t) => t.code == code,

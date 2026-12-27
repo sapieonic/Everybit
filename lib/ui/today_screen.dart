@@ -13,6 +13,7 @@ import 'insight_providers.dart';
 import 'medicines_screen.dart';
 import 'providers.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key});
@@ -136,6 +137,8 @@ class _SummaryRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: 11),
           child: Row(
             children: [
+              TrackerIcon(s.tracker),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

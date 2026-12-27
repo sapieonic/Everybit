@@ -5,11 +5,16 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../data/repository.dart';
-import '../domain/quick_items.dart';
+import '../domain/retype.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
+import 'icon_picker.dart';
 import 'providers.dart';
+import 'retype_dialog.dart';
+import 'theme.dart';
+import 'tracker_icon.dart';
+import 'tracker_ideas.dart';
 
 /// Makes a tracker, or edits one when [trackerId] is given.
 class TrackerForm extends ConsumerStatefulWidget {
@@ -28,10 +33,16 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
   TrackerType _type = TrackerType.amount;
   GoalKind? _goalKind;
   bool _show = true;
-  bool _locked = false;
+
+  /// Null means the one that suits the name.
+  Glyph? _icon;
+  bool _iconPicked = false;
   bool _busy = false;
   late bool _ready = widget.trackerId == null;
   Tracker? _old;
+
+  /// Names in use, so that the ideas offer something new.
+  Set<String> _names = const {};
 
   /// What was here before you changed anything.
   late Object _start;
@@ -43,6 +54,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     _type,
     _goalKind,
     _show,
+    _icon,
   );
 
   @override
@@ -57,7 +69,6 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     final found = (await repo.trackers()).where(
       (t) => t.id == widget.trackerId,
     );
-    final locked = await repo.hasEntries(widget.trackerId!);
     if (!mounted) return;
     if (found.isEmpty) return context.pop();
     setState(() {
@@ -69,7 +80,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
       _type = t.type;
       _goalKind = t.goalKind;
       _show = t.showOnToday;
-      _locked = locked;
+      _icon = Glyph.values.where((g) => g.code == t.icon).firstOrNull;
       _ready = true;
     });
     _start = _state;
@@ -97,48 +108,122 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
         ));
   }
 
+  Glyph get _suggested => Glyph.forName(_name.text) ?? Glyph.ofType(_type);
+
+  TrackerDraft _draft() {
+    final isAmount = _type == TrackerType.amount;
+    final unit = _unit.text.trim();
+    return TrackerDraft(
+      name: _name.text,
+      type: _type,
+      unit: isAmount && unit.isNotEmpty ? unit : null,
+      usualAmount: isAmount ? _number(_usual, 'usual amount') : null,
+      goalKind: isAmount ? _goalKind : null,
+      goalValue: isAmount && _goalKind != null
+          ? _number(_goal, 'daily goal')
+          : null,
+      showOnToday: _show,
+      // An icon this version doesn't know stays, unless you pick another.
+      icon: _icon?.code ?? (_iconPicked ? null : _old?.icon),
+    );
+  }
+
   Future<void> _save() async {
     final messenger = ScaffoldMessenger.of(context);
-    if (!await _mayRemoveUsuals() || !mounted) return;
+    final repo = ref.read(repositoryProvider);
+    final old = _old;
     setState(() => _busy = true);
-    final saved = await trySaving(messenger, () async {
-      final repo = ref.read(repositoryProvider);
-      final isAmount = _type == TrackerType.amount;
-      final draft = TrackerDraft(
-        name: _name.text,
-        type: _type,
-        unit: _unit.text,
-        usualAmount: isAmount ? _number(_usual, 'usual amount') : null,
-        goalKind: _goalKind,
-        goalValue: isAmount && _goalKind != null
-            ? _number(_goal, 'daily goal')
-            : null,
-        showOnToday: _show,
-      );
-      if (_old == null) {
+    final result = await trySaving(messenger, () async {
+      final draft = _draft();
+      if (old == null) {
         await repo.createTracker(draft);
-      } else {
-        await repo.updateTracker(_old!, draft);
+        return (saved: true, undo: null);
       }
-      return true;
+      final factor = await _askAbout(old, draft);
+      if (factor == null) return (saved: false, undo: null);
+      final undo = await repo.updateTracker(
+        old,
+        _converted(old, draft, factor),
+        factor: factor,
+      );
+      return (saved: true, undo: undo);
     });
     if (!mounted) return;
     setState(() => _busy = false);
-    if (saved == null) return;
+    if (result == null || !result.saved) return;
     context.pop();
     showMessage(
       messenger,
-      _old == null
+      old == null
           ? '${_name.text.trim()} is ready to use'
           : '${_name.text.trim()} saved',
+      undo: result.undo,
     );
   }
+
+  Future<double?> _askAbout(Tracker old, TrackerDraft draft) async {
+    if (draft.type == old.type && draft.unit == old.unit) return 1;
+    final repo = ref.read(repositoryProvider);
+    final entries = await repo.entriesOf(old.id);
+    final usuals = _usualsOf(await repo.usuals());
+    if (!mounted) return null;
+    return askAboutValues(
+      context,
+      old: old,
+      type: draft.type,
+      unit: draft.unit,
+      entries: entries,
+      usuals: usuals,
+    );
+  }
+
+  /// The usual amount and the goal are converted as well, unless you have just
+  /// typed new ones.
+  static TrackerDraft _converted(Tracker old, TrackerDraft d, double factor) {
+    double? follow(double? typed, double? before) =>
+        typed == null || typed != before ? typed : convert(typed, factor);
+    return TrackerDraft(
+      name: d.name,
+      type: d.type,
+      unit: d.unit,
+      usualAmount: follow(d.usualAmount, old.usualAmount),
+      goalKind: d.goalKind,
+      goalValue: follow(d.goalValue, old.goalValue),
+      showOnToday: d.showOnToday,
+      icon: d.icon,
+    );
+  }
+
+  Future<void> _pickIcon() async {
+    final choice = await pickIcon(
+      context,
+      picked: _icon,
+      suggested: _suggested,
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _icon = choice.picked;
+      _iconPicked = true;
+    });
+  }
+
+  void _use(Idea idea) => setState(() {
+    _name.text = idea.name;
+    _type = idea.type;
+    _unit.text = idea.unit ?? '';
+    _usual.text = _plain(idea.usual);
+    FocusScope.of(context).unfocus();
+  });
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final amount = _type == TrackerType.amount;
     final usuals = _usualsOf(ref.watch(usualsProvider).value);
+    _names = {
+      for (final t in ref.watch(trackersProvider).value ?? const <Tracker>[])
+        if (!t.hidden) t.name.toLowerCase(),
+    };
     const gap = SizedBox(height: 20);
     final numbers = [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))];
     const pad = TextInputType.numberWithOptions(decimal: true);
@@ -171,42 +256,45 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
             : ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                 children: [
-                  TextField(
-                    controller: _name,
-                    autofocus: _old == null,
-                    textCapitalization: TextCapitalization.sentences,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: 'Name',
-                      hintText: 'Tea',
-                    ),
-                  ),
-                  gap,
-                  Text('What do you record?', style: text.bodySmall),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
+                  Row(
                     children: [
-                      for (final t in TrackerType.values)
-                        ChoiceChip(
-                          label: Text(t.label),
-                          selected: _type == t,
-                          onSelected: _locked
-                              ? null
-                              : (_) => setState(() => _type = t),
+                      ListenableBuilder(
+                        listenable: _name,
+                        builder: (_, _) => _IconButton(
+                          _icon ?? _suggested,
+                          onPressed: _pickIcon,
                         ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: TextField(
+                          controller: _name,
+                          autofocus: _old == null,
+                          textCapitalization: TextCapitalization.sentences,
+                          textInputAction: TextInputAction.next,
+                          decoration: const InputDecoration(
+                            labelText: 'Name',
+                            hintText: 'Tea',
+                          ),
+                        ),
+                      ),
                     ],
                   ),
-                  if (_locked)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: Text(
-                        'The type and unit are fixed now that there are '
-                        'entries. To change them, hide this tracker and '
-                        'start a new one.',
-                        style: text.bodySmall,
-                      ),
+                  if (_old == null)
+                    ListenableBuilder(
+                      listenable: _name,
+                      builder: (_, _) => _name.text.isEmpty
+                          ? _Ideas(taken: _names, onTap: _use)
+                          : const SizedBox(),
+                    ),
+                  gap,
+                  Text('What do you record?', style: text.titleMedium),
+                  const SizedBox(height: 8),
+                  for (final t in TrackerType.values)
+                    _TypeTile(
+                      t,
+                      selected: _type == t,
+                      onTap: () => setState(() => _type = t),
                     ),
                   if (amount) ...[
                     gap,
@@ -215,7 +303,6 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                         Expanded(
                           child: TextField(
                             controller: _unit,
-                            enabled: !_locked,
                             decoration: const InputDecoration(
                               labelText: 'Unit',
                               hintText: 'cup',
@@ -235,6 +322,21 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                           ),
                         ),
                       ],
+                    ),
+                    const SizedBox(height: 8),
+                    ListenableBuilder(
+                      listenable: _unit,
+                      builder: (_, _) => Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final u in commonUnits)
+                            ChoiceChip(
+                              label: Text(u),
+                              selected: _unit.text.trim() == u,
+                              onSelected: (_) => _unit.text = u,
+                            ),
+                        ],
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
@@ -308,41 +410,6 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
       if (u.trackerId == _old?.id) u,
   ];
 
-  /// Asks before saving a type or unit that the usuals don't fit.
-  Future<bool> _mayRemoveUsuals() async {
-    final old = _old;
-    final usuals = _usualsOf(ref.read(usualsProvider).value);
-    if (old == null || usuals.isEmpty) return true;
-    if (usualsStillFit(old, _type, _unit.text)) return true;
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(
-          usuals.length == 1
-              ? 'Remove its usual?'
-              : 'Remove its ${usuals.length} usuals?',
-        ),
-        scrollable: true,
-        content: Text(
-          '${usuals.map((u) => u.label).join(', ')}\n\n'
-          '${usuals.length == 1 ? 'It doesn’t fit' : 'They don’t fit'} the new '
-          '${_type == old.type ? 'unit' : 'type'}. You can’t undo this.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-    return sure == true;
-  }
-
   Future<void> _removeUsual(Usual u) async {
     final messenger = ScaffoldMessenger.of(context);
     final undo = await trySaving(
@@ -352,5 +419,113 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     if (undo != null) {
       showMessage(messenger, '${u.label} removed from usuals', undo: undo);
     }
+  }
+}
+
+/// The tracker's icon, with a small pencil to show that it can be changed.
+class _IconButton extends StatelessWidget {
+  const _IconButton(this.glyph, {required this.onPressed});
+  final Glyph glyph;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton(
+      tooltip: 'Icon: ${glyph.shows}. Change it',
+      padding: EdgeInsets.zero,
+      onPressed: onPressed,
+      icon: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          TrackerIcon.glyph(glyph, size: 56),
+          Positioned(
+            right: -4,
+            bottom: -4,
+            child: CircleAvatar(
+              radius: 11,
+              backgroundColor: colors.primary,
+              child: Icon(Icons.edit, size: 13, color: colors.onPrimary),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ready-made trackers. One tap fills in the form.
+class _Ideas extends StatelessWidget {
+  const _Ideas({required this.taken, required this.onTap});
+  final Set<String> taken;
+  final ValueChanged<Idea> onTap;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      const SizedBox(height: 20),
+      Text('Or start with one of these', style: _title(context)),
+      const SizedBox(height: 8),
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final i in trackerIdeas)
+            if (!taken.contains(i.name.toLowerCase()))
+              ActionChip(
+                avatar: Icon(
+                  Glyph.of(name: i.name, type: i.type).icon,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                label: Text(i.name),
+                onPressed: () => onTap(i),
+              ),
+        ],
+      ),
+    ],
+  );
+
+  static TextStyle? _title(BuildContext context) =>
+      Theme.of(context).textTheme.titleMedium;
+}
+
+/// One kind of tracker, with an example of what it is good for.
+class _TypeTile extends StatelessWidget {
+  const _TypeTile(this.type, {required this.selected, required this.onTap});
+  final TrackerType type;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: MergeSemantics(
+        child: Semantics(
+          inMutuallyExclusiveGroup: true,
+          child: ListTile(
+            selected: selected,
+            onTap: onTap,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(
+                color: selected ? colors.primary : Palette.of(context).line,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            leading: TrackerIcon.glyph(Glyph.ofType(type)),
+            title: Text(type.label),
+            subtitle: Text(
+              type.example,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            trailing: selected
+                ? Icon(Icons.check_circle, color: colors.primary)
+                : null,
+          ),
+        ),
+      ),
+    );
   }
 }

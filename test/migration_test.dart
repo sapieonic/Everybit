@@ -77,6 +77,23 @@ void main() {
     await db.close();
   });
 
+  test('version 3 keeps its trackers, and gives them no icon', () async {
+    final v3 = await verifier.schemaAt(3);
+    v3.rawDatabase.execute('''
+      INSERT INTO trackers (id, name, type, unit, usual_amount, goal_kind,
+          goal_value, show_on_today, hidden, sort_order, created_at)
+        VALUES ('c', 'Chai', 'amount', 'cup', 1, 'at_most', 3, 0, 1, 7, 5);
+    ''');
+    final db = EverybitDatabase(v3.newConnection());
+    final t = await db.select(db.trackers).getSingle();
+    expect(
+      (t.name, t.unit, t.usualAmount, t.goalValue, t.hidden, t.sortOrder),
+      ('Chai', 'cup', 1, 3, true, 7),
+    );
+    expect((t.showOnToday, t.icon), (false, null));
+    await db.close();
+  });
+
   test('an older app refuses a newer database, and changes nothing', () async {
     final newer = await verifier.schemaAt(2);
     newer.rawDatabase.execute('PRAGMA user_version = 99');

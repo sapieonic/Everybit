@@ -1,5 +1,8 @@
+import 'package:everybit/data/database.dart';
+import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/summary.dart';
 import 'package:everybit/domain/tracker_type.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -218,61 +221,167 @@ void main() {
   });
 
   group('trackers', () {
-    test('usuals stay as long as they mean the same', () async {
-      final t = await repo.createTracker(
-        const TrackerDraft(name: 'Tea', type: TrackerType.amount),
-      );
-      await repo.addUsual(t, label: 'Big mug', number: 2);
-      Future<int> after(TrackerType type, [String? unit]) async {
-        await repo.updateTracker(
-          (await repo.trackers()).single,
-          TrackerDraft(name: 'Tea', type: type, unit: unit),
-        );
-        return (await repo.watchUsuals().first).length;
-      }
+    Future<Tracker> only() async => (await repo.trackers()).single;
 
-      expect(await after(TrackerType.amount, 'cup'), 1);
-      expect(await after(TrackerType.amount, ' Cup '), 1);
-      expect(await after(TrackerType.amount, 'ml'), 0);
-      await repo.addUsual(
-        (await repo.trackers()).single,
-        label: 'Big mug',
-        number: 2,
+    test('a new unit keeps the numbers or converts them, and can be '
+        'undone', () async {
+      final w = await repo.createTracker(water);
+      await repo.addUsual(w, label: 'Bottle', number: 750);
+      await repo.addEntry(w, at: at(2026, 12, 26, 9), number: 250, note: 'x');
+      const litres = TrackerDraft(
+        name: 'Water',
+        type: TrackerType.amount,
+        unit: 'L',
+        usualAmount: .25,
       );
-      expect(await after(TrackerType.rating), 0);
+      final before = '${await repo.entriesOn(day)}';
+      var undo = await repo.updateTracker(w, litres, factor: 1 / 1000);
+      expect((await repo.entriesOn(day)).single.number, .25);
+      expect((await repo.entriesOn(day)).single.note, 'x');
+      expect((await repo.usuals()).single.number, .75);
+      await undo.undo();
+      expect(await only(), w);
+      expect('${await repo.entriesOn(day)}', before);
+      expect((await repo.usuals()).single.number, 750);
+
+      undo = await repo.updateTracker(w, litres);
+      expect((await repo.entriesOn(day)).single.number, 250);
+      expect((await only()).unit, 'L');
+      await undo.undo();
+      expect(await only(), w);
     });
 
     test(
-      'type and unit lock once there are entries, the rest does not',
+      'words, yes or no and ratings change without losing anything',
       () async {
-        final w = await repo.createTracker(water);
-        await repo.addUsual(w, label: 'Bottle', number: 750);
-        const litres = TrackerDraft(
-          name: 'Water',
-          type: TrackerType.amount,
-          unit: 'L',
+        final t = await repo.createTracker(
+          const TrackerDraft(name: 'Chai', type: TrackerType.words),
         );
-        await repo.updateTracker(w, litres);
-        final w2 = (await repo.trackers()).single;
-        expect(w2.unit, 'L');
-        // 750 ml must not turn into 750 L.
-        expect(await repo.watchUsuals().first, isEmpty);
-        await repo.addEntry(w2, at: at(2026, 12, 26, 9), number: 1);
-        await expectLater(
-          repo.updateTracker(w2, water),
-          throwsA(isA<InvalidValue>()),
-        );
-        await repo.updateTracker(
-          w2,
-          const TrackerDraft(
-            name: 'Drinking water',
-            type: TrackerType.amount,
-            unit: 'L',
-          ),
-        );
-        expect((await repo.trackers()).single.name, 'Drinking water');
+        Future<void> to(TrackerType type, [String? unit]) async =>
+            repo.updateTracker(
+              await only(),
+              TrackerDraft(name: 'Chai', type: type, unit: unit),
+            );
+        for (final (i, w) in ['2 cups', 'with ginger', '3'].indexed) {
+          await repo.addEntry(
+            t,
+            at: at(2026, 12, 26, 9 + i),
+            words: w,
+            note: i == 1 ? 'late' : null,
+            tags: ['a'],
+          );
+        }
+        Future<List<Object?>> all() async => [
+          for (final e in await repo.entriesOn(day))
+            (e.number, e.words, e.note),
+        ];
+        await to(TrackerType.amount, 'cup');
+        expect(await all(), [
+          (2.0, null, '2 cups'),
+          (1.0, null, 'with ginger · late'),
+          (3.0, null, null),
+        ]);
+        await to(TrackerType.words);
+        expect((await all()).first, (null, '2 cup', '2 cups'));
+        await to(TrackerType.yesNo);
+        expect((await all()).last, (1.0, null, '3 cup'));
+        expect((await repo.entriesOn(day)).first.tags, ['a']);
       },
     );
+
+    test('a change that does not fit every entry changes none', () async {
+      final t = await repo.createTracker(
+        const TrackerDraft(name: 'Chai', type: TrackerType.yesNo),
+      );
+      await repo.addEntry(t, at: at(2026, 12, 26, 9), number: 1);
+      await repo.addEntry(t, at: at(2026, 12, 26, 10), number: 0);
+      final before = '${await repo.entriesOn(day)}';
+      await expectLater(
+        repo.updateTracker(
+          t,
+          const TrackerDraft(name: 'Chai', type: TrackerType.amount),
+        ),
+        throwsA(isA<InvalidValue>()),
+      );
+      expect('${await repo.entriesOn(day)}', before);
+      expect(await only(), t);
+    });
+
+    test('a usual that no longer fits goes, and Undo brings it back', () async {
+      final t = await repo.createTracker(
+        const TrackerDraft(name: 'Chai', type: TrackerType.amount),
+      );
+      await repo.addUsual(t, label: 'Flask', number: 6);
+      final undo = await repo.updateTracker(
+        t,
+        const TrackerDraft(name: 'Chai', type: TrackerType.rating),
+      );
+      expect(await repo.usuals(), isEmpty);
+      await undo.undo();
+      expect((await repo.usuals()).single.label, 'Flask');
+    });
+
+    test('Undo refuses once something new is logged', () async {
+      final repo = memoryRepo(now: ticking());
+      addTearDown(repo.db.close);
+      final t = await repo.createTracker(water);
+      await repo.addEntry(t, at: at(2026, 12, 26, 9), number: 250);
+      for (final factor in [1.0, .001]) {
+        final old = (await repo.trackers()).single;
+        final undo = await repo.updateTracker(
+          old,
+          TrackerDraft(
+            name: 'Water',
+            type: TrackerType.amount,
+            unit: factor == 1 ? 'glass' : 'L',
+          ),
+          factor: factor,
+        );
+        final now = (await repo.trackers()).single;
+        await repo.addEntry(now, at: at(2026, 12, 26, 12), number: 1);
+        await expectLater(undo.undo(), throwsA(isA<InvalidValue>()));
+        expect((await repo.trackers()).single, now);
+      }
+    });
+
+    test('a screen that still has the old unit can’t save with it', () async {
+      final w = await repo.createTracker(water);
+      final (e, _) = await repo.addEntry(
+        w,
+        at: at(2026, 12, 26, 9),
+        number: 250,
+      );
+      await repo.updateTracker(
+        w,
+        const TrackerDraft(name: 'Water', type: TrackerType.amount, unit: 'L'),
+        factor: .001,
+      );
+      for (final save in [
+        () => repo.addEntry(w, at: at(2026, 12, 26, 9), number: 250),
+        () => repo.editEntry(e, w, at: at(2026, 12, 26, 9), number: 250),
+        () => repo.addUsual(w, label: 'Glass', number: 250),
+      ]) {
+        await expectLater(save(), throwsA(isA<InvalidValue>()));
+      }
+      expect((await repo.entriesOn(day)).single.number, .25);
+    });
+
+    test('the amount in the question on Trends is converted too', () async {
+      final w = await repo.createTracker(water);
+      final insights = InsightsStore(repo.db);
+      final asked = LinkChoice(habit: Habit.atLeast(w.id, 1500)).encode();
+      await insights.setPreference(LinkChoice.key, asked);
+      final undo = await repo.updateTracker(
+        w,
+        const TrackerDraft(name: 'Water', type: TrackerType.amount, unit: 'L'),
+        factor: .001,
+      );
+      Future<String> saved() async =>
+          (await repo.db.select(repo.db.preferences).getSingle()).value;
+      expect(LinkChoice.decode(await saved(), [w]).habit!.number, 1.5);
+      await undo.undo();
+      expect(await saved(), asked);
+    });
 
     test('hiding keeps entries and frees the name', () async {
       final w = await repo.createTracker(water);
