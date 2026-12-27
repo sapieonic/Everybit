@@ -1,5 +1,6 @@
 import '../data/database.dart';
 import 'health.dart';
+import 'zone.dart';
 
 /// One stretch of a stage, as wall-clock times.
 typedef StageStretch = ({SleepStage stage, DateTime from, DateTime to});
@@ -30,6 +31,13 @@ class SleepBlock {
   DateTime get start => _wallStart(_records.first);
   DateTime get end =>
       start.add(_records.last.endAt.difference(_records.first.startAt));
+
+  /// When you woke up, as the clock said. When the clocks change during the
+  /// night, that isn't [end], which keeps the length of the night right.
+  DateTime wokeAt([Zone zone = const PhoneZone()]) {
+    final r = _records.last;
+    return zone.clockAt(r.endAt, start: r.startAt, saved: r.offsetMinutes);
+  }
 
   /// How many records it is made of. The time between them is not sleep.
   int get pieces => _records.length;

@@ -64,9 +64,11 @@ void main() {
       'days up', 'days down', 'days same', 'days tooEarly',
       'missing', 'one side', 'total', 'day', 'day missing',
       'whole total', 'whole average', 'whole days', 'whole missing',
+      'only yes', 'doubtful',
     ]) {
       expect(seen[kind], greaterThan(20), reason: '$kind in $seen');
     }
+    expect(seen['unfair'], isNotNull, reason: '$seen');
   });
 
   test('small amounts are never 0, and different ones never look equal', () {
@@ -113,6 +115,10 @@ void main() {
           bool moved(Statement x) => x.change == .up || x.change == .down;
           final average = all.statements.first;
           final often = all.statements.last;
+          if (m.isYesNo) {
+            expect(moved(average), trend.hasChanged, reason: average.text);
+            continue;
+          }
           expect(moved(average), trend.averageChanged, reason: average.text);
           if (all.statements.length > 1) {
             expect(moved(often), trend.daysChanged, reason: often.text);
@@ -223,7 +229,9 @@ class _Life {
           case TrackerType.rating:
             sample.add(t, day, 9, number: 1 + (v * 4).roundToDouble());
           case TrackerType.yesNo:
-            sample.add(t, day, 9, number: _r.nextDouble() < v ? 1 : 0);
+            final yes = _r.nextDouble() < v;
+            // Many people never log a no.
+            if (yes || seed.isEven) sample.add(t, day, 9, number: yes ? 1 : 0);
           case TrackerType.words:
             sample.add(t, day, 9, words: 'x', tags: v > .4 ? ['spicy'] : []);
         }
@@ -453,9 +461,20 @@ class _Check {
       return;
     }
 
+    final sample = life.sample;
+    final isYesNo = s is TrackerSubject && s.tracker.type == .yesNo;
     double? on(LocalDay d) {
       final v = _value(s, d);
-      if (!counts || s is TrackerSubject && s.tracker.type == .yesNo) return v;
+      if (!counts || isYesNo) return v;
+      if (s is HealthSubject) {
+        // A day without a workout, but with other readings, is a rest day.
+        final had = sample.health.keys.where((d) => _value(s, d) != null);
+        if (v != null) return 1;
+        final numbers = sample.health[d]?.keys.toSet() ?? {};
+        numbers.removeAll([DayMetric.weight, DayMetric.bodyFat]);
+        final started = had.any((x) => x.compareTo(d) < 0);
+        return started && numbers.isNotEmpty ? 0 : null;
+      }
       // An empty day counts from the first day it was ever used.
       final used = [
         for (final e in life.sample.entries)
@@ -473,9 +492,41 @@ class _Check {
       for (final d in of)
         if (on(d) case final v?) (day: d.daysSince(before.first), value: v),
     ];
-    final (a, b) = (values(before), values(last));
+    var (a, b) = (values(before), values(last));
     double average(List<DayValue> v) =>
         v.fold(0.0, (sum, d) => sum + d.value) / v.length;
+    bool differs(List<DayValue> a, List<DayValue> b) =>
+        Comparison(a, b).isClear(atLeast: 5);
+    if (isYesNo && a.length + b.length > 0) {
+      // All days, where one without an answer has no yes.
+      List<DayValue> all(List<LocalDay> of) => [
+        for (final d in of)
+          (day: d.daysSince(before.first), value: on(d) ?? 0.0),
+      ];
+      final (c, d) = (all(before), all(last));
+      if (![...a, ...b].any((v) => v.value == 0)) {
+        _saw('only yes');
+        expect(t, isNot(contains('with an answer')));
+        (a, b) = (c, d);
+      } else if (differs(a, b) || differs(c, d)) {
+        final agree =
+            a.isNotEmpty &&
+            b.isNotEmpty &&
+            (average(b) - average(a)) * (average(d) - average(c)) > 0 &&
+            // Answered about as often, or a clear change either way.
+            ((b.length / last.length - a.length / before.length).abs() <= .25 ||
+                differs(c, d));
+        if (!differs(a, b) || !agree) {
+          _saw('unfair');
+          expect(x.change, Change.tooEarly);
+          expect(t, isNot(matches(r'\b(more|less) often\b')));
+          if (a.isNotEmpty && b.isNotEmpty) {
+            expect(t, contains('On the other days it could be either'));
+          }
+          return;
+        }
+      }
+    }
     expect(x.isMissing, a.isEmpty && b.isEmpty, reason: t);
     if (a.isEmpty || b.isEmpty) {
       _saw(x.isMissing ? 'missing' : 'one side');
@@ -486,13 +537,15 @@ class _Check {
     }
     final clear = Comparison(a, b).isClear(atLeast: 5);
     final early = a.length < 5 || b.length < 5;
+    final doubtful = counts && Comparison(a, b).isDoubtful(atLeast: 5);
+    expect(t.contains('too few days to tell'), doubtful, reason: t);
     final Change wanted;
     if (counts) {
       int yes(List<DayValue> v) => v.where((d) => d.value == 1).length;
       String part(List<DayValue> v) =>
           'on ${yes(v) == 0 ? 'none' : yes(v)} of ${v.length} day';
       expect(t, matches('${part(b)}.*, and ${part(a)}'), reason: t);
-      wanted = early
+      wanted = early || doubtful
           ? .tooEarly
           : !clear
           ? .same
@@ -534,8 +587,13 @@ class _Check {
       }
     }
     expect(x.change, wanted, reason: t);
-    expect(t.contains('too early'), wanted == .tooEarly, reason: t);
+    expect(
+      t.contains('too early'),
+      wanted == .tooEarly && !doubtful,
+      reason: t,
+    );
     expect(t.contains('about the same'), wanted == .same, reason: t);
+    if (doubtful) _saw('doubtful');
     _saw('${counts ? 'days' : 'averages'} ${wanted.name}');
   }
 }

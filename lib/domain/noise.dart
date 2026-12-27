@@ -28,7 +28,14 @@ class Gap {
   /// With [mayDrift], a steady slide from the first day to the last is not
   /// taken for ups and downs. Otherwise a slow but clear fall would hide
   /// itself, by making the days within each group vary more.
-  factory Gap.of(List<WeighedDay> days, {bool mayDrift = false}) {
+  ///
+  /// With [apart], each day counts as if it had nothing to do with the one
+  /// before. That makes the expected error as small as it could be.
+  factory Gap.of(
+    List<WeighedDay> days, {
+    bool mayDrift = false,
+    bool apart = false,
+  }) {
     final size = days.fold(0.0, (sum, d) => sum + d.weight * d.value);
     final groups = <int, Group>{
       for (final g in {for (final d in days) d.group})
@@ -39,13 +46,19 @@ class Gap {
     };
     // With one day in each group, nothing tells how much days vary.
     if (days.length <= groups.length) return Gap._(size, double.infinity);
-    final error = _error(days, [
-      for (final d in days) d.value - groups[d.group]!.average!,
-    ], (a, b) => a.group == b.group ? 1 / groups[a.group]!.count : 0);
-    return Gap._(size, mayDrift ? min(error, _errorAroundLine(days)) : error);
+    final error = _error(
+      days,
+      [for (final d in days) d.value - groups[d.group]!.average!],
+      (a, b) => a.group == b.group ? 1 / groups[a.group]!.count : 0,
+      apart,
+    );
+    return Gap._(
+      size,
+      mayDrift ? min(error, _errorAroundLine(days, apart)) : error,
+    );
   }
 
-  static double _errorAroundLine(List<WeighedDay> days) {
+  static double _errorAroundLine(List<WeighedDay> days, bool apart) {
     final n = days.length;
     final middle = days.fold(0.0, (sum, d) => sum + d.day) / n;
     final average = days.fold(0.0, (sum, d) => sum + d.value) / n;
@@ -55,9 +68,12 @@ class Gap {
       slope += (d.day - middle) * d.value;
     }
     slope /= width;
-    return _error(days, [
-      for (final d in days) d.value - average - slope * (d.day - middle),
-    ], (a, b) => 1 / n + (a.day - middle) * (b.day - middle) / width);
+    return _error(
+      days,
+      [for (final d in days) d.value - average - slope * (d.day - middle)],
+      (a, b) => 1 / n + (a.day - middle) * (b.day - middle) / width,
+      apart,
+    );
   }
 
   /// The expected error of the gap. [off] is how far each day is from where it
@@ -66,6 +82,7 @@ class Gap {
     List<WeighedDay> days,
     List<double> off,
     double Function(WeighedDay, WeighedDay) pull,
+    bool apart,
   ) {
     final n = days.length;
     final spread = off.fold(0.0, (sum, x) => sum + x * x) / n;
@@ -77,7 +94,9 @@ class Gap {
       pairs++;
     }
     final seen = pairs == 0 ? 0.0 : together / pairs / spread;
-    final alike = (seen + _correction * (1 + 3 * seen) / n).clamp(0.0, .9);
+    final alike = apart
+        ? 0.0
+        : (seen + _correction * (1 + 3 * seen) / n).clamp(0.0, .9);
 
     // How alike two days are fades with the time between them.
     final fading = [1.0];
@@ -119,23 +138,40 @@ class Comparison {
 
   static const errorsNeeded = 3.0;
 
+  /// From here on, a gap is too large to be called usual, even when it can't be
+  /// called a change. Workouts on three days in a row each week look like days
+  /// that resemble each other, and could otherwise hide that there were more.
+  static const errorsToDoubt = 2.0;
+
   final List<DayValue> _before;
   final List<DayValue> _after;
 
   late final before = Group(_before.map((d) => d.value));
   late final after = Group(_after.map((d) => d.value));
 
-  bool isClear({required int atLeast}) {
-    if (before.count < max(2, atLeast) || after.count < max(2, atLeast)) {
-      return false;
-    }
-    return Gap.of([
+  bool isClear({required int atLeast}) =>
+      _isEnough(atLeast) && _gap().isBeyond(errorsNeeded);
+
+  /// Whether nobody can tell yet: neither a clear change, nor clearly within
+  /// your usual ups and downs.
+  bool isDoubtful({required int atLeast}) =>
+      _isEnough(atLeast) &&
+      !isClear(atLeast: atLeast) &&
+      _gap(apart: true).isBeyond(errorsToDoubt);
+
+  bool _isEnough(int atLeast) =>
+      before.count >= max(2, atLeast) && after.count >= max(2, atLeast);
+
+  Gap _gap({bool apart = false}) => Gap.of(
+    [
       for (final d in _before)
         (day: d.day, value: d.value, weight: -1 / before.count, group: 0),
       for (final d in _after)
         (day: d.day, value: d.value, weight: 1 / after.count, group: 1),
-    ], mayDrift: true).isBeyond(errorsNeeded);
-  }
+    ],
+    mayDrift: true,
+    apart: apart,
+  );
 }
 
 /// The values of some days, and their average.

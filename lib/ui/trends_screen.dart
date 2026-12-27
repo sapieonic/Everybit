@@ -179,8 +179,12 @@ class _TrendSection extends ConsumerWidget {
 
   static String _normalText(TrendMetric m, NormalRange n) {
     final (low, high) = (m.format(n.low), m.format(n.high));
-    return 'Normal for you: ${low == high ? low : '$low to $high'}, going by '
-        'most days of the last four weeks';
+    final range = low == high ? low : '$low to $high';
+    // There can be far fewer workouts than days.
+    return m is HealthTrend && m.metric == DayMetric.exerciseMinutes
+        ? 'Normal for a day with a workout: $range, going by most of those in '
+              'the last four weeks'
+        : 'Normal for you: $range, going by most days of the last four weeks';
   }
 }
 

@@ -1,6 +1,7 @@
 import '../data/database.dart';
 import 'day.dart';
 import 'health.dart';
+import 'zone.dart';
 
 /// A heart rate at a minute of the 04:00-to-04:00 day.
 typedef HeartPoint = ({double minute, double bpm});
@@ -45,7 +46,11 @@ class DayReadings {
       stepsByHour.every((s) => s == null);
 
   /// [records] may include some from just outside the day.
-  factory DayReadings.of(LocalDay day, List<HealthRecord> records) {
+  factory DayReadings.of(
+    LocalDay day,
+    List<HealthRecord> records, {
+    Zone zone = const PhoneZone(),
+  }) {
     final start = day.wallAt(dayStartHour, 0);
     double minuteOf(DateTime wall) => wall.difference(start).inSeconds / 60;
     DateTime wall(HealthRecord r, DateTime at) =>
@@ -109,7 +114,14 @@ class DayReadings {
           if (r.kind == HealthKind.sleep)
             if ((
                   from: minuteOf(wall(r, r.startAt)).clamp(0, _day).toDouble(),
-                  to: minuteOf(wall(r, r.endAt)).clamp(0, _day).toDouble(),
+                  // The clocks may have changed during the night.
+                  to: minuteOf(
+                    zone.clockAt(
+                      r.endAt,
+                      start: r.startAt,
+                      saved: r.offsetMinutes,
+                    ),
+                  ).clamp(0, _day).toDouble(),
                 )
                 case final s when s.to > s.from)
               s,

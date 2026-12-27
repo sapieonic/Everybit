@@ -34,7 +34,7 @@ class Hypnogram extends StatelessWidget {
     return Semantics(
       label:
           'Sleep stages from ${formatTime(context, night.start)} to '
-          '${formatTime(context, night.end)}. '
+          '${formatTime(context, night.wokeAt())}. '
           '${rows.map((s) => '${s.label}, '
               '${night.stages.where((x) => x.stage == s).length} times').join('. ')}',
       excludeSemantics: true,
@@ -74,7 +74,7 @@ class Hypnogram extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(formatTime(context, night.start), style: small),
-                Text(formatTime(context, night.end), style: small),
+                Text(formatTime(context, night.wokeAt()), style: small),
               ],
             ),
           ),

@@ -110,7 +110,7 @@ class _SleepScreenState extends ConsumerState<SleepScreen> {
   }
 
   static String _span(BuildContext context, SleepBlock b) =>
-      '${formatTime(context, b.start)} to ${formatTime(context, b.end)}';
+      '${formatTime(context, b.start)} to ${formatTime(context, b.wokeAt())}';
 
   List<Widget> _night(BuildContext context, DaySleep sleep) {
     final text = Theme.of(context).textTheme;

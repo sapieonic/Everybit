@@ -196,6 +196,108 @@ void main() {
     });
   });
 
+  group('how often you do something', () {
+    /// How often a change is claimed, and how often it is called usual.
+    ({double claimed, double usual}) told(
+      double? Function(int i, bool atEnd) Function() make, {
+      required int length,
+      required bool workout,
+    }) {
+      var claimed = 0, usual = 0;
+      for (var run = 0; run < _runs; run++) {
+        final s = SampleDays(last: today, count: _count)
+          ..entries.clear()
+          ..health.clear();
+        final did = make();
+        for (var i = 0; i < _count; i++) {
+          final day = first.addDays(i);
+          final v = did(i, i >= _count - 1 - length ~/ 2);
+          if (workout) {
+            s.health[day] = {
+              DayMetric.steps: 8000,
+              if (v == 1) DayMetric.exerciseMinutes: 30 + 20 * bell().abs(),
+            };
+          } else if (v != null) {
+            s.add(s.ateOut, day, 20, number: v);
+          }
+        }
+        final t = Trend.of(
+          workout
+              ? const HealthTrend(DayMetric.exerciseMinutes)
+              : TrackerTrend(s.ateOut),
+          s.days,
+          length: length,
+        );
+        if (t.hasChanged) claimed++;
+        if (t.headline.endsWith('no clear change')) usual++;
+      }
+      return (claimed: claimed / _runs, usual: usual / _runs);
+    }
+
+    double? yesOr(double? no, double share) => chance(share) ? 1 : no;
+
+    test('is hardly ever called a change when it isn’t', () {
+      for (final length in [28, 90]) {
+        for (final workout in [true, false]) {
+          // Without a workout or a yes there is nothing at all.
+          for (final share in [.15, .4, .8]) {
+            final r = told(
+              () =>
+                  (_, _) => yesOr(null, share),
+              length: length,
+              workout: workout,
+            );
+            expect(r.claimed, lessThan(.04), reason: '$length $share');
+            expect(r.usual, greaterThan(.8), reason: '$length $share');
+          }
+          final phases = told(
+            () {
+              var on = chance(.5);
+              return (_, _) => (on = chance(.75) ? on : !on) ? 1 : null;
+            },
+            length: length,
+            workout: workout,
+          );
+          expect(phases.claimed, lessThan(.06), reason: '$length in phases');
+        }
+      }
+    });
+
+    test('is not taken for a change when only the answers change', () {
+      for (final length in [28, 90]) {
+        final noMoreNo = told(
+          () =>
+              (_, atEnd) => yesOr(atEnd ? null : 0, .4),
+          length: length,
+          workout: false,
+        );
+        expect(noMoreNo.claimed, lessThan(.04), reason: '$length');
+        final lazy = told(
+          () =>
+              (_, atEnd) => chance(atEnd ? .4 : .9) ? yesOr(0, .4) : null,
+          length: length,
+          workout: false,
+        );
+        expect(lazy.claimed, lessThan(.04), reason: '$length');
+      }
+    });
+
+    test('is found when it is real, or at least not called usual', () {
+      for (final workout in [true, false]) {
+        for (final (length, least) in [(28, .3), (90, .7)]) {
+          final r = told(
+            () =>
+                (_, atEnd) => yesOr(null, atEnd ? .2 : .7),
+            length: length,
+            workout: workout,
+          );
+          expect(r.claimed, greaterThan(least), reason: '$length');
+          expect(r.usual, lessThan(.4), reason: '$length');
+        }
+      }
+    });
+  });
+
   test('steady numbers are hardly ever called a change', () {
     for (final length in [28, 90]) {
       for (final alike in [0.0, .5, .7]) {
