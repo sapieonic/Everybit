@@ -287,7 +287,7 @@ void main() {
     tester.platformDispatcher.localeTestValue = const Locale('en', 'EG');
     tester.platformDispatcher.localesTestValue = const [Locale('en', 'EG')];
     await tester.pumpAndSettle();
-    expect(find.text('26 Dec 2026 to 1 Jan 2027'), findsOneWidget);
+    expect(find.text('26 Dec to 1 Jan'), findsOneWidget);
     tester.platformDispatcher.localeTestValue = const Locale('en', 'DE');
     tester.platformDispatcher.localesTestValue = const [Locale('en', 'DE')];
     await tester.pumpAndSettle();

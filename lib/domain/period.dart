@@ -79,16 +79,16 @@ class Period {
     PeriodKind.month => Period.month(first.addDays(-1)),
   };
 
-  /// "20 to 26 December" or "December 2026".
+  /// "20 to 26 December", "27 Dec to 2 Jan" or "December 2026".
   String dates(LocalDay today) {
     if (kind == PeriodKind.month) {
       return DateFormat('MMMM y').format(first.date);
     }
     final (a, b) = (first.date, last.date);
-    final year = b.year == today.date.year && a.year == b.year ? '' : ' y';
-    final (from, to) = a.year != b.year
-        ? ('d MMM y', 'd MMM y')
-        : a.month != b.month
+    // A year only where it is needed, and once: it can't be another one for the
+    // first day of a week around New Year.
+    final year = b.year == today.date.year || near(today) != null ? '' : ' y';
+    final (from, to) = a.month != b.month
         ? ('d MMM', 'd MMM$year')
         : ('d', 'd MMMM$year');
     return '${DateFormat(from).format(a)} to ${DateFormat(to).format(b)}';

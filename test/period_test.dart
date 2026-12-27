@@ -120,7 +120,11 @@ void main() {
       expect(week(today), ('21 to 27 December', 'This week'));
       expect(week(dec(17)), ('14 to 20 December', 'Last week'));
       expect(week(dec(2)), ('30 Nov to 6 Dec', null));
-      expect(week(LocalDay(2025, 12, 30)), ('29 Dec 2025 to 4 Jan 2026', null));
+      expect(week(LocalDay(2025, 12, 30)), ('29 Dec to 4 Jan', null));
+      expect(week(LocalDay(2024, 12, 31)), ('30 Dec to 5 Jan 2025', null));
+      final newYear = Period.week(dec(30), firstWeekday: _monday);
+      expect(newYear.dates(dec(30)), '28 Dec to 3 Jan');
+      expect(newYear.dates(LocalDay(2027, 1, 6)), '28 Dec to 3 Jan');
       expect(week(LocalDay(2025, 6, 4)), ('2 to 8 June 2025', null));
       (String, String?) month(int y, int m) =>
           title(Period.month(LocalDay(y, m, 5)));
