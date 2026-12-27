@@ -227,7 +227,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
                   TextField(
                     controller: _dose,
                     decoration: InputDecoration(
-                      labelText: 'How much each time',
+                      labelText: 'Dose',
                       hintText: '1 tablet',
                       helperText: _old == null
                           ? null

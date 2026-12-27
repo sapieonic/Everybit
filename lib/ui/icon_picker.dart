@@ -34,7 +34,14 @@ Future<({Glyph? picked})?> pickIcon(
         ),
         for (final group in GlyphGroup.values) ...[
           const SizedBox(height: 16),
-          Text(group.label, style: Theme.of(context).textTheme.titleMedium),
+          Semantics(
+            container: true,
+            header: true,
+            child: Text(
+              group.label,
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
           const SizedBox(height: 8),
           Wrap(
             spacing: 2,

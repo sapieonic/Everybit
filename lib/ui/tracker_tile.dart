@@ -137,17 +137,18 @@ class TrackerTile extends StatelessWidget {
   (String, String?) _value() {
     if (summary.isEmpty) {
       return switch (summary.tracker.type) {
+        _ when !isToday => ('Not logged', null),
         // With a goal, "0 of 2 L" says more.
         TrackerType.amount when summary.tracker.goalKind != null =>
           summary.value,
-        TrackerType.amount when isToday => (
-          '0',
-          unitFor(0, summary.tracker.unit ?? ''),
-        ),
-        _ => (isToday ? 'Not yet' : 'Not logged', null),
+        TrackerType.amount => ('0', unitFor(0, summary.tracker.unit ?? '')),
+        _ => ('Tap to log', null),
       };
     }
     final (big, small) = summary.value;
+    if (summary.tracker.type == TrackerType.rating && summary.count > 1) {
+      return (big, '$small on average');
+    }
     if ((summary.overBy ?? 0) > 0) {
       final over = formatAmount(summary.overBy!, summary.tracker.unit);
       return (big, '$small, $over over');

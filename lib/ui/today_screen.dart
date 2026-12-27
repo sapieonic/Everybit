@@ -201,6 +201,9 @@ class _EntryRow extends StatelessWidget {
     );
     // Large text needs the whole width.
     final below = oneColumn(context);
+    final line =
+        '${tracker.name}, '
+        '${formatValue(tracker, entry.number, entry.words)}';
     return Semantics(
       button: true,
       hint: 'Edit',
@@ -225,8 +228,7 @@ class _EntryRow extends StatelessWidget {
                   children: [
                     if (below) time,
                     Text(
-                      '${tracker.name}, '
-                      '${formatValue(tracker, entry.number, entry.words)}',
+                      below ? keepWhole(line) : line,
                       style: text.bodyMedium,
                     ),
                     if (extra.isNotEmpty) Text(extra, style: text.bodySmall),

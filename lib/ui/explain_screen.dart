@@ -137,7 +137,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
               textInputAction: TextInputAction.send,
               onSubmitted: _ask,
               decoration: InputDecoration(
-                labelText: 'Your question',
+                labelText: 'Question',
                 counterText: '',
                 suffixIcon: IconButton(
                   tooltip: 'Ask',
@@ -154,7 +154,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
               ),
             const Padding(
               padding: EdgeInsets.fromLTRB(4, 6, 4, 0),
-              child: _Line(Icons.phone_android_rounded, _aboutAi),
+              child: _AboutAi(),
             ),
             if (earlier.isNotEmpty) ...[
               const SectionTitle('Earlier answers'),
@@ -196,15 +196,6 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
       ),
     );
   }
-
-  /// Says exactly what the code does (`mayAskAi`, `topicPrompt`), no more.
-  static const _aboutAi =
-      'If Everybit can’t tell which number you mean, it can ask the AI on this '
-      'phone, if there is one. The AI gets your question and a list of names '
-      'such as Steps and Water, and can only choose from that list. It isn’t '
-      'asked when Everybit finds a word from the name of a medicine, a tag or '
-      'a tracker of your own in the question, also with one typing slip, or a '
-      'word it knows about medicine or illness.';
 
   List<Widget> _result(BuildContext context, ExplainState state) {
     final text = Theme.of(context).textTheme;
@@ -710,4 +701,44 @@ class _Progress extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What the AI on the phone is asked, in short, and in full after a tap. Says
+/// exactly what the code does (`mayAskAi`, `topicPrompt`), no more.
+class _AboutAi extends StatefulWidget {
+  const _AboutAi();
+
+  @override
+  State<_AboutAi> createState() => _AboutAiState();
+}
+
+class _AboutAiState extends State<_AboutAi> {
+  bool _full = false;
+
+  static const _short =
+      'Everybit writes every answer itself. If it can’t tell which number you '
+      'mean, it can ask the AI on this phone, if there is one, to pick the '
+      'topic.';
+  static const _more =
+      'The AI gets your question and a list of names such as Steps and Water, '
+      'and can only choose from that list. It isn’t asked when Everybit finds '
+      'a word from the name of a medicine, a tag or a tracker of your own in '
+      'the question, also with one typing slip, or a word it knows about '
+      'medicine or illness.';
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _Line(Icons.phone_android_rounded, _full ? '$_short\n\n$_more' : _short),
+      if (!_full)
+        Padding(
+          padding: const EdgeInsets.only(left: 14),
+          child: TextButton(
+            onPressed: () => setState(() => _full = true),
+            child: const Text('What the AI gets'),
+          ),
+        ),
+    ],
+  );
 }

@@ -21,7 +21,7 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 - The look is its own: green, with one colour for each tracker. The colours are in `lib/ui/theme.dart`, and `lib/ui/tracker_icon.dart` says which icon gets which. The plan's pictures show the first look.
 - Today opens with an arc from falling asleep to midnight, with what you logged on it. Without a Fitbit it starts at 04:00. It doesn't say what is still missing, such as "dinner to log".
 - The round plus on a tile logs the usual amount of that tracker with one tap, with Undo. A tap beside it opens the form.
-- "Take" for a medicine shows on Today only when a dose is due, or is within the hour, so that a second tap can't mark the evening dose. Any dose can be marked in Medicines.
+- "Taken" for a medicine shows on Today only when exactly one dose is open: due, or due within the hour. With two open, a tap would have to guess which one you mean, so the tile opens Medicines, where each dose has its own buttons.
 - Sleep looks like every other screen. The plan drew it dark.
 - Exercise shows as minutes a day. The kind of workout and its distance are stored, but not shown.
 - The reminder to back up is a tile on Today, not a notification.

@@ -216,6 +216,9 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     _type = idea.type;
     _unit.text = idea.unit ?? '';
     _usual.text = _plain(idea.usual);
+    // A goal set for the idea before means nothing for this one.
+    _goalKind = null;
+    _goal.clear();
     FocusScope.of(context).unfocus();
   });
 
@@ -231,6 +234,19 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     const gap = SizedBox(height: 20);
     final numbers = [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))];
     const pad = TextInputType.numberWithOptions(decimal: true);
+    final unit = TextField(
+      controller: _unit,
+      decoration: const InputDecoration(labelText: 'Unit', hintText: 'cup'),
+    );
+    final usual = TextField(
+      controller: _usual,
+      keyboardType: pad,
+      inputFormatters: numbers,
+      decoration: const InputDecoration(
+        labelText: 'Usual amount',
+        hintText: '1',
+      ),
+    );
     return KeepTyped(
       fields: [_name, _unit, _usual, _goal],
       changed: () => _state != _start,
@@ -307,31 +323,19 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                   ),
                   if (amount) ...[
                     gap,
-                    Row(
-                      children: [
-                        Expanded(
-                          child: TextField(
-                            controller: _unit,
-                            decoration: const InputDecoration(
-                              labelText: 'Unit',
-                              hintText: 'cup',
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: TextField(
-                            controller: _usual,
-                            keyboardType: pad,
-                            inputFormatters: numbers,
-                            decoration: const InputDecoration(
-                              labelText: 'Usual amount',
-                              hintText: '1',
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                    // Large text needs the whole width for each.
+                    if (oneColumn(context)) ...[
+                      unit,
+                      const SizedBox(height: 16),
+                      usual,
+                    ] else
+                      Row(
+                        children: [
+                          Expanded(child: unit),
+                          const SizedBox(width: 12),
+                          Expanded(child: usual),
+                        ],
+                      ),
                     const SizedBox(height: 8),
                     ListenableBuilder(
                       listenable: _unit,
@@ -514,7 +518,7 @@ class _Ideas extends StatelessWidget {
         color: WidgetStatePropertyAll(colours.block),
         side: BorderSide.none,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 14),
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
         onSelected: (_) => onTap(idea),
       ),

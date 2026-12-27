@@ -135,6 +135,18 @@ final trendChoiceProvider = Provider.autoDispose<TrendChoice?>((ref) {
   final saved = ref.watch(_preferenceProvider(TrendChoice.key));
   return saved.hasValue ? TrendChoice.decode(saved.value) : null;
 });
+
+/// Makes Trends show [metric], over as many days as it did before.
+Future<void> chooseTrend(WidgetRef ref, TrendMetric metric) => ref
+    .read(insightsStoreProvider)
+    .setPreference(
+      TrendChoice.key,
+      TrendChoice(
+        metricId: metric.id,
+        length: ref.read(trendChoiceProvider)?.length ?? 28,
+      ).encode(),
+    );
+
 final linkChoiceProvider = Provider.autoDispose<LinkChoice?>((ref) {
   final saved = ref.watch(_preferenceProvider(LinkChoice.key));
   final trackers = ref.watch(trackersProvider).value;

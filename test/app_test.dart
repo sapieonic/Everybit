@@ -188,8 +188,8 @@ void main() {
     }
 
     expect(says('Coffee'), '0 cups');
-    expect(says('Meals'), 'Not yet');
-    expect(says('Mood'), 'Not yet');
+    expect(says('Meals'), 'Tap to log');
+    expect(says('Mood'), 'Tap to log');
 
     await goal('Water', 'ml', GoalKind.atLeast, 2000);
     await goal('Coffee', 'cup', GoalKind.atMost, 2);
@@ -209,9 +209,15 @@ void main() {
     await log('Mood', number: 4);
     expect(says('Mood'), '4 of 5');
 
+    await log('Mood', number: 3);
+    expect(says('Mood'), '3.5 of 5 on average');
+
+    // "0 of at most 2 cups" would look like a goal you kept.
     await tester.tap(find.byTooltip('Previous day'));
     await tester.pumpAndSettle();
-    expect(says('Meals'), 'Not logged');
+    for (final name in ['Water', 'Coffee', 'Meals', 'Mood']) {
+      expect(says(name), 'Not logged', reason: name);
+    }
   });
 
   testWidgets('a usual is logged in two taps from Today, and undone', (
@@ -862,6 +868,33 @@ void main() {
     await tap(tester, find.text('Suits the name'));
     await tap(tester, button('Save tracker'));
     expect((await tracker('Chai')).icon, isNull);
+  });
+
+  testWidgets('another idea takes nothing over from the one before', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, button('Add'));
+    await tap(tester, find.text('New tracker'));
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Walk'));
+    await reach(tester, find.text('At least'));
+    await tap(tester, find.text('At least'));
+    await reach(tester, field('At least, each day'));
+    await tester.enterText(field('At least, each day'), '45');
+    await tester.scrollUntilVisible(
+      find.widgetWithText(ChoiceChip, 'Alcohol'),
+      -150,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).hitTestable(),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Alcohol'));
+    await tap(tester, button('Save tracker'));
+    final alcohol = await tracker('Alcohol');
+    expect((alcohol.goalKind, alcohol.goalValue), (null, null));
   });
 
   testWidgets('the tracker form and its questions fit a small screen with '

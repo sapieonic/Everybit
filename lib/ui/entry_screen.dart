@@ -269,9 +269,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
             TextField(
               controller: _note,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Note, if you want one',
-              ),
+              decoration: const InputDecoration(labelText: 'Note'),
             ),
             if (t.type == TrackerType.words) ...[
               gap,

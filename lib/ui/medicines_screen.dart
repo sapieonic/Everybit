@@ -56,8 +56,7 @@ class MedicinesTile extends ConsumerStatefulWidget {
 class _MedicinesTileState extends ConsumerState<MedicinesTile> {
   DateTime? _tapped;
 
-  /// How early a dose can be marked from Today. Were the evening dose offered
-  /// right after the morning one, a second tap on the same spot would mark it.
+  /// How early a dose can be marked from Today.
   static const _early = Duration(hours: 1);
 
   @override
@@ -73,12 +72,21 @@ class _MedicinesTileState extends ConsumerState<MedicinesTile> {
     final next = today
         ? doses.where((d) => d.answer == null).firstOrNull
         : null;
-    final canTake =
-        next != null &&
-        next.wall.isBefore(ref.watch(minuteProvider).add(_early));
+    // Only a dose that can't be mixed up with another gets a button: with the
+    // morning and the evening one both open, a tap would have to guess, and a
+    // second tap on the same spot would mark the other.
+    final soon = ref.watch(minuteProvider).add(_early);
+    final open = [
+      if (today)
+        for (final d in doses)
+          if (d.answer == null && d.wall.isBefore(soon)) d,
+    ];
+    final late = open.where((d) => d.state == DoseState.due).length;
     final detail = [
       if (ref.watch(remindersBlockedProvider)) 'Your phone blocks reminders',
-      if (next != null)
+      if (late > 1)
+        '$late doses not marked yet'
+      else if (next != null)
         next.state == DoseState.due
             ? '${next.medicine.name} was due at ${formatClock(context, next.due)}'
             : 'Next is ${next.medicine.name} at '
@@ -88,12 +96,15 @@ class _MedicinesTileState extends ConsumerState<MedicinesTile> {
     final p = Palette.of(context);
     final text = Theme.of(context).textTheme;
     final wide = oneColumn(context);
-    final button = !canTake
+    final button = open.length != 1
         ? null
         : FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(72, 48)),
-            onPressed: () => _take(next),
-            child: Text('Take', semanticsLabel: 'Take ${next.medicine.name}'),
+            onPressed: () => _take(open.single),
+            child: Text(
+              'Taken',
+              semanticsLabel: 'Mark ${open.single.medicine.name} as taken',
+            ),
           );
     return Padding(
       padding: const EdgeInsets.only(top: TileGrid.gap),
@@ -101,53 +112,58 @@ class _MedicinesTileState extends ConsumerState<MedicinesTile> {
         color: p.tint,
         borderRadius: BorderRadius.circular(24),
         clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: () {
-            ref.read(medicineDayProvider.notifier).show(day);
-            context.push('/medicines');
-          },
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    const TrackerIcon.glyph(Glyph.pill, size: 48),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            takenLine(doses, today: today),
-                            semanticsLabel:
-                                'Medicines, ${takenLine(doses, today: today)}',
-                            style: text.titleMedium,
-                          ),
-                          if (detail.isNotEmpty)
+        child: Semantics(
+          container: true,
+          button: true,
+          hint: 'Open Medicines',
+          child: InkWell(
+            onTap: () {
+              ref.read(medicineDayProvider.notifier).show(day);
+              context.push('/medicines');
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const TrackerIcon.glyph(Glyph.pill, size: 48),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
                             Text(
-                              detail,
-                              style: text.bodySmall?.copyWith(
-                                color: p.softOnTint,
-                              ),
+                              takenLine(doses, today: today),
+                              semanticsLabel:
+                                  'Medicines, ${takenLine(doses, today: today)}',
+                              style: text.titleMedium,
                             ),
-                        ],
+                            if (detail.isNotEmpty)
+                              Text(
+                                detail,
+                                style: text.bodySmall?.copyWith(
+                                  color: p.softOnTint,
+                                ),
+                              ),
+                          ],
+                        ),
                       ),
-                    ),
-                    if (button == null)
-                      const Icon(Icons.chevron_right_rounded)
-                    else if (!wide) ...[
-                      const SizedBox(width: 8),
-                      button,
+                      if (button == null)
+                        const Icon(Icons.chevron_right_rounded)
+                      else if (!wide) ...[
+                        const SizedBox(width: 8),
+                        button,
+                      ],
                     ],
+                  ),
+                  if (button != null && wide) ...[
+                    const SizedBox(height: 10),
+                    button,
                   ],
-                ),
-                if (button != null && wide) ...[
-                  const SizedBox(height: 10),
-                  button,
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -156,7 +172,7 @@ class _MedicinesTileState extends ConsumerState<MedicinesTile> {
   }
 
   Future<void> _take(DueDose dose) async {
-    // Two doses can be due at once. A shaky double tap must not mark both.
+    // A shaky double tap must leave an Undo that takes the mark back.
     final now = ref.read(nowProvider)();
     if (_tapped != null &&
         now.difference(_tapped!) < const Duration(milliseconds: 800)) {
@@ -165,6 +181,7 @@ class _MedicinesTileState extends ConsumerState<MedicinesTile> {
     _tapped = now;
     final messenger = ScaffoldMessenger.of(context);
     final time = formatTime(context, Moment.fromLocal(now).wall);
+    final due = formatClock(context, dose.due);
     final undo = await trySaving(
       messenger,
       () => ref
@@ -174,7 +191,7 @@ class _MedicinesTileState extends ConsumerState<MedicinesTile> {
     if (undo != null) {
       showMessage(
         messenger,
-        '${shorten(dose.medicine.name)} taken at $time',
+        '${shorten(dose.medicine.name)}, due at $due, taken at $time',
         undo: undo,
       );
     }
@@ -433,7 +450,7 @@ class _LastDays extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final rest = [
       if (count.skipped > 0) '${count.skipped} skipped',
-      if (count.unanswered > 0) '${count.unanswered} not answered',
+      if (count.unanswered > 0) '${count.unanswered} not marked',
     ].join(', ');
     return MergeSemantics(
       child: PlainCard(
@@ -555,8 +572,8 @@ class _DoseRow extends ConsumerWidget {
   String _status(BuildContext context, WidgetRef ref) => switch (dose.state) {
     DoseState.taken => 'Taken at ${_when(context, _at(dose.answer!).wall)}',
     DoseState.skipped => 'Skipped',
-    DoseState.missed => 'Not answered',
-    DoseState.due => 'Not answered yet',
+    DoseState.missed => 'Not marked',
+    DoseState.due => 'Not marked yet',
     DoseState.upcoming when !dose.medicine.remind => 'No reminder',
     DoseState.upcoming
         when ref.watch(reminderAccessProvider).value?.allowed == false =>
@@ -646,7 +663,7 @@ class _DoseRow extends ConsumerWidget {
         if (undo == null) return;
         showMessage(
           messenger,
-          '${shorten(dose.medicine.name)} is not answered any more',
+          '${shorten(dose.medicine.name)} is not marked any more',
           undo: undo,
         );
     }
@@ -657,7 +674,7 @@ enum _Change {
   time('Change the time'),
   taken('Mark as taken'),
   skipped('Mark as skipped'),
-  clear('Clear the answer');
+  clear('Clear the mark');
 
   const _Change(this.label);
   final String label;

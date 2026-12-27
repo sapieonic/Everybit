@@ -115,8 +115,8 @@ class Palette extends ThemeExtension<Palette> {
     edge: Color(0xFF72867B),
     stageAwake: Color(0xFFEE5277),
     stageRem: Color(0xFFD4872A),
-    stageLight: Color(0xFF8590EE),
-    stageDeep: Color(0xFF545ED0),
+    stageLight: Color(0xFFA3ABF5),
+    stageDeep: Color(0xFF6C76E8),
     hues: _darkHues,
   );
 

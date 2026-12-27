@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show mergeSort;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -13,6 +14,7 @@ import '../domain/doses.dart';
 import '../domain/health.dart';
 import '../domain/metrics.dart';
 import '../domain/sleep.dart';
+import '../domain/trends.dart';
 import 'common.dart';
 import 'health_providers.dart';
 import 'insight_providers.dart';
@@ -65,6 +67,8 @@ class DayHero extends ConsumerWidget {
         if (byId[e.trackerId] case final t?)
           (wall: wallOf(e), glyph: Glyph.ofTracker(t)),
     ];
+    // After a flight west, a later entry can have an earlier time on the clock.
+    mergeSort(things, compare: (a, b) => a.wall.compareTo(b.wall));
     final asleep = numbers[DayMetric.asleepMinutes];
     final night = sleep?.night;
     final count = entries.length;
@@ -125,7 +129,7 @@ class DayHero extends ConsumerWidget {
                           things: things,
                           now: now,
                           nextDose: next,
-                          big: big,
+                          big: large ? null : big,
                           small: large ? const [] : small,
                           opens: asleep != null,
                         ),
@@ -134,10 +138,23 @@ class DayHero extends ConsumerWidget {
                       if (large)
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Text(
-                            small.join('\n'),
-                            textAlign: TextAlign.center,
-                            style: text.bodySmall,
+                          child: Column(
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  big,
+                                  style: text.headlineMedium?.copyWith(
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                small.map(keepWhole).join('\n'),
+                                textAlign: TextAlign.center,
+                                style: text.bodySmall,
+                              ),
+                            ],
                           ),
                         ),
                     ],
@@ -151,7 +168,8 @@ class DayHero extends ConsumerWidget {
             child: _Below(
               numbers: numbers,
               usual: usual,
-              isToday: isToday,
+              // Your Fitbit's day ends at midnight.
+              soFar: now != null && !now.isAfter(day.wallAt(0, 0)),
               offerFitbit: switch (ref.watch(healthConnectionProvider)) {
                 AsyncData(value: null) => isToday && numbers.isEmpty,
                 _ => false,
@@ -188,8 +206,8 @@ class _Arc extends StatelessWidget {
   final DateTime? now;
   final DateTime? nextDose;
 
-  /// The number in the middle, and the lines below it.
-  final String big;
+  /// The number in the middle, if there is room, and the lines below it.
+  final String? big;
   final List<String> small;
 
   /// Whether a tap shows more, marked with a small arrow.
@@ -292,22 +310,25 @@ class _Arc extends StatelessWidget {
                   top: 18 + radius * .33,
                   child: Column(
                     children: [
-                      SizedBox(
-                        width: radius * 1.3,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(
-                            big,
-                            style: text.headlineMedium?.copyWith(
-                              fontSize: 36,
-                              height: 1.2,
-                              letterSpacing: -1.6,
-                              fontWeight: FontWeight.w700,
-                              fontVariations: const [FontVariation.weight(700)],
+                      if (big case final big?)
+                        SizedBox(
+                          width: radius * 1.3,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              big,
+                              style: text.headlineMedium?.copyWith(
+                                fontSize: 36,
+                                height: 1.2,
+                                letterSpacing: -1.6,
+                                fontWeight: FontWeight.w700,
+                                fontVariations: const [
+                                  FontVariation.weight(700),
+                                ],
+                              ),
                             ),
                           ),
                         ),
-                      ),
                       for (final (i, line) in small.indexed)
                         SizedBox(
                           width: radius * 1.6,
@@ -443,20 +464,22 @@ class _ArcPainter extends CustomPainter {
 }
 
 /// Steps and resting heart rate, or the way to connect your Fitbit.
-class _Below extends StatelessWidget {
+class _Below extends ConsumerWidget {
   const _Below({
     required this.numbers,
     required this.usual,
-    required this.isToday,
+    required this.soFar,
     required this.offerFitbit,
   });
   final DayNumbers numbers;
   final DayNumbers usual;
-  final bool isToday;
+
+  /// Whether the steps still grow.
+  final bool soFar;
   final bool offerFitbit;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final text = Theme.of(context).textTheme;
     if (offerFitbit) {
       return Material(
@@ -479,6 +502,15 @@ class _Below extends StatelessWidget {
         ),
       );
     }
+    // Keeps it at hand for the tap.
+    ref.watch(trendChoiceProvider);
+    VoidCallback trend(DayMetric metric) => () {
+      trySaving(ScaffoldMessenger.of(context), () async {
+        await chooseTrend(ref, HealthTrend(metric));
+        return true;
+      });
+      context.go('/trends');
+    };
     final resting = numbers[DayMetric.restingHeartRate];
     final usualResting = usual[DayMetric.restingHeartRate];
     return TileGrid(
@@ -488,7 +520,8 @@ class _Below extends StatelessWidget {
             hue: Hue.coral,
             icon: Icons.directions_walk_rounded,
             big: formatMetric(DayMetric.steps, steps),
-            small: isToday ? 'steps so far' : 'steps',
+            small: soFar ? 'steps so far' : 'steps',
+            onTap: trend(DayMetric.steps),
           ),
         if (resting != null)
           _Number(
@@ -508,6 +541,7 @@ class _Below extends StatelessWidget {
                 'usually '
                     '${formatMetric(DayMetric.restingHeartRate, usualResting)}',
             ].join(', '),
+            onTap: trend(DayMetric.restingHeartRate),
           ),
       ],
       wideFirst: true,
@@ -521,6 +555,7 @@ class _Number extends StatelessWidget {
     required this.icon,
     required this.big,
     required this.small,
+    required this.onTap,
     this.beside,
     this.spoken,
   });
@@ -536,62 +571,72 @@ class _Number extends StatelessWidget {
 
   /// For the screen reader, when the words on the screen are cut short.
   final String? spoken;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final colours = Palette.of(context)[hue];
-    return Semantics(
-      label: spoken,
-      excludeSemantics: spoken != null,
-      child: Container(
-        constraints: const BoxConstraints(minHeight: 62),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: colours.block,
-          borderRadius: BorderRadius.circular(20),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, size: 24, color: colours.on),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text.rich(
-                    TextSpan(
-                      text: big,
-                      children: [
-                        if (beside != null)
-                          TextSpan(
-                            text: ' $beside',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              letterSpacing: 0,
-                            ),
-                          ),
-                      ],
-                    ),
-                    style: text.titleMedium?.copyWith(
-                      fontSize: 20,
-                      height: 1.2,
-                      letterSpacing: -.5,
-                      color: colours.on,
-                    ),
+    return Material(
+      color: colours.block,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: Semantics(
+        // A stop of its own for the screen reader, after the arc.
+        container: true,
+        button: true,
+        label: spoken ?? '$big $small',
+        hint: 'See the trend',
+        onTap: onTap,
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 62),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                Icon(icon, size: 24, color: colours.on),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text.rich(
+                        TextSpan(
+                          text: big,
+                          children: [
+                            if (beside != null)
+                              TextSpan(
+                                text: ' $beside',
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  letterSpacing: 0,
+                                ),
+                              ),
+                          ],
+                        ),
+                        style: text.titleMedium?.copyWith(
+                          fontSize: 20,
+                          height: 1.2,
+                          letterSpacing: -.5,
+                          color: colours.on,
+                        ),
+                      ),
+                      Text(
+                        small,
+                        style: text.bodySmall?.copyWith(
+                          height: 1.2,
+                          color: colours.on,
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    small,
-                    style: text.bodySmall?.copyWith(
-                      height: 1.2,
-                      color: colours.on,
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

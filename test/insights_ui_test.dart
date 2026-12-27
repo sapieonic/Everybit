@@ -26,7 +26,9 @@ import 'sample_days.dart';
 void main() {
   late Repository repo;
   late InsightsStore store;
-  final now = DateTime(2026, 12, 26, 15, 40);
+  final usualNow = DateTime(2026, 12, 26, 15, 40);
+  var now = usualNow;
+  setUp(() => now = usualNow);
   final today = LocalDay(2026, 12, 26);
 
   setUpAll(() async {
@@ -198,6 +200,45 @@ void main() {
         'Times logged. Water: 09:00',
       );
       semantics.dispose();
+    });
+
+    testWidgets('steps and heart rate open their own trend', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await start(
+        tester,
+        before: () async {
+          for (var d = 0; d < 20; d++) {
+            await saveNumbers(today.addDays(-d), {
+              DayMetric.steps: 8000,
+              DayMetric.restingHeartRate: 60,
+            });
+          }
+        },
+      );
+      expect(
+        spoken(tester, 'Resting heart rate'),
+        'Resting heart rate 60 bpm, usually 60 bpm',
+      );
+      await tap(tester, find.text('steps so far'));
+      expect(find.textContaining('Steps:'), findsOneWidget);
+      await tap(tester, find.text('Today'));
+      await tap(tester, find.text('usually 60'));
+      expect(find.textContaining('Resting heart rate:'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('after midnight the steps of the day are final', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        before: () async {
+          now = DateTime(2026, 12, 27, 1, 30);
+          await saveNumbers(today, {DayMetric.steps: 8000});
+        },
+      );
+      expect(find.text('steps'), findsOneWidget);
+      expect(find.text('steps so far'), findsNothing);
     });
 
     testWidgets('a sync on another day says which day', (tester) async {
@@ -675,6 +716,9 @@ void main() {
         );
       },
     );
+    // The night stays on one line, and is larger than with normal text.
+    final night = find.textContaining(RegExp(r'^\d h \d+ min$')).first;
+    expect(tester.getSize(night).height, inInclusiveRange(50, 80));
     await tap(tester, find.textContaining('asleep').first);
     await tester.pageBack();
     await tester.pumpAndSettle();

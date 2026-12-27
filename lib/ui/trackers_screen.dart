@@ -41,11 +41,7 @@ class TrackersScreen extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(sides, 16, sides, belowList),
       children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          child: Text('Trackers', style: text.headlineMedium),
-        ),
-        const SizedBox(height: 12),
+        const ScreenTitle('Trackers'),
         Material(
           color: Palette.of(context).tint,
           borderRadius: BorderRadius.circular(24),

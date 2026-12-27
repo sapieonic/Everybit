@@ -9,8 +9,8 @@ import 'common.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
 
-/// The day on one line, in a card, from 04:00 to 04:00: what your Fitbit measured on top,
-/// and below it a dot for each entry, one row per tracker.
+/// The day on one line, in a card, from 04:00 to 04:00: what your Fitbit
+/// measured on top, and below it a dot for each entry, one row per tracker.
 ///
 /// Heart rate and steps have a row each. In one row they would need two scales,
 /// and any likeness between the two shapes would be made up.
@@ -105,11 +105,9 @@ class DayLine extends StatelessWidget {
               children: [
                 SizedBox(
                   width: _nameWidth,
-                  child: Text(
-                    s.tracker.name,
-                    style: small,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: WholeWords(s.tracker.name, style: small),
                   ),
                 ),
                 Expanded(
