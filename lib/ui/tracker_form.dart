@@ -207,7 +207,11 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     });
   }
 
+  /// The one tapped last.
+  Idea? _idea;
+
   void _use(Idea idea) => setState(() {
+    _idea = idea;
     _name.text = idea.name;
     _type = idea.type;
     _unit.text = idea.unit ?? '';
@@ -234,7 +238,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
       child: Scaffold(
         appBar: AppBar(
           automaticallyImplyLeading: false,
-          title: Text(
+          title: FittedTitle(
             widget.trackerId == null ? 'New tracker' : 'Edit tracker',
           ),
           actions: [
@@ -254,7 +258,7 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
         body: !_ready
             ? null
             : ListView(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                padding: const EdgeInsets.fromLTRB(sides, 8, sides, 20),
                 children: [
                   Row(
                     children: [
@@ -283,19 +287,24 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                   if (_old == null)
                     ListenableBuilder(
                       listenable: _name,
-                      builder: (_, _) => _name.text.isEmpty
-                          ? _Ideas(taken: _names, onTap: _use)
+                      // They stay after a tap, so that you can still pick
+                      // another. Once you type, they are only in the way.
+                      builder: (_, _) =>
+                          _name.text.isEmpty || _name.text == _idea?.name
+                          ? _Ideas(taken: _names, chosen: _idea, onTap: _use)
                           : const SizedBox(),
                     ),
-                  gap,
-                  Text('What do you record?', style: text.titleMedium),
-                  const SizedBox(height: 8),
-                  for (final t in TrackerType.values)
-                    _TypeTile(
-                      t,
-                      selected: _type == t,
-                      onTap: () => setState(() => _type = t),
-                    ),
+                  const SectionTitle('What do you record?'),
+                  TileGrid(
+                    tiles: [
+                      for (final t in TrackerType.values)
+                        _TypeTile(
+                          t,
+                          selected: _type == t,
+                          onTap: () => setState(() => _type = t),
+                        ),
+                    ],
+                  ),
                   if (amount) ...[
                     gap,
                     Row(
@@ -341,12 +350,10 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                     const SizedBox(height: 6),
                     Text(
                       'With a usual amount, you can log it with one tap '
-                      'from Add.',
+                      'from Today or Add.',
                       style: text.bodySmall,
                     ),
-                    gap,
-                    Text('Daily goal, if you want one', style: text.bodySmall),
-                    const SizedBox(height: 6),
+                    const SectionTitle('Daily goal, if you want one'),
                     Wrap(
                       spacing: 8,
                       children: [
@@ -375,29 +382,42 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                     ],
                   ],
                   const SizedBox(height: 12),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Show on Today'),
-                    value: _show,
-                    onChanged: (v) => setState(() => _show = v),
+                  PlainCard(
+                    padding: EdgeInsets.zero,
+                    radius: 20,
+                    child: SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 2,
+                      ),
+                      title: const Text('Show on Today'),
+                      value: _show,
+                      onChanged: (v) => setState(() => _show = v),
+                    ),
                   ),
                   if (usuals.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    Text('Usuals', style: text.titleMedium),
-                    for (final u in usuals)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(u.label),
-                        subtitle: Text(
-                          formatValue(_old!, u.number, u.words),
-                          style: text.bodySmall,
-                        ),
-                        trailing: IconButton(
-                          tooltip: 'Remove ${u.label}',
-                          icon: const Icon(Icons.close),
-                          onPressed: () => _removeUsual(u),
-                        ),
-                      ),
+                    const SectionTitle('Usuals'),
+                    RowsCard(
+                      rows: [
+                        for (final u in usuals)
+                          ListTile(
+                            contentPadding: const EdgeInsets.only(
+                              left: 14,
+                              right: 4,
+                            ),
+                            title: Text(u.label),
+                            subtitle: Text(
+                              formatValue(_old!, u.number, u.words),
+                              style: text.bodySmall,
+                            ),
+                            trailing: IconButton(
+                              tooltip: 'Remove ${u.label}',
+                              icon: const Icon(Icons.close),
+                              onPressed: () => _removeUsual(u),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ],
               ),
@@ -438,14 +458,14 @@ class _IconButton extends StatelessWidget {
       icon: Stack(
         clipBehavior: Clip.none,
         children: [
-          TrackerIcon.glyph(glyph, size: 56),
+          TrackerIcon.glyph(glyph, size: 72),
           Positioned(
             right: -4,
             bottom: -4,
             child: CircleAvatar(
-              radius: 11,
+              radius: 13,
               backgroundColor: colors.primary,
-              child: Icon(Icons.edit, size: 13, color: colors.onPrimary),
+              child: Icon(Icons.edit, size: 15, color: colors.onPrimary),
             ),
           ),
         ],
@@ -456,37 +476,50 @@ class _IconButton extends StatelessWidget {
 
 /// Ready-made trackers. One tap fills in the form.
 class _Ideas extends StatelessWidget {
-  const _Ideas({required this.taken, required this.onTap});
+  const _Ideas({
+    required this.taken,
+    required this.chosen,
+    required this.onTap,
+  });
   final Set<String> taken;
+  final Idea? chosen;
   final ValueChanged<Idea> onTap;
 
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const SizedBox(height: 20),
-      Text('Or start with one of these', style: _title(context)),
-      const SizedBox(height: 8),
+      const SectionTitle('Or start with one of these'),
       Wrap(
-        spacing: 8,
         children: [
           for (final i in trackerIdeas)
             if (!taken.contains(i.name.toLowerCase()))
-              ActionChip(
-                avatar: Icon(
-                  Glyph.of(name: i.name, type: i.type).icon,
-                  color: Theme.of(context).colorScheme.primary,
-                ),
-                label: Text(i.name),
-                onPressed: () => onTap(i),
-              ),
+              _chip(context, i, Glyph.of(name: i.name, type: i.type)),
         ],
       ),
     ],
   );
 
-  static TextStyle? _title(BuildContext context) =>
-      Theme.of(context).textTheme.titleMedium;
+  Widget _chip(BuildContext context, Idea idea, Glyph glyph) {
+    final colours = Palette.of(context)[glyph.hue];
+    return Ringed(
+      selected: idea == chosen,
+      radius: 17,
+      child: ChoiceChip(
+        selected: idea == chosen,
+        avatar: Icon(glyph.icon, color: colours.on),
+        label: Text(idea.name),
+        labelStyle: Theme.of(context).textTheme.bodyLarge
+            ?.copyWith(fontSize: 15, color: colours.on),
+        color: WidgetStatePropertyAll(colours.block),
+        side: BorderSide.none,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        onSelected: (_) => onTap(idea),
+      ),
+    );
+  }
 }
 
 /// One kind of tracker, with an example of what it is good for.
@@ -498,31 +531,51 @@ class _TypeTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: MergeSemantics(
-        child: Semantics(
-          inMutuallyExclusiveGroup: true,
-          child: ListTile(
-            selected: selected,
+    final main = Theme.of(context).colorScheme.primary;
+    final p = Palette.of(context);
+    final text = Theme.of(context).textTheme;
+    return MergeSemantics(
+      child: Semantics(
+        inMutuallyExclusiveGroup: true,
+        selected: selected,
+        button: true,
+        child: Material(
+          color: selected ? p.tint : p.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(22),
+            side: BorderSide(
+              color: selected ? main : Colors.transparent,
+              width: 2,
+            ),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
             onTap: onTap,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-              side: BorderSide(
-                color: selected ? colors.primary : Palette.of(context).line,
-                width: selected ? 2 : 1,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 112),
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Glyph.ofType(type).icon, size: 26, color: main),
+                      const Spacer(),
+                      if (selected)
+                        Icon(Icons.check_circle_rounded, color: main),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(type.label, style: text.titleMedium),
+                  Text(
+                    type.example,
+                    style: text.bodySmall?.copyWith(
+                      color: selected ? p.softOnTint : null,
+                    ),
+                  ),
+                ],
               ),
             ),
-            leading: TrackerIcon.glyph(Glyph.ofType(type)),
-            title: Text(type.label),
-            subtitle: Text(
-              type.example,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-            trailing: selected
-                ? Icon(Icons.check_circle, color: colors.primary)
-                : null,
           ),
         ),
       ),

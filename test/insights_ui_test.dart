@@ -12,6 +12,7 @@ import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/score.dart';
 import 'package:everybit/ui/charts.dart';
+import 'package:everybit/ui/day_line.dart';
 import 'package:everybit/ui/insight_providers.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:fl_chart/fl_chart.dart';
@@ -123,15 +124,18 @@ void main() {
       .firstOrNull;
 
   group('Today', () {
-    testWidgets('shows nothing about Fitbit without Fitbit data', (
+    testWidgets('only offers to connect a Fitbit without Fitbit data', (
       tester,
     ) async {
       await start(tester, before: () => repo.addStarters());
-      expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
-      expect(find.byType(Chip), findsNothing);
-      expect(find.byType(ActionChip), findsNothing);
-      expect(find.text('Heart rate'), findsNothing);
-      expect(find.text('10:00'), findsNothing);
+      expect(find.text('Saturday 26 December'), findsOneWidget);
+      expect(find.text('Today'), findsNWidgets(2)); // The day and the tab.
+      expect(find.textContaining('Connect your Fitbit'), findsOneWidget);
+      expect(find.text('Hour by hour'), findsNothing);
+      expect(find.textContaining('asleep'), findsNothing);
+      // An old day is not the place to ask.
+      await tap(tester, find.byTooltip('Previous day'));
+      expect(find.textContaining('Connect your Fitbit'), findsNothing);
     });
 
     testWidgets('puts entries and a full day of readings on one line', (
@@ -173,10 +177,19 @@ void main() {
           ]);
         },
       );
-      expect(find.text('Today, Sat 26 Dec\nsynced 15:40'), findsOneWidget);
-      expect(find.textContaining('Slept 7 h 14 min'), findsOneWidget);
-      expect(find.text('8,214 steps'), findsOneWidget);
-      expect(find.textContaining('Resting'), findsNothing);
+      expect(find.text('Today, synced 15:40'), findsOneWidget);
+      expect(
+        spoken(tester, '7 h 14 min'),
+        '7 h 14 min asleep. From 23:10 to 06:52. 1 thing logged',
+      );
+      expect(find.text('8,214'), findsOneWidget);
+      expect(find.text('steps so far'), findsOneWidget);
+      expect(find.textContaining('resting'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byType(DayLine),
+        200,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
       expect(
         spoken(tester, 'Asleep'),
         'Asleep 04:00 to 06:52. '
@@ -189,12 +202,9 @@ void main() {
 
     testWidgets('a sync on another day says which day', (tester) async {
       await start(tester, before: () => synced(DateTime(2026, 12, 25, 23, 5)));
-      expect(
-        find.text('Today, Sat 26 Dec\nsynced Fri 25 Dec, 23:05'),
-        findsOneWidget,
-      );
+      expect(find.text('Today, synced Fri 25 Dec, 23:05'), findsOneWidget);
       await tap(tester, find.byTooltip('Previous day'));
-      expect(find.text('Yesterday, Fri 25 Dec'), findsOneWidget);
+      expect(find.text('Friday 25 December'), findsOneWidget);
     });
 
     testWidgets('a reading that can’t be read leaves the entries alone', (
@@ -248,7 +258,7 @@ void main() {
           ]);
         },
       );
-      await tap(tester, find.textContaining('Slept'));
+      await tap(tester, find.text('asleep'));
       expect(find.text('Last night, to Sat 26 Dec'), findsOneWidget);
       expect(find.text('7 h 14 min'), findsOneWidget);
       expect(find.text('asleep, out of 7 h 42 min in bed'), findsOneWidget);
@@ -319,7 +329,7 @@ void main() {
       expect(find.text('Nothing to show yet'), findsOneWidget);
       expect(find.byType(TrendChart), findsNothing);
       expect(find.text('Set up a score'), findsNothing);
-      expect(find.widgetWithText(FilledButton, 'Add'), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
     });
 
     testWidgets('works with only your own entries', (tester) async {
@@ -665,7 +675,7 @@ void main() {
         );
       },
     );
-    await tap(tester, find.textContaining('Slept'));
+    await tap(tester, find.textContaining('asleep').first);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tap(tester, find.text('Trends'));

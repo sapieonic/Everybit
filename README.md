@@ -5,7 +5,7 @@ One private place to track whatever you choose about your health. Android first,
 The full plan is in [plan/index.html](plan/index.html). All of its steps are built:
 
 - **Trackers and quick log**, with usuals, undo and a home screen widget.
-- **Fitbit data** through Health Connect: Today on one line, Sleep, Trends, and your own score.
+- **Fitbit data** through Health Connect: your night and your day on one arc, Sleep, Trends, and your own score.
 - **Medicines** with reminders. The app keeps a record. It never suggests a dose.
 - **Explain**, which says in plain sentences what your numbers show. Everybit writes every sentence itself, so it works on every phone. If it can't tell which number a typed question is about, it can ask the AI on the phone, if there is one. The AI gets that question and a list of topic names, and can only choose from that list. It isn't asked when Everybit finds a word from the name of a medicine, a tag or a tracker of your own in the question, also with one typing slip, or a word it knows about medicine or illness.
 - **A backup file** locked with your password. It holds everything you enter yourself, but not the copy of your Fitbit data. The questions you asked Explain and its answers are in it too, with the Fitbit numbers those answers mention. You can delete an answer in Explain.
@@ -18,7 +18,10 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 - Only trackers that record words have tags.
 - A tracker's type and unit can change after you have logged something. The app shows what your entries turn into and asks first, except when it only names the unit ("1" becomes "1 cup") or spells it another way. Nothing is dropped: what the new type has no room for goes to the note. A change that doesn't fit every entry, such as a "No" that should be an amount, is refused. `lib/domain/retype.dart` holds the rules.
 - A tracker's icon follows its name until you pick one yourself. The icons and the names they suit are in `lib/ui/tracker_icon.dart`.
-- Today's headline counts what you logged. It doesn't say what is still missing, such as "dinner to log".
+- The look is its own: green, with one colour for each tracker. The colours are in `lib/ui/theme.dart`, and `lib/ui/tracker_icon.dart` says which icon gets which. The plan's pictures show the first look.
+- Today opens with an arc from falling asleep to midnight, with what you logged on it. Without a Fitbit it starts at 04:00. It doesn't say what is still missing, such as "dinner to log".
+- The round plus on a tile logs the usual amount of that tracker with one tap, with Undo. A tap beside it opens the form.
+- "Take" for a medicine shows on Today only when a dose is due, or is within the hour, so that a second tap can't mark the evening dose. Any dose can be marked in Medicines.
 - Sleep looks like every other screen. The plan drew it dark.
 - Exercise shows as minutes a day. The kind of workout and its distance are stored, but not shown.
 - The reminder to back up is a tile on Today, not a notification.

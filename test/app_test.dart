@@ -10,7 +10,9 @@ import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/tab_bar.dart';
 import 'package:everybit/ui/theme.dart';
+import 'package:everybit/ui/tracker_tile.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -72,7 +74,9 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder button(String text) => find.widgetWithText(FilledButton, text);
+  Finder button(String text) => text == 'Add'
+      ? find.widgetWithText(AddButton, text)
+      : find.widgetWithText(FilledButton, text);
   Finder field(String label) => find.widgetWithText(TextField, label);
 
   Future<void> tap(WidgetTester tester, Finder f) async {
@@ -95,13 +99,126 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Scrolls to [f], then taps it.
+  Future<void> reachAndTap(WidgetTester tester, Finder f) async {
+    await reach(tester, f);
+    await tap(tester, f);
+  }
+
+  testWidgets('one tap on a tile logs the usual amount, a tap beside it opens '
+      'the form', (tester) async {
+    await start(tester);
+    final plus = find.byTooltip('Log 250 ml of Water');
+    await tester.tap(plus);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(plus); // A shaky double tap logs once.
+    await tester.pumpAndSettle();
+    expect((await repo.entriesOn(today)).single.number, 250);
+    expect(find.text('Water, 250 ml added'), findsOneWidget);
+    await tap(tester, find.text('Undo'));
+    expect(await repo.entriesOn(today), isEmpty);
+    // Mood has nothing usual to log.
+    expect(find.byTooltip(RegExp('Log .* of Mood')), findsNothing);
+    await tap(tester, find.text('Water'));
+    expect(field('Amount'), findsOneWidget);
+  });
+
+  testWidgets('a tile on an older day logs to that day', (tester) async {
+    await start(tester);
+    await tap(tester, find.byTooltip('Previous day'));
+    await tap(tester, find.byTooltip('Log 250 ml of Water'));
+    expect(find.text('Water, 250 ml added to yesterday at 15:40'), findsOne);
+    await tap(tester, find.text('Coffee'));
+    await tap(tester, button('Save'));
+    expect(await repo.entriesOn(today), isEmpty);
+    expect(await repo.entriesOn(today.addDays(-1)), hasLength(2));
+  });
+
+  testWidgets('a tile says how the day stands', (tester) async {
+    await start(tester);
+    Finder tile(String name) => find.ancestor(
+      of: find.text(name, skipOffstage: false),
+      matching: find.byType(TrackerTile, skipOffstage: false),
+    );
+    String says(String name) => tester
+        .widgetList<RichText>(
+          find.descendant(
+            of: tile(name),
+            matching: find.byWidgetPredicate(
+              (w) => w is RichText && w.text.toPlainText().length > 1,
+            ),
+            skipOffstage: false,
+          ),
+        )
+        .last
+        .text
+        .toPlainText();
+    double level(String name) => tester
+        .widget<FractionallySizedBox>(
+          find.descendant(
+            of: tile(name),
+            matching: find.byType(FractionallySizedBox, skipOffstage: false),
+            skipOffstage: false,
+          ),
+        )
+        .heightFactor!;
+    Future<void> goal(String name, String unit, GoalKind kind, double n) async {
+      final t = (await repo.trackers()).singleWhere((t) => t.name == name);
+      await repo.updateTracker(
+        t,
+        TrackerDraft(
+          name: name,
+          type: TrackerType.amount,
+          unit: unit,
+          goalKind: kind,
+          goalValue: n,
+        ),
+      );
+    }
+
+    Future<void> log(String name, {double? number, String? words}) async {
+      final t = (await repo.trackers()).singleWhere((t) => t.name == name);
+      await repo.addEntry(
+        t,
+        at: Moment.fromLocal(now),
+        number: number,
+        words: words,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    expect(says('Coffee'), '0 cups');
+    expect(says('Meals'), 'Not yet');
+    expect(says('Mood'), 'Not yet');
+
+    await goal('Water', 'ml', GoalKind.atLeast, 2000);
+    await goal('Coffee', 'cup', GoalKind.atMost, 2);
+    await tester.pumpAndSettle();
+    expect((says('Water'), level('Water')), ('0 of 2 L', 0));
+    expect(says('Coffee'), '0 of at most 2 cups');
+    await log('Water', number: 500);
+    expect((says('Water'), level('Water')), ('0.5 of 2 L', .25));
+    await log('Water', number: 2000);
+    expect((says('Water'), level('Water')), ('2.5 of 2 L, goal met', 1));
+    await log('Coffee', number: 2);
+    expect(says('Coffee'), '2 of at most 2 cups');
+    await log('Coffee', number: 1);
+    expect(says('Coffee'), '3 of at most 2 cups, 1 cup over');
+    await log('Meals', words: 'Dosa');
+    expect(says('Meals'), '1 logged');
+    await log('Mood', number: 4);
+    expect(says('Mood'), '4 of 5');
+
+    await tester.tap(find.byTooltip('Previous day'));
+    await tester.pumpAndSettle();
+    expect(says('Meals'), 'Not logged');
+  });
+
   testWidgets('a usual is logged in two taps from Today, and undone', (
     tester,
   ) async {
     await start(tester);
-    expect(find.text('Nothing logged yet today'), findsOneWidget);
-    // Values line up on the right, with the same margin as the names.
-    expect(tester.getTopRight(find.text('–').first).dx, 340);
+    expect(find.text('things logged today'), findsOneWidget);
     await tap(tester, button('Add')); // 1
     await tap(tester, find.text('250 ml')); // 2
     final e = (await repo.entriesOn(today)).single;
@@ -139,7 +256,7 @@ void main() {
       number: 1 / 3,
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.text('09:00'));
+    await reachAndTap(tester, find.text('09:00'));
     await tap(tester, find.byTooltip('Change the time'));
     await tap(tester, find.byIcon(Icons.keyboard_outlined));
     final inputs = find.descendant(
@@ -171,7 +288,7 @@ void main() {
     expect(find.text('Tea, 1 cup added'), findsOneWidget);
     await tap(tester, find.text('Close'));
     expect(find.textContaining('of at most 3 cups'), findsOneWidget);
-    expect(find.text('Tea, 1 cup'), findsOneWidget);
+    await reach(tester, find.text('Tea, 1 cup'));
   });
 
   testWidgets('all four types can be logged', (tester) async {
@@ -189,12 +306,12 @@ void main() {
     await tester.enterText(field('What was it?'), 'Dosa');
     await tester.enterText(field('Tags'), 'outside food, late');
     await tap(tester, button('Save'));
-    await tap(tester, find.text('Mood'));
+    await reachAndTap(tester, find.text('Mood'));
     await tap(tester, button('Save'));
     expect(find.text('Choose a rating from 1 to 5.'), findsOneWidget);
     await tap(tester, find.widgetWithText(ChoiceChip, '4'));
     await tap(tester, button('Save'));
-    await tap(tester, find.text('Ate out'));
+    await reachAndTap(tester, find.text('Ate out'));
     await tap(tester, find.widgetWithText(ChoiceChip, 'No'));
     await tap(tester, button('Save'));
     final all = await repo.entriesOn(today);
@@ -231,13 +348,13 @@ void main() {
     await tap(tester, button('Add'));
     await tap(tester, find.text('250 ml'));
     await tap(tester, find.text('Close'));
-    await tap(tester, find.text('Water, 250 ml'));
+    await reachAndTap(tester, find.text('Water, 250 ml'));
     await tester.enterText(field('Amount'), '400');
     await tap(tester, button('Save'));
     expect(find.text('Water, 400 ml'), findsOneWidget);
     await tap(tester, find.text('Undo'));
     expect(find.text('Water, 250 ml'), findsOneWidget);
-    await tap(tester, find.text('Water, 250 ml'));
+    await reachAndTap(tester, find.text('Water, 250 ml'));
     await tap(tester, find.byTooltip('Delete entry'));
     expect(await repo.entriesOn(today), isEmpty);
     await tap(tester, find.text('Undo'));
@@ -343,12 +460,12 @@ void main() {
     now = now.add(const Duration(minutes: 1));
     app(tester, back);
     await tester.pumpAndSettle();
-    expect(find.text('Yesterday, Fri 25 Dec'), findsOneWidget);
+    expect(find.text('Friday 25 December'), findsOneWidget);
     app(tester, leave);
     now = now.add(const Duration(hours: 2));
     app(tester, back);
     await tester.pumpAndSettle();
-    expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
+    expect(find.text('Saturday 26 December'), findsOneWidget);
   });
 
   testWidgets('the day moves on at 04:00 while the app is open', (
@@ -358,7 +475,7 @@ void main() {
     now = DateTime(2026, 12, 27, 4, 0, 1);
     await tester.pump(const Duration(hours: 12, minutes: 21));
     await tester.pumpAndSettle();
-    expect(find.text('Today, Sun 27 Dec'), findsOneWidget);
+    expect(find.text('Sunday 27 December'), findsOneWidget);
   });
 
   testWidgets('undoing while its edit screen is open never fakes a save', (
@@ -368,7 +485,7 @@ void main() {
     await tap(tester, button('Add'));
     await tap(tester, find.text('250 ml'));
     await tap(tester, find.text('Close'));
-    await tap(tester, find.text('Water, 250 ml'));
+    await reachAndTap(tester, find.text('Water, 250 ml'));
     await tap(tester, find.text('Undo'));
     await tap(tester, button('Save'));
     expect(find.textContaining('nothing was saved'), findsOneWidget);
@@ -473,7 +590,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
     expect(find.text('Time to back up'), findsOneWidget);
-    expect(find.text('Nothing logged yet today'), findsOneWidget);
+    expect(find.text('things logged today'), findsOneWidget);
   });
 
   testWidgets('after a while away, Add goes back to now', (tester) async {
@@ -517,11 +634,11 @@ void main() {
   ) async {
     final semantics = tester.ensureSemantics();
     await start(tester);
-    final day = find.text('Today, Sat 26 Dec');
+    final day = find.text('Saturday 26 December');
     expect(
       tester.getSemantics(day),
       isSemantics(
-        label: 'Today, Sat 26 Dec',
+        label: 'Saturday 26 December\nToday',
         hint: 'Choose a day',
         isButton: true,
         hasTapAction: true,
@@ -535,7 +652,7 @@ void main() {
     await tap(tester, find.byTooltip('Previous month'));
     await tap(tester, find.text('3'));
     await tap(tester, find.text('OK'));
-    expect(find.text('Tue 3 Nov'), findsOneWidget);
+    expect(find.text('Tuesday 3 November'), findsOneWidget);
     await tap(tester, button('Add'));
     await tap(tester, find.text('250 ml'));
     expect(await repo.entriesOn(LocalDay(2026, 11, 3)), hasLength(1));
@@ -545,7 +662,7 @@ void main() {
   testWidgets('the calendar shows today until 04:00', (tester) async {
     await start(tester);
     now = DateTime(2026, 12, 27, 1, 30);
-    await tap(tester, find.text('Today, Sat 26 Dec'));
+    await tap(tester, find.text('Saturday 26 December'));
     final dialog = tester.widget<DatePickerDialog>(
       find.byType(DatePickerDialog),
     );
@@ -575,22 +692,22 @@ void main() {
     await tester.pumpAndSettle();
     bool whole(Finder f) => !tester
         .renderObject<RenderParagraph>(
-          find.descendant(of: f, matching: find.byType(RichText)),
+          find.descendant(
+            of: f,
+            matching: find.byType(RichText),
+            matchRoot: true,
+          ),
         )
         .didExceedMaxLines;
-    final over = find.text('1.5 cups over', skipOffstage: false);
-    await tester.scrollUntilVisible(
-      over,
-      100,
-      scrollable: find.byType(Scrollable).hitTestable().first,
-    );
+    final over = find.textContaining('1.5 cups over');
+    await reach(tester, over);
     expect(whole(over), isTrue);
     await tester.drag(
       find.byType(Scrollable).hitTestable().first,
       const Offset(0, 3000),
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.textContaining('Today, Sat'));
+    await tap(tester, find.text('Sat 26 Dec'));
     for (var d = 10; d <= 31; d++) {
       final digits = tester.renderObject<RenderParagraph>(
         find.descendant(of: find.text('$d'), matching: find.byType(RichText)),
@@ -630,7 +747,7 @@ void main() {
     expect(find.text('Chai saved'), findsOneWidget);
     expect((await tracker('Chai')).unit, 'cup');
     await tap(tester, find.text('Today'));
-    expect(find.text('Chai, 2 cups'), findsOneWidget);
+    await reach(tester, find.text('Chai, 2 cups'));
   });
 
   testWidgets('chai logged as yes or no turns into cups', (tester) async {
@@ -722,9 +839,15 @@ void main() {
     await tap(tester, button('Add'));
     await tap(tester, find.text('New tracker'));
     // Water is there already.
-    expect(find.widgetWithText(ActionChip, 'Water'), findsNothing);
-    await tap(tester, find.widgetWithText(ActionChip, 'Chai'));
-    expect(find.byType(ActionChip), findsNothing);
+    expect(find.widgetWithText(ChoiceChip, 'Water'), findsNothing);
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Yoga'));
+    // A tap can be changed for another one. Typing puts the ideas away.
+    await tap(tester, find.widgetWithText(ChoiceChip, 'Chai'));
+    await tester.enterText(field('Name'), 'Masala chai');
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ChoiceChip, 'Yoga'), findsNothing);
+    await tester.enterText(field('Name'), 'Chai');
+    await tester.pumpAndSettle();
     await tap(tester, find.byTooltip('Icon: Teacup. Change it'));
     await tap(tester, find.byTooltip('Coffee'));
     await tap(tester, button('Save tracker'));
@@ -778,16 +901,47 @@ void main() {
     );
   });
 
-  test('buttons can be read on the page and on a tile', () {
+  test('colours can be told apart from what is behind them', () {
     for (final b in Brightness.values) {
       final theme = everybitTheme(b);
       final p = theme.extension<Palette>()!;
-      for (final behind in [theme.colorScheme.surface, p.tint]) {
-        final l = [
-          theme.colorScheme.primary.computeLuminance() + .05,
-          behind.computeLuminance() + .05,
-        ]..sort();
-        expect(l.last / l.first, greaterThanOrEqualTo(4.5), reason: '$b');
+      double contrast(Color a, Color b) {
+        final l = [a.computeLuminance() + .05, b.computeLuminance() + .05]
+          ..sort();
+        return l.last / l.first;
+      }
+
+      final c = theme.colorScheme;
+      for (final (front, behind) in [
+        (c.primary, c.surface),
+        (c.primary, p.card),
+        (c.primary, p.tint),
+        (c.onPrimary, c.primary),
+        (c.onSurface, c.surface),
+        (p.soft, c.surface),
+        (p.soft, p.card),
+        (p.softOnTint, p.tint),
+        for (final h in Hue.values) ...[
+          (p[h].on, p[h].block),
+          (p[h].on, p[h].strong),
+          (p[h].on, p[h].pale),
+        ],
+      ]) {
+        expect(
+          contrast(front, behind),
+          greaterThanOrEqualTo(4.5),
+          reason: '$b, $front on $behind',
+        );
+      }
+      // Bars, dots and lines.
+      for (final h in Hue.values) {
+        for (final behind in [p[h].block, p.card]) {
+          expect(
+            contrast(p[h].deep, behind),
+            greaterThanOrEqualTo(3),
+            reason: '$b, $h',
+          );
+        }
       }
     }
   });
@@ -798,7 +952,7 @@ void main() {
     await tap(tester, find.text('Water'));
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Nothing logged yet today'), findsOneWidget);
+    expect(find.text('things logged today'), findsOneWidget);
 
     await tap(tester, find.text('Meals'));
     await tester.enterText(field('What was it?'), 'Dosa and chutney');
@@ -812,7 +966,13 @@ void main() {
     expect(await repo.entriesOn(today), hasLength(1));
 
     await tap(tester, find.text('Trackers'));
-    await tap(tester, button('New tracker'));
+    // The message with Undo is large too, and has to go first.
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    await reachAndTap(
+      tester,
+      find.widgetWithText(OutlinedButton, 'New tracker'),
+    );
     await tester.enterText(field('Name'), 'Tea');
     await tester.pump();
     await tap(tester, find.text('Cancel'));
@@ -827,7 +987,7 @@ void main() {
     expect(find.text('Your data'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Nothing logged yet today'), findsOneWidget);
+    expect(find.text('things logged today'), findsOneWidget);
   });
 
   testWidgets('long words make a short message, and the same usual is kept '
@@ -839,7 +999,7 @@ void main() {
     );
     final long = List.filled(40, 'poha and tea').join(', ');
     for (var i = 0; i < 2; i++) {
-      await tap(tester, find.text('Meals').last);
+      await reachAndTap(tester, find.text('Meals'));
       await tester.enterText(field('What was it?'), long);
       await tap(tester, find.text('Keep as a usual'));
       await tap(tester, button('Save'));
@@ -957,9 +1117,41 @@ void main() {
     await tap(tester, find.text('250 ml'));
     await tap(tester, find.text('Close'));
     await tap(tester, find.text('Trackers'));
-    await tap(tester, button('New tracker'));
+    // The message with Undo is large too, and has to go first.
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    await reachAndTap(
+      tester,
+      find.widgetWithText(OutlinedButton, 'New tracker'),
+    );
     await tap(tester, find.text('Cancel'));
     await tap(tester, find.text('Data'));
+  });
+
+  testWidgets('no name in Trackers is broken in two by the largest text', (
+    tester,
+  ) async {
+    await start(tester);
+    tester.view.physicalSize = const Size(640, 1280);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await repo.createTracker(
+      const TrackerDraft(
+        name: 'Walk with the neighbour’s dog',
+        type: TrackerType.amount,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Trackers').last);
+    for (final name in ['Medicines', 'Walk with the neighbour’s dog']) {
+      await reach(tester, find.text(name));
+      final words = tester.renderObject<RenderParagraph>(find.text(name));
+      expect(
+        words.size.width,
+        greaterThanOrEqualTo(words.getMinIntrinsicWidth(1e9)),
+        reason: name,
+      );
+    }
   });
 
   testWidgets('the last backup is readable with the largest text', (

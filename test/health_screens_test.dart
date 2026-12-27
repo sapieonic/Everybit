@@ -13,6 +13,7 @@ import 'package:everybit/platform/health_source.dart';
 import 'package:everybit/ui/health_privacy.dart';
 import 'package:everybit/ui/health_providers.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/tab_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -280,7 +281,7 @@ void main() {
     expect(tester.widget<FilledButton>(filled('Sync now')).onPressed, isNull);
     await tester.tap(find.text('Today'));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(filled('Add').hitTestable(), findsOneWidget);
+    expect(find.byType(AddButton).hitTestable(), findsOneWidget);
     gate.complete();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Data'));

@@ -486,12 +486,15 @@ class NormalRange {
     LocalDay day,
     List<DailySummary> days,
     DayMetric metric,
-  ) {
-    final values = [
-      for (final d in days)
-        if (d.day.compareTo(day) < 0 && day.daysSince(d.day) <= lookBack)
-          ?d.health[metric],
-    ]..sort();
+  ) => of([
+    for (final d in days)
+      if (d.day.compareTo(day) < 0 && day.daysSince(d.day) <= lookBack)
+        ?d.health[metric],
+  ]);
+
+  /// From the values of four weeks, or null with fewer than [minimumDays].
+  static NormalRange? of(Iterable<double> all) {
+    final values = [...all]..sort();
     if (values.length < minimumDays) return null;
     double at(double part) {
       final x = part * (values.length - 1);

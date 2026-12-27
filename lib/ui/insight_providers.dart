@@ -8,6 +8,7 @@ import '../data/insights_store.dart';
 import '../domain/daily.dart';
 import '../domain/day.dart';
 import '../domain/day_readings.dart';
+import '../domain/health.dart';
 import '../domain/links.dart';
 import '../domain/score.dart';
 import '../domain/sleep.dart';
@@ -26,6 +27,25 @@ final dayNumbersProvider = StreamProvider.autoDispose
           .watch(healthStoreProvider)
           .watchDays(day, day)
           .map((days) => days[day] ?? const {}),
+    );
+
+/// What each health number usually was in the four weeks before a day: the
+/// middle one. Left out with too few days to say.
+final usualNumbersProvider = StreamProvider.autoDispose
+    .family<DayNumbers, LocalDay>(
+      (ref, day) => ref
+          .watch(healthStoreProvider)
+          .watchDays(day.addDays(-NormalRange.lookBack), day.addDays(-1))
+          .map(
+            (days) => {
+              for (final m in const [
+                DayMetric.asleepMinutes,
+                DayMetric.restingHeartRate,
+              ])
+                m: ?NormalRange.of([for (final d in days.values) ?d[m]])
+                    ?.middle,
+            },
+          ),
     );
 
 /// What the Fitbit measured, ready to draw. The samples are read and thinned

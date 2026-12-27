@@ -1,14 +1,12 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
 import '../domain/quick_items.dart';
-import '../domain/summary.dart';
 import 'common.dart';
 import 'providers.dart';
+import 'quick_log.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
 
@@ -19,20 +17,9 @@ class AddScreen extends ConsumerStatefulWidget {
   ConsumerState<AddScreen> createState() => _AddScreenState();
 }
 
-class _AddScreenState extends ConsumerState<AddScreen> {
+class _AddScreenState extends ConsumerState<AddScreen> with QuickLog {
   /// Null means "now", worked out at the moment you tap.
   Moment? _chosen;
-
-  /// Tiles tapped a moment ago, so that a shaky double tap logs once.
-  final _justTapped = <String, Timer>{};
-
-  @override
-  void dispose() {
-    for (final t in _justTapped.values) {
-      t.cancel();
-    }
-    super.dispose();
-  }
 
   DateTime get _now => ref.read(nowProvider)();
   Moment get _moment => _chosen ?? Moment.fromLocal(_now);
@@ -40,47 +27,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
   @override
   void initState() {
     super.initState();
-    final day = ref.read(shownDayProvider);
-    if (day != ref.read(todayProvider)) {
-      final now = _now;
-      _chosen = Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
-    }
-  }
-
-  Future<void> _log(QuickItem q) async {
-    final tile = '${q.tracker.id} ${q.title} ${q.detail}';
-    if (_justTapped.containsKey(tile)) return;
-    _justTapped[tile] = Timer(
-      const Duration(milliseconds: 500),
-      () => _justTapped.remove(tile),
-    );
-    final messenger = ScaffoldMessenger.of(context);
-    final at = _moment;
-    if (WhenField.isInFuture(at, _now)) {
-      return showMessage(messenger, WhenField.notYet);
-    }
-    final time = _chosen == null ? '' : ' at ${formatTime(context, at.wall)}';
-    final value = shorten(formatValue(q.tracker, q.number, q.words));
-    final saved = await trySaving(
-      messenger,
-      () => ref
-          .read(repositoryProvider)
-          .addEntry(
-            q.tracker,
-            at: at,
-            number: q.number,
-            words: q.words,
-            tags: q.tags,
-          ),
-    );
-    if (saved != null) {
-      showMessage(
-        messenger,
-        '${q.tracker.name}, $value added'
-        '${toDay(at.day, LocalDay.ofWall(_now))}$time',
-        undo: saved.$2,
-      );
-    }
+    _chosen = shownMoment;
   }
 
   @override
@@ -96,7 +43,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: false,
-        title: Text(
+        title: FittedTitle(
           'Add to ${switch (day) {
             'Today' => 'today',
             'Yesterday' => 'yesterday',
@@ -134,7 +81,7 @@ class _AddScreenState extends ConsumerState<AddScreen> {
                     ),
                     title: q.title,
                     detail: q.detail,
-                    onTap: () => _log(q),
+                    onTap: () => log(q, _chosen),
                   ),
               ],
             ),
