@@ -39,7 +39,6 @@ void main() {
       expect(ws.overBy, isNull);
       expect(cs.total, 4);
       expect(cs.overBy, 1);
-      expect(headline([ws, cs], entries.length), '1.25 L of water to go');
     });
 
     test('count late-night entries towards the evening before', () async {

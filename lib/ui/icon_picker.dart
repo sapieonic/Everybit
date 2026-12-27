@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'theme.dart';
 import 'tracker_icon.dart';
 
 /// Lets you pick an icon. [suggested] is the one that suits the name, used
@@ -38,8 +37,8 @@ Future<({Glyph? picked})?> pickIcon(
           Text(group.label, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           Wrap(
-            spacing: 8,
-            runSpacing: 8,
+            spacing: 2,
+            runSpacing: 2,
             children: [
               for (final g in Glyph.values)
                 if (g.group == group) _Choice(g, selected: g == picked),
@@ -57,19 +56,46 @@ class _Choice extends StatelessWidget {
   final bool selected;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return IconButton(
+  Widget build(BuildContext context) => Ringed(
+    selected: selected,
+    radius: 20,
+    child: IconButton(
       tooltip: glyph.shows,
       isSelected: selected,
       onPressed: () => Navigator.pop(context, (picked: glyph)),
-      style: IconButton.styleFrom(
-        fixedSize: const Size(56, 56),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        backgroundColor: selected ? colors.primary : Palette.of(context).tint,
-        foregroundColor: selected ? colors.onPrimary : colors.primary,
+      padding: EdgeInsets.zero,
+      icon: TrackerIcon.glyph(glyph, size: 56),
+    ),
+  );
+}
+
+/// A ring around the thing that is chosen, for things that have a colour of
+/// their own. Keeps the same size either way.
+class Ringed extends StatelessWidget {
+  const Ringed({
+    super.key,
+    required this.selected,
+    required this.radius,
+    required this.child,
+  });
+  final bool selected;
+
+  /// The radius of [child]'s corners.
+  final double radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.all(2),
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(radius + 4.5),
+      border: Border.all(
+        color: selected
+            ? Theme.of(context).colorScheme.primary
+            : Colors.transparent,
+        width: 2.5,
       ),
-      icon: Icon(glyph.icon, size: 28),
-    );
-  }
+    ),
+    child: child,
+  );
 }

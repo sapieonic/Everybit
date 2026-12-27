@@ -95,15 +95,26 @@ Future<T?> trySaving<T extends Object>(
 /// The space left and right of everything on a screen.
 const sides = 16.0;
 
-/// Room at the end of a list on the four main screens, so that the round Add
-/// button never covers its last line.
-const belowList = 40.0;
+/// Room at the end of a list on the four main screens, so that neither the round
+/// Add button nor a message with Undo covers its last line.
+const belowList = 88.0;
 
 /// Whether two things side by side would leave too little room for their text.
 bool oneColumn(BuildContext context) {
   final scale = MediaQuery.textScalerOf(context).scale(10) / 10;
   return scale >= 1.6 ||
       (scale >= 1.3 && MediaQuery.sizeOf(context).width < 360);
+}
+
+/// The title of a screen beside a button. Large text shrinks to fit, so that no
+/// word is cut off.
+class FittedTitle extends StatelessWidget {
+  const FittedTitle(this.title, {super.key});
+  final String title;
+
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(title));
 }
 
 /// The title of a part of a screen, with an optional line below it.
