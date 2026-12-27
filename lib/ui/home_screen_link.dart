@@ -85,8 +85,8 @@ class _HomeScreenLinkState extends ConsumerState<HomeScreenLink> {
     final router = widget.router;
     final navigator = router.routerDelegate.navigatorKey.currentState;
     if (navigator == null) return;
-    // The widget is about today, whichever day you looked at last.
-    ref.read(shownDayProvider.notifier).show(ref.read(todayProvider));
+    // The widget is about today, whatever you looked at last.
+    ref.read(todayPageProvider.notifier).openDay(ref.read(todayProvider));
     switch (target) {
       case HomeScreenTarget.today:
         // Stops at a form with something typed in it, which stays open.

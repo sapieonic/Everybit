@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/period.dart';
 import '../domain/tracker_type.dart';
 import 'theme.dart';
 
@@ -167,6 +168,8 @@ class TileGrid extends StatelessWidget {
 
 /// The day a screen shows, with arrows to the days beside it. Tapping the day
 /// itself opens a calendar, so that an old day is as near as yesterday.
+///
+/// With a [period], it does the same for the week or the month around [day].
 class DayRow extends StatelessWidget {
   const DayRow({
     super.key,
@@ -174,25 +177,40 @@ class DayRow extends StatelessWidget {
     required this.day,
     required this.today,
     required this.onChanged,
+    this.period,
   });
 
   final String label;
   final LocalDay day;
   final LocalDay today;
   final ValueChanged<LocalDay> onChanged;
+  final Period? period;
+
+  LocalDay _move(int by) => switch (period?.kind) {
+    null => day.addDays(by),
+    final kind => Period.move(kind, day, by),
+  };
+
+  String get _hint => switch (period?.kind) {
+    null => 'Choose a day',
+    PeriodKind.week => 'Choose a day in the week to show',
+    PeriodKind.month => 'Choose a day in the month to show',
+  };
 
   @override
   Widget build(BuildContext context) => Row(
     children: [
       IconButton(
-        tooltip: 'Previous day',
-        onPressed: () => onChanged(day.addDays(-1)),
+        tooltip: 'Previous ${period?.kind.word ?? 'day'}',
+        onPressed: () => onChanged(_move(-1)),
         icon: const Icon(Icons.chevron_left),
       ),
       Expanded(
         child: Semantics(
           button: true,
-          hint: 'Choose a day',
+          // Read out when the arrows or the switch change it.
+          liveRegion: period != null,
+          hint: _hint,
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: () async {
@@ -200,7 +218,7 @@ class DayRow extends StatelessWidget {
                 context,
                 day,
                 today: today,
-                title: 'Choose a day',
+                title: _hint,
               );
               if (picked != null && context.mounted) onChanged(picked);
             },
@@ -229,10 +247,10 @@ class DayRow extends StatelessWidget {
         ),
       ),
       IconButton(
-        tooltip: 'Next day',
-        onPressed: day.compareTo(today) >= 0
+        tooltip: 'Next ${period?.kind.word ?? 'day'}',
+        onPressed: (period?.last ?? day).compareTo(today) >= 0
             ? null
-            : () => onChanged(day.addDays(1)),
+            : () => onChanged(_move(1)),
         icon: const Icon(Icons.chevron_right),
       ),
     ],

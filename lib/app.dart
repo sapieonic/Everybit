@@ -16,6 +16,8 @@ import 'ui/home_screen_link.dart';
 import 'ui/medicine_form.dart';
 import 'ui/medicine_providers.dart';
 import 'ui/medicines_screen.dart';
+import 'ui/phone_week.dart';
+import 'ui/providers.dart';
 import 'ui/score_screen.dart';
 import 'ui/sleep_screen.dart';
 import 'ui/theme.dart';
@@ -31,12 +33,14 @@ class EverybitApp extends ConsumerStatefulWidget {
   ConsumerState<EverybitApp> createState() => _EverybitAppState();
 }
 
-class _EverybitAppState extends ConsumerState<EverybitApp> {
+class _EverybitAppState extends ConsumerState<EverybitApp>
+    with WidgetsBindingObserver {
   late final GoRouter _router = _buildRouter();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Fitbit data follows in the background. No screen waits for it.
     ref.read(healthSyncProvider);
     followReminders(ref, () {
@@ -51,8 +55,13 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
     });
   }
 
+  /// The first day of the week goes by the country set on the phone.
+  @override
+  void didChangeLocales(List<Locale>? locales) => setState(() {});
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     super.dispose();
   }
@@ -64,6 +73,9 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
     theme: everybitTheme(Brightness.light),
     darkTheme: everybitTheme(Brightness.dark),
     routerConfig: _router,
+    localizationsDelegates: [
+      PhoneWeek(WidgetsBinding.instance.platformDispatcher.locale.countryCode),
+    ],
     builder: (context, child) {
       final dark = Theme.of(context).brightness == Brightness.dark;
       final icons = dark ? Brightness.light : Brightness.dark;
@@ -140,12 +152,14 @@ GoRouter _buildRouter() => GoRouter(
   ],
 );
 
-class _Home extends StatelessWidget {
+class _Home extends ConsumerWidget {
   const _Home(this.shell);
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final view = ref.watch(todayPageProvider.select((p) => p.view));
+    final onToday = shell.currentIndex == 0;
     // Held by the scaffold, so that messages with Undo sit above the button
     // and never cover it.
     final button = switch (shell.currentIndex) {
@@ -154,10 +168,16 @@ class _Home extends StatelessWidget {
       _ => null,
     };
     return PopScope(
-      // Back goes to Today first, and only then leaves the app.
-      canPop: shell.currentIndex == 0,
+      // Back goes to Today first, then to a single day, and only then leaves
+      // the app.
+      canPop: onToday && view == TodayView.day,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) shell.goBranch(0);
+        if (popped) return;
+        if (onToday) {
+          ref.read(todayPageProvider.notifier).show(TodayView.day);
+        } else {
+          shell.goBranch(0);
+        }
       },
       child: Scaffold(
         body: SafeArea(child: shell),
@@ -177,8 +197,13 @@ class _Home extends StatelessWidget {
               ),
         bottomNavigationBar: NavigationBar(
           selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) =>
-              shell.goBranch(i, initialLocation: i == shell.currentIndex),
+          onDestinationSelected: (i) {
+            // Tapping Today again goes on to the week, the month, and back.
+            if (i == 0 && onToday) {
+              ref.read(todayPageProvider.notifier).showNext();
+            }
+            shell.goBranch(i, initialLocation: i == shell.currentIndex);
+          },
           destinations: const [
             NavigationDestination(
               icon: Icon(Icons.today_outlined),

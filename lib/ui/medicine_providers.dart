@@ -64,13 +64,18 @@ List<DueDose>? _dosesOf(Ref ref, LocalDay from, LocalDay to) {
   final answers = ref.watch(_answersProvider((from: from, to: to))).value;
   final now = ref.watch(minuteProvider);
   if (medicines == null || schedules == null || answers == null) return null;
+  // Sorted by day first, or a month would go through every answer each day.
+  final byDay = <LocalDay, List<Dose>>{};
+  for (final a in answers) {
+    (byDay[a.day] ??= []).add(a);
+  }
   return [
     for (var d = from; d.compareTo(to) <= 0; d = d.addDays(1))
       ...dosesOn(
         d,
         medicines: medicines,
         schedules: schedules,
-        doses: answers,
+        doses: byDay[d] ?? const [],
         now: now,
       ),
   ];
@@ -79,6 +84,12 @@ List<DueDose>? _dosesOf(Ref ref, LocalDay from, LocalDay to) {
 final dayDosesProvider = Provider.autoDispose.family<List<DueDose>?, LocalDay>(
   (ref, day) => _dosesOf(ref, day, day),
 );
+
+/// The doses of all days in a stretch.
+final daysDosesProvider = Provider.autoDispose
+    .family<List<DueDose>?, ({LocalDay from, LocalDay to})>(
+      (ref, days) => _dosesOf(ref, days.from, days.to),
+    );
 
 /// How the current day and the six before it went.
 final weekDosesProvider = Provider.autoDispose<DoseCount?>((ref) {

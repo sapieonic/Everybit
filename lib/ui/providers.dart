@@ -7,6 +7,7 @@ import '../backup/backup_service.dart';
 import '../data/database.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/period.dart';
 import '../platform/backup_files.dart';
 
 /// Set in main.dart once the database is open.
@@ -87,12 +88,63 @@ class ReturnsNotifier extends Notifier<int> {
   }
 }
 
-/// The day shown on Today. Goes back to the current day whenever that changes,
-/// and when you return after a while.
-final shownDayProvider = NotifierProvider<ShownDayNotifier, LocalDay>(
-  ShownDayNotifier.new,
+/// How much time the Today tab shows at once.
+enum TodayView {
+  day('Day', null),
+  week('Week', PeriodKind.week),
+  month('Month', PeriodKind.month);
+
+  const TodayView(this.label, this.period);
+  final String label;
+  final PeriodKind? period;
+}
+
+/// What the Today tab shows: [day] itself, or the week or month around it.
+typedef TodayPage = ({TodayView view, LocalDay day});
+
+/// Goes back to the current day whenever that changes, and when you return
+/// after a while.
+final todayPageProvider = NotifierProvider<TodayPageNotifier, TodayPage>(
+  TodayPageNotifier.new,
 );
 
+class TodayPageNotifier extends Notifier<TodayPage> {
+  @override
+  TodayPage build() {
+    ref.watch(returnsProvider);
+    return (view: TodayView.day, day: ref.watch(todayProvider));
+  }
+
+  LocalDay _notAfterToday(LocalDay day) {
+    final today = ref.read(todayProvider);
+    return day.compareTo(today) > 0 ? today : day;
+  }
+
+  /// Opens [day] in the day view.
+  void openDay(LocalDay day) =>
+      state = (view: TodayView.day, day: _notAfterToday(day));
+
+  /// Shows the same days in another view.
+  void show(TodayView view) => state = (view: view, day: state.day);
+
+  /// Day, week, month, and day again.
+  void showNext() =>
+      show(TodayView.values[(state.view.index + 1) % TodayView.values.length]);
+
+  /// Stays in the same view.
+  void moveTo(LocalDay day) =>
+      state = (view: state.view, day: _notAfterToday(day));
+}
+
+/// The day that Add logs to: the one in the day view. A week or a month is no
+/// single day, so there it is the current one.
+final shownDayProvider = Provider<LocalDay>((ref) {
+  final page = ref.watch(todayPageProvider);
+  return page.view == TodayView.day ? page.day : ref.watch(todayProvider);
+});
+
+/// A day that a screen shows. Goes back to the current day like the one on
+/// Today does.
 class ShownDayNotifier extends Notifier<LocalDay> {
   @override
   LocalDay build() {

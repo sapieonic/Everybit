@@ -528,6 +528,20 @@ void main() {
       expect(await repo.entriesOn(today.addDays(-1)), isEmpty);
     });
 
+    testWidgets('a tap shows today, also from a week or a month', (
+      tester,
+    ) async {
+      await start(tester);
+      for (final view in ['Week', 'Month']) {
+        await tester.tap(find.text(view));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Previous ${view.toLowerCase()}'));
+        await tester.pumpAndSettle();
+        await open(tester, HomeScreenTarget.today);
+        expect(find.text('Nothing logged yet today'), findsOneWidget);
+      }
+    });
+
     testWidgets('Add keeps a half-typed entry for another day', (tester) async {
       await start(tester);
       await tester.tap(find.byTooltip('Previous day'));
