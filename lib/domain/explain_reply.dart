@@ -435,8 +435,8 @@ final _howWas = RegExp(r'^how (was|were|did)( my| the| on|,)*( go)?$');
 final _why = RegExp(r"\b(why|reasons?|caus(e|es|ed|ing)|how come)\b");
 final _pairs = RegExp(
   r'\b(affect(s|ed|ing)?|effects?|impact(s|ed|ing)?|influences?|links?|linked|'
-  r'depends?|after|before|because of|due to|when (i|my)|if (i|my)|'
-  r'help(s|ed|ing)?|related|(?<!\bi )(raise|lower|improve|change|hurt)s? my|'
+  r'depends?|after|(?<!than )before|because of|due to|when (i|my)|if (i|my)|'
+  r'help(s|ed|ing)?|matters?|(makes?|gives?) me|related|(?<!\bi )(raise|lower|improve|change|hurt)s? my|'
   r'on (days|nights) with(out)?)\b',
 );
 

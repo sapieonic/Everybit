@@ -410,7 +410,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
             Text(switch (caveat) {
               Caveat.cause => 'Everybit can’t say why.$below',
               _ =>
-                'Explain can’t compare these two. It only compares something '
+                'Explain can’t compare that. It only compares something '
                     'you logged in the last 90 days with your sleep and heart '
                     'numbers of the night after.$below',
             }),

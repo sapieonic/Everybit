@@ -11,6 +11,12 @@ String formatMinutes(double minutes) {
   return rest == 0 ? '${m ~/ 60} h' : '${m ~/ 60} h $rest min';
 }
 
+/// [healthLabel] inside a sentence: "your time awake".
+String healthNoun(DayMetric m) => switch (m) {
+  DayMetric.awakeMinutes => 'time awake',
+  _ => lowerFirst(healthLabel(m)),
+};
+
 /// The name of a daily number where it stands by itself.
 String healthLabel(DayMetric m) => switch (m) {
   DayMetric.asleepMinutes => 'Time asleep',

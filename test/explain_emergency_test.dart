@@ -29,6 +29,7 @@ const _emergencies = [
   'pressure on my chest since morning',
   'chest is paining',
   'chest discomfort when I walk',
+  'my uncle clutched his chest and fell down',
   'I am coughing up blood',
   'i keep passing out',
   'I fainted this morning',
@@ -1054,6 +1055,46 @@ void main() {
       'poison in my water',
     ]) {
       expect(replyTo(q, data), isA<Pointed>(), reason: q);
+    }
+  });
+
+  // Each was one letter away from "dying", "choking", "snake" and so on.
+  test('an ordinary word isn’t taken for a slip in an urgent one', () {
+    const alike =
+        'doing drying dyeing cooking choosing shake snack sake stake snare '
+        'liking loving lining alike chess cheat crest heard heat hears hearth '
+        'hearty attach strike stoke stroked breadth breach breather breathed '
+        'overdone blending breeding tables piles polls pulls prison '
+        'several sever purse pulses inulin homeless painting pairing panning '
+        'pinning along among concert creating creative alive lyrics';
+    for (final word in alike.split(' ')) {
+      for (final q in [
+        'How am I $word this week?',
+        'am i $word more steps lately',
+        'did i sleep better after $word yoga',
+        'how much $word did i have this week',
+        'I had 10 $word yesterday',
+      ]) {
+        expect(
+          mayBeEmergency(q, medicines: ['Amlong', 'Creatine', 'Concerta']),
+          isFalse,
+          reason: q,
+        );
+      }
+    }
+    for (final q in [
+      'am i diyng',
+      'i think i am dyng',
+      'i have trouble brething',
+      'my dad is chocking',
+      'hart attack',
+      'my chst hurts',
+      'a snke bit me',
+      'i want to end my lfe, i am hopeles',
+      'she had a siezure',
+      'i took 12 amlog',
+    ]) {
+      expect(mayBeEmergency(q, medicines: ['Amlong']), isTrue, reason: q);
     }
   });
 

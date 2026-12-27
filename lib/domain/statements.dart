@@ -166,7 +166,7 @@ class StatementBook {
       _ => _when(day, today),
     },
     did: value == null ? null : _did(m, value),
-    missing: 'Nothing is recorded for your ${_noun(m)}',
+    missing: 'Nothing is recorded for your ${healthNoun(m)}',
     dates: [
       if (isNightly(m)) ...[
         if (day == today)
@@ -451,7 +451,7 @@ class StatementBook {
         (i) => did(days[i]),
         'You had a workout',
         'days',
-        'Nothing is recorded for your ${_noun(metric)}',
+        'Nothing is recorded for your ${healthNoun(metric)}',
       );
     }
     final (habit, what) = switch (s) {
@@ -686,12 +686,6 @@ class StatementBook {
 
   // Words ----------------------------------------------------------------------
 
-  /// In the middle of a sentence, after "your".
-  static String _noun(DayMetric m) => switch (m) {
-    DayMetric.awakeMinutes => 'time awake',
-    _ => lowerFirst(healthLabel(m)),
-  };
-
   static String _did(DayMetric m, double v, [double? beside]) {
     final value = formatMetric(m, v, beside);
     return switch (m) {
@@ -700,7 +694,7 @@ class StatementBook {
       DayMetric.awakeMinutes => 'you were awake for $value',
       DayMetric.deepMinutes ||
       DayMetric.remMinutes ||
-      DayMetric.lightMinutes => 'you had $value of ${_noun(m)}',
+      DayMetric.lightMinutes => 'you had $value of ${healthNoun(m)}',
       DayMetric.steps => 'you took $value ${value == '1' ? 'step' : 'steps'}',
       DayMetric.floors =>
         'you climbed $value ${value == '1' ? 'floor' : 'floors'}',
@@ -708,7 +702,7 @@ class StatementBook {
       DayMetric.calories => 'you used $value',
       DayMetric.exerciseMinutes => 'you exercised for $value',
       DayMetric.averageHeartRate => 'your heart rate averaged $value',
-      _ => 'your ${_noun(m)} was $value',
+      _ => 'your ${healthNoun(m)} was $value',
     };
   }
 }
@@ -742,7 +736,7 @@ class _Words {
 
   String get nothing => switch (m) {
     HealthTrend(:final metric) =>
-      'Nothing is recorded for your ${StatementBook._noun(metric)}',
+      'Nothing is recorded for your ${healthNoun(metric)}',
     _ => 'Nothing is logged for “${m.label}”',
   };
 }

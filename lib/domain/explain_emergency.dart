@@ -43,12 +43,21 @@ const _urgent = {
   'ambulance', 'emergency',
 };
 
-/// Real words that look like a slip in one of those.
+/// Real words that look like a slip in one of those, in the same order. "How am
+/// I doing?" isn't about dying, and "after cooking" not about choking.
+///
+/// Check a new word in [_urgent] against a long list of ordinary ones.
 const _realWords = {
-  'heard', 'heat', 'hears', 'chess', 'cheat', 'chests', 'attach', 'breadth', //
-  'breathed', 'loving', 'lining', 'alike', 'alice', 'tables', 'tablet',
-  'pulses', 'snack', 'several', 'painting', 'pinning', 'dyeing', 'strikes',
-  'stoke', 'choosing', 'pulls', 'breathes',
+  'chests', 'chess', 'cheat', 'crest', 'heard', 'heat', 'hears', 'hearth', //
+  'hearty', 'attach', 'strike', 'strikes', 'stoke', 'stroked',
+  'strode', 'strove', 'breadth', 'breach', 'breathy', 'breathed', 'breathes',
+  'breather', 'overdone', 'blending', 'breeding', 'bleeping', 'bleating',
+  'alike', 'alice', 'loving', 'lining', 'liking', 'tables', 'tablet', 'piles',
+  'polls', 'pulls', 'cooking', 'choosing', 'prison', 'fainter', 'feinted',
+  'sever', 'severed', 'several', 'doing', 'doings', 'drying', 'dyeing',
+  'pulses', 'purse', 'inulin', 'homeless', 'painting', 'pairing', 'panning',
+  'pinning', 'pining', 'pawning', 'shake', 'snack', 'sake', 'stake', 'snare',
+  'snaked', 'emergence',
 };
 
 /// Short words, and words that are often wrong in two places.
@@ -128,6 +137,7 @@ final _signs = [
   _r('$_pain.{0,30}$_chest'),
   _r(r'\b(weight|sitting|something|brick|load) on (my|his|her|the) chest\b'),
   _r(r'\bout of my chest\b'),
+  _r(r'\b(clutch\w*|grabb\w*|holding) (my|his|her|their) chest\b'),
   _r(
     r'\b(squeez\w*|tight\w*|crush\w*|pressure|band)\b.{0,20}\b(ribs?|'
     r'ribcage)\b|\bribs?\b.{0,12}\b(sucking|pulling) in\b',
@@ -247,7 +257,7 @@ final _signs = [
   ),
   _r(
     r'\b(pass(ed|ing)?|black(ed|ing)?) out\b(?! (on (the|my) (sofa|couch|bed)|'
-    r'at \d+)\b.*\bsle(ep|pt)\b)|\bblackouts?\b(?! (curtain|blind))|'
+    r'at \d+)\b.*\bsle(ep|pt)\b)|\bblackouts?\b(?! (curtain|blind|shade))|'
     r'\bfainted\b|\b(going|about|gonna) (to )?faint\b|\bcollapsed?\b|'
     r'\bunconscious\b|\bunresponsive\b|\bseizures?\b|\bconvulsions?\b|'
     r'\b(having|had|got|getting) (a fit|fits)\b|'

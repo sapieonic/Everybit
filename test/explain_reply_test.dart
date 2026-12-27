@@ -536,6 +536,9 @@ void main() {
       'Does a bad night make me drink more coffee?',
       'Does my mood get worse from bad sleep?',
       'Does a high heart rate give me a headache?',
+      'Does poor sleep help with my headaches?',
+      'Does a bad night give me a headache when I drink coffee?',
+      'Does my mood improve when I sleep well?',
     ]) {
       final r = replyTo(q, d);
       expect(_kind(r), 'pair', reason: q);
@@ -549,6 +552,15 @@ void main() {
       ('Do I sleep better without coffee?', true),
       ('Does coffee after 4 pm affect my sleep?', true),
       ('When I have a headache, do I sleep worse?', true),
+      ('Does my heart rate increase after a headache?', true),
+      ('Does my deep sleep increase after coffee?', true),
+      ('Is my HRV lower after coffee?', true),
+      ('Does my sleep improve a lot without coffee?', true),
+      ('Does my sleep improve when I drink coffee?', true),
+      ('Is my heart rate raised on days with coffee?', true),
+      ('Does coffee hurt sleep?', true),
+      ('Is my sleep hurt by coffee?', true),
+      ('Does coffee hurt my deep sleep?', true),
       ('Is my sleep affected by coffee?', true),
       ('Is my headache linked to my sleep?', false),
       ('coffee vs sleep', false),
@@ -557,6 +569,63 @@ void main() {
       expect(text, contains('over the last 90 days'), reason: q);
       expect(text.contains(note), !isSure, reason: q);
     }
+  });
+
+  test('compares with a night only when asked about one', () {
+    final d = _data(own: ['Headache', 'Pain']);
+    for (final (q, kind) in [
+      ('What causes my headaches?', 'cause'),
+      ('What affects my mood?', 'pair'),
+      ('Pain after eating', 'pair'),
+      ('Does coffee affect me?', 'pair'),
+      ('Does coffee matter?', 'pair'),
+      ('Does coffee give me pain?', 'pair'),
+      ('Do I drink more coffee than before?', 'said'),
+      ('Coffee after lunch', 'not covered: search'),
+    ]) {
+      final r = replyTo(q, d);
+      expect(_kind(r), kind, reason: q);
+      if (r is Said) {
+        expect(r.topic.text, isNot(contains('90 days')), reason: q);
+        expect(r.topic.text, isNot(contains('slept')), reason: q);
+      }
+    }
+  });
+
+  test('counts an illness you log, and leaves the rest to a doctor', () {
+    final d = _data(own: ['Headache', 'Sugar', 'Alcohol']);
+    for (final q in [
+      'do i have more headaches lately',
+      'Am I having headaches more often this week?',
+      'Do I get fewer headaches this week?',
+      'Can I see my headaches this week?',
+      'How was my sugar this week?',
+      'Was my sugar over 50 this week?',
+    ]) {
+      expect(_kind(replyTo(q, d)), isNot('doctor'), reason: q);
+      expect(_kind(replyTo(q, d)), isNot('emergency'), reason: q);
+    }
+    for (final q in [
+      'Do I have a headache?',
+      'Do I have more fever lately?',
+      'Do I have more headaches lately from a tumour?',
+      'Am I getting more depressed lately?',
+      'my sugar is 250',
+      'Is a sugar of 250 high?',
+      'sugar 250 after food',
+      'how many units for sugar 250',
+      'can i drink with a headache',
+      'Is it ok to have alcohol with a headache?',
+      'My temperature is 101',
+      'Is 140 over 95 dangerous?',
+    ]) {
+      expect(_kind(replyTo(q, d)), 'doctor', reason: q);
+    }
+  });
+
+  test('time awake reads as one', () {
+    final r = replyTo('Do I wake up more after late coffee?', data) as Said;
+    expect(r.topic.text, contains('and your time awake, over the last 90'));
   });
 
   test('says when only one of two habits was compared', () {
@@ -620,6 +689,10 @@ void main() {
       ('Smoking', 'How much did I smoke this week?'),
       ('Vape', 'How was my vaping last week?'),
       ('Cry', 'How often have I cried this week?'),
+      ('Cry', 'How many cries this week?'),
+      ('Baby', 'How were the babies this week?'),
+      ('Party', 'How many parties this week?'),
+      ('Movies', 'How was my movie this week?'),
       ('Argue', 'How were my arguments this week?'),
       ('Swim', 'How was my swimming this week?'),
       ('X', 'How was my x this week?'),
