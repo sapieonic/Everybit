@@ -97,8 +97,23 @@ Future<EverybitDatabase> startFresh(Directory folder, KeyStore keys) async {
     throw CannotOpenData(e);
   }
   // Only now does the new file exist, and with that become the newest.
-  _file(folder, next).createSync();
-  return openEverybit(folder, keys);
+  final file = _file(folder, next);
+  try {
+    file.createSync();
+    return await openEverybit(folder, keys);
+  } catch (e) {
+    // Such as with a full phone. Nothing was saved in it yet, and left behind it
+    // would hide the old one for good.
+    for (final suffix in ['', '-journal', '-wal', '-shm']) {
+      final left = File('${file.path}$suffix');
+      try {
+        if (left.existsSync()) left.deleteSync();
+      } on FileSystemException {
+        // Then the reason below is still the one worth telling.
+      }
+    }
+    throw e is CannotOpenData ? e : CannotOpenData(e);
+  }
 }
 
 // The first database is everybit-1.db. A fresh start makes everybit-2.db.

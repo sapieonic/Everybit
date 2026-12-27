@@ -118,6 +118,21 @@ void main() {
     await db.close();
   });
 
+  test('nor does a fresh start that fails halfway hide the old data', () async {
+    await logWater();
+    // The first read checks the new key. The second one opens the new file.
+    keys.failsAtRead = 2;
+    await expectLater(startFresh(dir, keys), throwsA(isA<CannotOpenData>()));
+    expect(dir.listSync(), hasLength(1));
+    final db = await openEverybit(dir, keys);
+    expect(await db.select(db.entries).get(), hasLength(1));
+    await db.close();
+    // And it can still work the next time.
+    final fresh = await startFresh(dir, keys);
+    expect(await fresh.select(fresh.entries).get(), isEmpty);
+    await fresh.close();
+  });
+
   test(
     'the background opens what is there, and never creates anything',
     () async {

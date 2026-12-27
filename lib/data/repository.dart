@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../domain/day.dart';
 import '../domain/tracker_type.dart';
@@ -316,7 +317,7 @@ class Repository {
   }) async {
     checkValue(tracker.type, number, words);
     if (label.trim().isEmpty) throw InvalidValue('Give the usual a name.');
-    if (label.trim().length > 60) {
+    if (label.trim().characters.length > 60) {
       throw InvalidValue('Use a shorter name for the usual.');
     }
     final usual = Usual(
@@ -374,8 +375,8 @@ class Repository {
           .watchSingleOrNull()
           .map((s) => s == null ? null : DateTime.parse(s.value));
 
-  /// When the oldest entry still here was saved, or null with no entries.
-  /// When you first saved something that only a backup can bring back.
+  /// When the oldest thing still here that only a backup can bring back was
+  /// saved, or null when there is none.
   Stream<DateTime?> watchFirstSaved() => db
       .customSelect(
         'SELECT min(at) AS first FROM ('

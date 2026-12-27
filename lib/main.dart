@@ -141,8 +141,8 @@ class CannotOpenScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Nothing has been deleted. Try again first, or restart your '
-            'phone.\n\nIf it still fails, you can start with an empty app and '
+            'Nothing has been deleted. Check that your phone has free space, '
+            'then try again. Restarting the phone can help too.\n\nIf it still fails, you can start with an empty app and '
             'restore your last backup from the Data tab. The old file stays '
             'on this phone.',
           ),

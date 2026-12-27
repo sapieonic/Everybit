@@ -102,6 +102,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           '${_count(now.trackers, 'tracker', 'trackers')} and '
           '${_count(now.entries, 'entry', 'entries')} in the app now. '
           '$medicines'
+          'Your usuals, score rules and saved answers are replaced too. '
           'You can’t undo this.',
         ),
         actions: [

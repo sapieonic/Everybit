@@ -424,6 +424,7 @@ void main() {
     await tester.tap(button('Open'));
     await settleReal(tester, find.text('Replace what’s in the app?'));
     expect(find.textContaining('has 4 trackers and 1 entry'), findsOneWidget);
+    expect(find.textContaining('usuals, score rules and'), findsOneWidget);
     await tap(tester, find.text('Cancel'));
     expect(await repo.entriesOn(today), hasLength(2));
 
@@ -548,6 +549,18 @@ void main() {
     // Undoing the second one leaves the usual that was already there.
     await tap(tester, find.text('Undo'));
     expect(cutTile, findsOneWidget);
+    expect(await repo.entriesOn(today), hasLength(1));
+  });
+
+  testWidgets('a long Hindi meal can be kept as a usual', (tester) async {
+    await start(tester);
+    await tap(tester, find.text('Meals').last);
+    await tester.enterText(
+      field('What was it?'),
+      'सुबह ब्रोकोली और मिक्स्ड वेजिटेबल सैंडविच, ग्रीन टी, थोड़े अंगूर',
+    );
+    await tap(tester, find.text('Keep as a usual'));
+    await tap(tester, button('Save'));
     expect(await repo.entriesOn(today), hasLength(1));
   });
 
