@@ -1,4 +1,5 @@
 import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/day_readings.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/health_summary.dart';
 import 'package:everybit/domain/sleep.dart';
@@ -179,6 +180,28 @@ void main() {
         ])[DayMetric.asleepMinutes],
         7 * 60,
       );
+    });
+
+    test('ends when the clock said so, also when the clocks change', () {
+      for (final (start, end, day) in [
+        (berlin.at(2026, 3, 28, 23), berlin.at(2026, 3, 29, 7), 29),
+        (berlin.at(2026, 10, 24, 23), berlin.at(2026, 10, 25, 7), 25),
+      ]) {
+        final r = saved(berlin, HealthKind.sleep, start, end);
+        final night = DaySleep.of([r]).night!;
+        expect(night.start.hour, 23);
+        expect(night.wokeAt(berlin), DateTime.utc(2026, start.month, day, 7));
+        // The day line shows the hours from 04:00 on.
+        final line = DayReadings.of(LocalDay(2026, start.month, day), [
+          r,
+        ], zone: berlin);
+        expect(line.asleep.single, (from: 0.0, to: 180.0));
+        // After a flight, only the clock at the start is known.
+        expect(
+          night.wokeAt(CityZone('Asia/Kolkata')),
+          night.start.add(end.difference(start)),
+        );
+      }
     });
 
     test('readings before midnight belong to the morning after', () {

@@ -1,6 +1,7 @@
 import '../data/database.dart';
 import '../data/health_store.dart' show DayNumbers;
 import 'day.dart';
+import 'health.dart';
 import 'summary.dart';
 
 /// Everything known about one day: what you logged, your words and notes, and
@@ -38,6 +39,11 @@ class DailySummary {
       for (final e in s.entries) ...[?e.words, ?e.note],
   ];
 }
+
+/// Whether the Fitbit measured anything on a day with these numbers. Weight
+/// and body fat come from a scale or are typed in.
+bool wasWorn(DayNumbers health) =>
+    health.keys.any((m) => m != DayMetric.weight && m != DayMetric.bodyFat);
 
 /// How far into its 04:00-to-04:00 day an entry is, in minutes. 00:30 is late
 /// in the day, not early.

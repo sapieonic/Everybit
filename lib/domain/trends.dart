@@ -132,9 +132,106 @@ class TrackerTrend extends TrendMetric {
   }
 }
 
+/// For something you do on some days only: 1 for a day you did, 0 for a day you
+/// didn't, and null when nobody can tell. Null for all other metrics.
+///
+/// The average of the days you did it says nothing about how many there were.
+/// From a workout each day to one a week, it can stay the same.
+double? Function(DailySummary)? didOn(TrendMetric m, List<DailySummary> all) {
+  switch (m) {
+    case HealthTrend(metric: DayMetric.exerciseMinutes):
+      // A day without a workout has no number at all. It was a rest day if the
+      // Fitbit measured something else. But before the first workout, they may
+      // not have reached the app.
+      final first = all.where((d) => m.valueOn(d) != null).firstOrNull?.day;
+      return (d) => m.valueOn(d) != null
+          ? 1
+          : first == null || d.day.compareTo(first) < 0 || !wasWorn(d.health)
+          ? null
+          : 0;
+    case TrackerTrend(:final tracker)
+        when tracker.type == TrackerType.amount || m.isYesNo:
+      final known = knownDays(Habit.logged(tracker.id), all, [tracker]);
+      return (d) => !known(d.day)
+          ? null
+          : m.isYesNo
+          ? m.valueOn(d) ?? 0
+          : m.valueOn(d) == null
+          ? 0
+          : 1;
+    case _:
+      return null;
+  }
+}
+
+/// A yes/no tracker at the start of some time, next to its end.
+///
+/// Add saves a yes with one tap, and a no takes more. So many people never log
+/// a no, and then every answer is a yes, however few there are. For them the
+/// days with a yes are compared, out of all days.
+///
+/// If you do log a no now and then, a day without an answer can be either. Then
+/// the answers are compared. But when you stop logging a no, or answer less
+/// often after a bad day, they change without anything else changing. So you
+/// must have answered about as often, or the days with a yes must say the same.
+class YesNoComparison {
+  YesNoComparison({required this.answered, required this.all});
+
+  /// Only days with an answer.
+  final Comparison answered;
+
+  /// All days, where one without an answer counts as "no yes".
+  final Comparison all;
+
+  late final bool saysNo = [
+    ...answered.before.values,
+    ...answered.after.values,
+  ].contains(0);
+
+  /// The one to go by.
+  Comparison get fair => saysNo ? answered : all;
+
+  static bool _isClear(Comparison c) =>
+      _change(c) != 0 && c.isClear(atLeast: Trend.needed);
+
+  /// 1 for more, -1 for less, 0 when it looks the same in percent.
+  static int _change(Comparison c) {
+    int percent(Group g) => ((g.average ?? 0) * 100).round();
+    return percent(c.after).compareTo(percent(c.before));
+  }
+
+  /// How far the share of days with an answer may move.
+  static const _sameShare = .25;
+
+  bool get _isFair {
+    if (!saysNo) return true;
+    double share(Group answered, Group all) => answered.count / all.count;
+    final moved =
+        share(answered.after, all.after) - share(answered.before, all.before);
+    return _change(answered) == _change(all) &&
+        (moved.abs() <= _sameShare || _isClear(all));
+  }
+
+  late final bool isClear = _isClear(fair) && _isFair;
+
+  late final bool isDoubtful =
+      !isUnfair && !isClear && fair.isDoubtful(atLeast: Trend.needed);
+
+  /// Something changed, but it may only be how often you answered.
+  late final bool isUnfair =
+      saysNo && !isClear && (_isClear(answered) || _isClear(all));
+}
+
 /// One metric over some days, with what can honestly be said about it.
 class Trend {
-  Trend._(this.metric, this.length, this.days, this.values, this._logged);
+  Trend._(
+    this.metric,
+    this.length,
+    this.days,
+    this.values,
+    this._did,
+    this._onlyToday,
+  );
 
   /// [days] must be in order without holes, and end on the current day.
   factory Trend.of(
@@ -151,26 +248,15 @@ class Trend {
       length,
       shown,
       [for (final d in shown) metric.valueOn(d)],
-      switch (metric) {
-        TrackerTrend(:final tracker) when tracker.type == TrackerType.amount =>
-          _loggedOn(tracker, days, shown),
+      switch (didOn(metric, days)) {
+        final did? => [for (final d in shown) did(d)],
         _ => null,
       },
+      metric.growsDuringDay &&
+          days.isNotEmpty &&
+          metric.valueOn(days.last) != null &&
+          shown.every((d) => metric.valueOn(d) == null),
     );
-  }
-
-  /// 1 for a day with an entry and 0 for a day without, or null before the
-  /// tracker was there.
-  static List<double?> _loggedOn(
-    Tracker t,
-    List<DailySummary> all,
-    List<DailySummary> shown,
-  ) {
-    final known = knownDays(Habit.logged(t.id), all, [t]);
-    return [
-      for (final d in shown)
-        if (!known(d.day)) null else d.trackers.containsKey(t.id) ? 1 : 0,
-    ];
   }
 
   /// Days with a value that the start and the end must each have before the
@@ -184,9 +270,11 @@ class Trend {
   /// One for each day, or null where it is missing.
   final List<double?> values;
 
-  /// Only for amounts. Going from a beer each day to one every other day
-  /// leaves the average of the days with a beer as it was.
-  final List<double?>? _logged;
+  /// By [didOn].
+  final List<double?>? _did;
+
+  /// There is a value, but only for the current day, which isn't in here yet.
+  final bool _onlyToday;
 
   late final Group all = Group(values.nonNulls);
   double? get average => all.average;
@@ -217,12 +305,20 @@ class Trend {
   /// The averages at the start and at the end.
   late final Comparison comparison = _compare(values);
 
-  /// The share of days it was logged on, at the start and at the end.
-  late final Comparison _daysLogged = _compare(_logged);
+  /// The share of days you did it on, at the start and at the end.
+  late final Comparison _daysDone = _compare(_did);
+
+  late final YesNoComparison? _yesNo = metric.isYesNo
+      ? YesNoComparison(answered: comparison, all: _daysDone)
+      : null;
 
   bool get hasAverages => _isEnough(comparison);
-  bool get _hasDaysLogged => _isEnough(_daysLogged);
-  bool get enoughToCompare => hasAverages || _hasDaysLogged;
+  bool get _hasDaysDone => _isEnough(_daysDone);
+  bool get enoughToCompare =>
+      hasAverages || cannotTell || _hasDaysDone && !(_yesNo?.saysNo ?? false);
+
+  /// Whether days without an answer leave open if anything changed.
+  bool get cannotTell => _hasDaysDone && (_yesNo?.isUnfair ?? false);
 
   /// "3 bpm lower" at the end than at the start, by the values on screen. Null
   /// when they look the same or there are too few days.
@@ -236,46 +332,82 @@ class Trend {
   /// Whether it went up or down by more than its usual ups and downs. A change
   /// too small to see in the numbers on screen is not worth a word either.
   late final bool averageChanged =
-      difference != null && comparison.isClear(atLeast: needed);
+      difference != null &&
+      (_yesNo?.isClear ?? comparison.isClear(atLeast: needed));
 
-  /// Whether it was logged on clearly more or fewer days than before.
+  /// Whether you did it on clearly more or fewer days than before.
   late final bool daysChanged =
-      _hasDaysLogged && _daysLogged.isClear(atLeast: needed);
+      _hasDaysDone &&
+      switch (_yesNo) {
+        null => _daysDone.isClear(atLeast: needed),
+        final c => !c.saysNo && c.isClear,
+      };
+
+  /// Whether how often you did it may have changed, or not.
+  late final bool _daysDoubtful =
+      _hasDaysDone &&
+      (_yesNo?.isDoubtful ?? _daysDone.isDoubtful(atLeast: needed));
 
   bool get hasChanged => averageChanged || daysChanged;
 
   /// "Resting heart rate fell from 61 bpm to 58 bpm".
   String get headline {
+    if (_onlyToday) return '${metric.label}: nothing in this time yet';
     if (all.count == 0) return '${metric.label}: nothing in this time';
     if (averageChanged) {
       final (a, b) = (comparison.before.average!, comparison.after.average!);
       final (from, to) = (metric.format(a, b), metric.format(b, a));
       if (metric.isYesNo) {
-        return '${metric.label}: yes on $from of days, then on $to';
+        return '${metric.label}: yes on $from of the days you answered, then '
+            'on $to';
       }
       final up = b > a;
       return '${metric.label} ${up ? 'rose' : 'fell'} from $from to $to'
-          '${_logged == null ? '' : ' on days you logged it'}';
+          '${_did == null ? '' : ' $_onDaysDone'}';
     }
     if (daysChanged) {
-      final up = _daysLogged.after.average! > _daysLogged.before.average!;
-      return '${metric.label}: logged on ${up ? 'more' : 'fewer'} days';
+      final up = _daysDone.after.average! > _daysDone.before.average!;
+      final what = switch (metric) {
+        HealthTrend() => '',
+        _ => metric.isYesNo ? 'yes ' : 'logged ',
+      };
+      return '${metric.label}: ${what}on ${up ? 'more' : 'fewer'} days';
     }
+    if (cannotTell) return '${metric.label}: can’t be compared fairly';
+    if (_daysDoubtful) return '${metric.label}: can’t say for sure';
     return enoughToCompare ? '${metric.label}: no clear change' : metric.label;
   }
+
+  String get _onDaysDone => metric is HealthTrend
+      ? 'on days with a workout'
+      : 'on days you logged it';
 
   /// "Logged on 14 of 14 days at the start, and on 7 of 14 at the end", or
   /// null when that says nothing.
   String? get daysText {
-    if (!_hasDaysLogged) return null;
+    if (!_hasDaysDone) return null;
+    final (what, which) = switch (metric) {
+      HealthTrend() => ('Workouts', 'days with readings'),
+      _ when _yesNo == null => ('Logged', 'days'),
+      _ when _yesNo.saysNo => ('Yes', 'days with an answer'),
+      _ => ('Yes', 'days'),
+    };
+    final Comparison(:before, :after) = _yesNo?.fair ?? _daysDone;
     String on(Group g) => '${g.values.where((v) => v == 1).length} of';
-    final (a, b) = (_daysLogged.before, _daysLogged.after);
-    return 'Logged on ${on(a)} ${a.count} days at the start, and on '
-        '${on(b)} ${b.count} at the end';
+    return '$what on ${on(before)} ${before.count} $which at the start, and on '
+        '${on(after)} ${after.count} at the end';
   }
+
+  static const doubt =
+      'That could be a change, or only your usual ups and downs. There are too '
+      'few days to tell.';
 
   /// Says how sure the headline is, and why.
   String get detail {
+    if (_onlyToday) {
+      return 'Today isn’t in here yet, because it isn’t over. You will see it '
+          'here tomorrow.';
+    }
     if (all.count == 0) return 'Try a longer time, or another number.';
     if (!longEnough) {
       return 'A week is too short to tell a change from normal ups and downs.';
@@ -284,19 +416,29 @@ class Trend {
       return 'There are too few days yet to say whether it is changing. The '
           'start and the end of this time each need $needed.';
     }
+    if (cannotTell && !hasChanged) {
+      return '$daysText. On the other days it could be either. So this can’t '
+          'say whether it is changing.';
+    }
+    if (_daysDoubtful && !hasChanged) return '$daysText. $doubt';
     if (!hasChanged) {
-      return 'The first $part days and the last $part differ by no more than '
-          'your usual ups and downs.';
+      return '${daysText == null ? '' : '$daysText. '}The first $part days and '
+          'the last $part differ by no more than your usual ups and downs.';
     }
     return [
       if (averageChanged)
         'This compares the average of the first $part days with the last '
             '$part. The gap is bigger than your usual ups and downs.',
+      if (_daysDoubtful) '$daysText. $doubt',
       if (daysChanged) ...[
         '$daysText.',
         if (!averageChanged)
-          'That is more than your usual ups and downs. '
-              '${hasAverages ? 'The average on days you logged it shows no clear change.' : 'There are too few of those days to compare the averages.'}',
+          'That is more than your usual ups and downs.'
+              '${metric.isYesNo
+                  ? ''
+                  : hasAverages
+                  ? ' The average $_onDaysDone shows no clear change.'
+                  : ' There are too few of those days to compare the averages.'}',
       ],
     ].join(' ');
   }
@@ -305,13 +447,17 @@ class Trend {
   String get averageText {
     if (all.count == 0) return '';
     if (metric.isYesNo) {
-      return 'Yes on ${values.where((v) => v == 1).length} of the '
-          '${all.count} days you answered';
+      final yes = values.where((v) => v == 1).length;
+      // Out of the days with an answer, it would always be all of them.
+      if (yes == all.count) return 'Yes on $yes of ${days.length} days';
+      return all.count == 1
+          ? 'No on the one day you answered'
+          : 'Yes on $yes of the ${all.count} days you answered';
     }
     final average = 'Average ${metric.format(this.average!)}';
-    return _logged == null
+    return _did == null
         ? '$average, from ${all.count} of ${days.length} days'
-        : '$average on days you logged it (${all.count} of ${days.length})';
+        : '$average $_onDaysDone (${all.count} of ${days.length})';
   }
 }
 

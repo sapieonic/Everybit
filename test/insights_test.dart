@@ -9,9 +9,10 @@ import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/metrics.dart';
 import 'package:everybit/domain/noise.dart';
-import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/domain/score.dart';
 import 'package:everybit/domain/sleep.dart';
+import 'package:everybit/domain/statements.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/domain/trends.dart';
 import 'package:everybit/ui/insight_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -393,6 +394,19 @@ void main() {
       );
     });
 
+    test('averages that look the same are never called a link', () {
+      // A steady gap of .2 is far more than chance, but both say 60 bpm.
+      final r = compare(
+        (d) => today.daysSince(d).isEven,
+        (d) => today.daysSince(d.addDays(-1)).isEven ? 59.9 : 60.1,
+        metric: DayMetric.restingHeartRate,
+      );
+      expect(r.withHabit.average, closeTo(59.9, 1e-9));
+      expect(r.withoutHabit.average, closeTo(60.1, 1e-9));
+      expect((r.state, r.difference), (LinkState.noClearGap, null));
+      expect(r.detail, 'Both averages are the same on these days.');
+    });
+
     test('only the last 90 nights count', () {
       final s = blank(count: 120);
       for (var i = 0; i < 120; i++) {
@@ -608,6 +622,217 @@ void main() {
       expect(t.averageText, 'Yes on 2 of the 3 days you answered');
     });
 
+    test('a single answer reads well', () {
+      Trend one(double number) {
+        final s = blank();
+        s.add(s.ateOut, today.addDays(-1), 9, number: number);
+        return Trend.of(TrackerTrend(s.ateOut), s.days, length: 28);
+      }
+
+      expect(one(0).averageText, 'No on the one day you answered');
+      expect(one(1).averageText, 'Yes on 1 of 28 days');
+    });
+
+    test('something logged only today is said to come tomorrow', () {
+      final s = blank(count: 119);
+      s.add(s.water, today, 9, number: 500);
+      s.health[today] = {DayMetric.steps: 900, DayMetric.weight: 70};
+      for (final m in [
+        TrackerTrend(s.water),
+        const HealthTrend(DayMetric.steps),
+      ]) {
+        for (final length in TrendChoice.lengths) {
+          final t = Trend.of(m, s.days, length: length);
+          expect(t.headline, '${m.label}: nothing in this time yet');
+          expect(
+            t.detail,
+            'Today isn’t in here yet, because it isn’t over. You will see it '
+            'here tomorrow.',
+          );
+        }
+      }
+      // What doesn't grow during the day is there at once.
+      const weight = HealthTrend(DayMetric.weight);
+      expect(Trend.of(weight, s.days, length: 28).all.count, 1);
+      // Nothing today either.
+      final none = Trend.of(TrackerTrend(s.coffee), s.days, length: 28);
+      expect(none.detail, startsWith('Try a longer time'));
+    });
+
+    group('how often', () {
+      const workout = HealthTrend(DayMetric.exerciseMinutes);
+
+      /// Days ago with a workout, or with a yes and nothing on the others.
+      /// Every day has steps, but for those in [away].
+      SampleDays doing(
+        bool Function(int ago) did, {
+        bool Function(int ago)? away,
+      }) {
+        final s = blank(count: 119);
+        for (var ago = 1; ago < 119; ago++) {
+          final day = today.addDays(-ago);
+          if (away?.call(ago) ?? false) continue;
+          s.health[day] = {
+            DayMetric.steps: 8000,
+            if (did(ago)) DayMetric.exerciseMinutes: 40.0 + ago % 3,
+          };
+          if (did(ago)) s.add(s.ateOut, day, 20, number: 1);
+        }
+        return s;
+      }
+
+      Trend trend(SampleDays s, int length, {bool yes = false}) => Trend.of(
+        yes ? TrackerTrend(s.ateOut) : workout,
+        s.days,
+        length: length,
+      );
+      String explain(SampleDays s, int length, {bool yes = false}) =>
+          topicFromTrend(
+            yes ? TrackerTrend(s.ateOut) : workout,
+            s.days,
+            s.trackers,
+            length: length,
+          ).text;
+
+      final fewer = doing((ago) => ago > 45 || ago % 7 < 3);
+
+      test('fewer workouts of the same length are told', () {
+        final t = trend(fewer, 90);
+        expect(t.headline, 'Exercise: on fewer days');
+        expect(
+          t.detail,
+          'Workouts on 28 of 28 days with readings at the start, and on 12 of '
+          '28 at the end. That is more than your usual ups and downs. The '
+          'average on days with a workout shows no clear change.',
+        );
+        expect(
+          t.averageText,
+          matches(r'^Average 41 min on days with a workout \(\d+ of 90\)$'),
+        );
+        expect(
+          explain(fewer, 90),
+          contains(
+            'You had a workout on 12 of 28 days in the last 28 full days, and '
+            'on 28 of 28 days in the first 28 of the last 90 full days. That is '
+            'less often now',
+          ),
+        );
+      });
+
+      test('fewer days with a yes are told when you never log a no', () {
+        final t = trend(fewer, 90, yes: true);
+        expect(t.headline, 'Ate out: yes on fewer days');
+        expect(
+          t.detail,
+          'Yes on 28 of 28 days at the start, and on 12 of 28 at the end. That '
+          'is more than your usual ups and downs.',
+        );
+        expect(t.averageText, matches(r'^Yes on \d+ of 90 days$'));
+        expect(
+          explain(fewer, 90, yes: true),
+          contains(
+            'on 12 of 28 days in the last 28 full days, and on 28 of 28',
+          ),
+        );
+      });
+
+      test('What changed? tells both', () {
+        final all = StatementBook(
+          fewer.days,
+          fewer.trackers,
+        ).overview('What changed?', 90);
+        expect(all.statements.first.text, contains('2 of 4 comparisons show'));
+        expect(all.text, contains('You had a workout on 12 of 28 days'));
+        expect(
+          all.text,
+          contains('You answered yes for “Ate out” on 12 of 28'),
+        );
+        expect(
+          all.facts.singleWhere((f) => f.label == 'About the same').value,
+          'Steps; Exercise, how long',
+        );
+      });
+
+      test('with too few days to tell, both counts are given and no claim', () {
+        // Whatever day of the week the three workouts start.
+        for (var shift = 0; shift < 7; shift++) {
+          final s = doing((ago) => ago > 14 || (ago + shift) % 7 < 3);
+          for (final yes in [false, true]) {
+            final t = trend(s, 28, yes: yes);
+            expect(t.headline, endsWith(': can’t say for sure'));
+            expect(t.detail, contains('on 14 of 14 days'));
+            expect(t.detail, contains('and on 6 of 14 at the end'));
+            expect(t.detail, isNot(contains('no more than')));
+            expect(explain(s, 28, yes: yes), contains('too few days to tell'));
+          }
+        }
+      });
+
+      test('a day without any reading is not a rest day', () {
+        final s = doing(
+          (ago) => ago > 45 || ago % 7 < 3,
+          away: (ago) => ago <= 45 && ago % 7 >= 3,
+        );
+        final t = trend(s, 90);
+        expect(t.headline, 'Exercise: no clear change');
+        expect(
+          t.detail,
+          startsWith(
+            'Workouts on 28 of 28 days with readings at the start, and on 12 '
+            'of 12 at the end. ',
+          ),
+        );
+      });
+
+      test('days before the first workout are not rest days', () {
+        final t = trend(doing((ago) => ago <= 30), 90);
+        expect((t.hasChanged, t.enoughToCompare), (false, false));
+        expect(t.detail, contains('too few days'));
+      });
+
+      test('with a no now and then, a silent day is not taken for a no', () {
+        SampleDays answers(double? Function(int ago) on) {
+          final s = blank(count: 119);
+          for (var ago = 1; ago < 119; ago++) {
+            if (on(ago) case final v?) {
+              s.add(s.ateOut, today.addDays(-ago), 20, number: v);
+            }
+          }
+          return s;
+        }
+
+        // Every other day a yes, but the no is logged only at the start.
+        final stopped = answers(
+          (ago) => ago.isEven
+              ? 1
+              : ago > 45
+              ? 0
+              : null,
+        );
+        final t = trend(stopped, 90, yes: true);
+        expect(t.headline, 'Ate out: can’t be compared fairly');
+        expect(
+          t.detail,
+          'Yes on 14 of 28 days with an answer at the start, and on 14 of 14 '
+          'at the end. On the other days it could be either. So this can’t say '
+          'whether it is changing.',
+        );
+        expect(
+          explain(stopped, 90, yes: true),
+          contains('On the other days it could be either'),
+        );
+
+        // With an answer each day, the answers tell.
+        final less = answers(
+          (ago) => ago % 4 == 0 || ago > 45 && ago % 4 < 3 ? 1 : 0,
+        );
+        expect(
+          trend(less, 90, yes: true).headline,
+          'Ate out: yes on 75% of the days you answered, then on 25%',
+        );
+      });
+    });
+
     test('nothing at all is said to be nothing', () {
       final t = Trend.of(pulse, blank().days, length: 28);
       expect((t.average, t.averageText, t.hasChanged), (null, '', false));
@@ -759,6 +984,25 @@ void main() {
       final pulse = score.parts[1];
       expect((pulse.value, pulse.counted), (60, false));
       expect(pulse.detail, contains('needs 14 days'));
+    });
+
+    test('at your normal as it is shown, no point is lost', () {
+      final s = steady();
+      for (var i = 1; i < 60; i += 2) {
+        s.health[today.addDays(-i)]![DayMetric.restingHeartRate] = 59;
+      }
+      // Halfway between 59 and 60, which is shown as 60.
+      expect(
+        NormalRange.before(today, s.days, DayMetric.restingHeartRate)!.middle,
+        59.5,
+      );
+      final score = Score.of(
+        rules(const [ScorePart(ScoreMeasure.restingHeartRate, target: 0)]),
+        s.days,
+        today,
+      );
+      expect(score.parts.single.detail, '60 bpm. Your normal is 60 bpm');
+      expect(score.total, 100);
     });
 
     test('variability is a share of your normal', () {

@@ -16,6 +16,14 @@ abstract class Zone {
   /// as the new day.
   LocalDay dayOf(DateTime at) => dayAtOffset(at, offsetAt(at));
 
+  /// What the clock said at [at], for a record saved at [start] with the
+  /// offset the phone had then. The clock can change during a night. That is
+  /// known only while the phone is still in the zone of the record.
+  DateTime clockAt(DateTime at, {required DateTime start, required int saved}) {
+    final atHome = offsetAt(start).inMinutes == saved;
+    return at.add(atHome ? offsetAt(at) : Duration(minutes: saved));
+  }
+
   static LocalDay dayAtOffset(DateTime at, Duration offset) {
     final wall = at.toUtc().add(offset);
     return LocalDay(wall.year, wall.month, wall.day);

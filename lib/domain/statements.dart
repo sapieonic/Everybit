@@ -232,6 +232,10 @@ class StatementBook {
   List<Statement> over(Subject s, int length) => switch (s) {
     HealthSubject(:final metric) => [
       _averages(HealthTrend(metric), s.id, length),
+      // How long workouts are doesn't tell how many there were.
+      if (metric == DayMetric.exerciseMinutes &&
+          days.any((d) => d.health.containsKey(metric)))
+        _logged(s, length),
     ],
     TagSubject() => [_logged(s, length)],
     TrackerSubject(:final tracker) => switch (tracker.type) {
@@ -364,7 +368,9 @@ class StatementBook {
           subject: subject,
           period: _period(length),
           text: text,
-          name: m.label,
+          name: health == DayMetric.exerciseMinutes
+              ? '${m.label}, how long'
+              : m.label,
           change: change,
           isMissing: missing,
           dates: [...s.dates, if (health != null && isNightly(health)) _nights],
@@ -439,6 +445,15 @@ class StatementBook {
         'Nothing is logged for “${s.name}”',
       );
     }
+    if (s case HealthSubject(:final metric)) {
+      final did = didOn(HealthTrend(metric), days)!;
+      return (
+        (i) => did(days[i]),
+        'You had a workout',
+        'days',
+        'Nothing is recorded for your ${_noun(metric)}',
+      );
+    }
     final (habit, what) = switch (s) {
       TagSubject(:final tag) => (Habit.tag(tag), 'used the tag “$tag”'),
       _ => (
@@ -480,22 +495,37 @@ class StatementBook {
           st.now.$2 - st.now.$1 + st.then.$2 - st.then.$1 + 2 ==
               then.length + now.length
           ? ''
+          : s is HealthSubject
+          ? ' Days without readings, or before your first workout, aren’t '
+                'counted.'
           : ' Days before you first had it aren’t counted.',
     );
   }
 
-  Statement _answers(Subject s, int length) {
+  /// The rule of [YesNoComparison], as on Trends.
+  Statement _answers(TrackerSubject s, int length) {
     final st = _stretch(length, fullDays: true);
-    final (on, what, days, nothing) = _yesDays(s);
+    final (on, what, answers, nothing) = _yesDays(s);
+    final did = didOn(TrackerTrend(s.tracker), days)!;
+    Comparison compare(double? Function(int) on) =>
+        Comparison(_values(st.then, on), _values(st.now, on));
+    final c = YesNoComparison(
+      answered: compare(on),
+      all: compare((i) => did(days[i])),
+    );
+    // Without a single answer, there is nothing to count.
+    final byDay =
+        !c.saysNo && c.answered.before.count + c.answered.after.count > 0;
     return _counts(
-      Comparison(_values(st.then, on), _values(st.now, on)),
+      byDay ? c.all : c.answered,
       st,
       s,
       length,
       what: what,
-      days: days,
+      days: byDay ? 'days' : answers,
       nothing: nothing,
       name: s.name,
+      isUnfair: c.isUnfair,
     );
   }
 
@@ -516,11 +546,15 @@ class StatementBook {
     required String nothing,
     required String name,
     String more = '',
+    bool isUnfair = false,
   }) {
     final (now, then) = (c.after, c.before);
     String part(Group g, String when) => _part(g, days, when);
     final (a, b) = (then.average ?? 0, now.average ?? 0);
-    final change = _judge(c, (a * 100).round() != (b * 100).round(), b > a);
+    final isDoubtful = c.isDoubtful(atLeast: Trend.needed);
+    final change = isUnfair || isDoubtful
+        ? Change.tooEarly
+        : _judge(c, (a * 100).round() != (b * 100).round(), b > a);
     final String text;
     if (now.count == 0 && then.count == 0) {
       text = '$nothing ${s.inNow} or ${s.inThen}.';
@@ -532,6 +566,10 @@ class StatementBook {
           '${s.inThen}.$more';
     } else {
       final gap = switch (change) {
+        _ when isUnfair =>
+          'On the other days it could be either, so the two can’t be compared '
+              'fairly.',
+        _ when isDoubtful => Trend.doubt,
         Change.tooEarly => _tooEarly,
         Change.same => a == b ? 'That is about the same.' : _aboutSame,
         Change.up => 'That is more often now, $_bigger',

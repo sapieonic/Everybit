@@ -107,12 +107,15 @@ enum ScoreMeasure {
           'share of the points.',
   };
 
-  /// From 0 to 1.
+  /// From 0 to 1. Goes by the numbers as they are shown, so that "60 bpm.
+  /// Your normal is 60 bpm" never loses a point.
   double _share(double value, double target, NormalRange? normal) {
+    final v = shownValue(metric, value);
+    final middle = normal == null ? 0.0 : shownValue(metric, normal.middle);
     final share = switch (this) {
-      restingHeartRate => 1 - (value - normal!.middle - target) / 10,
-      variability => value / (normal!.middle * target / 100),
-      _ => value / target,
+      restingHeartRate => 1 - (v - middle - target) / 10,
+      variability => v / (middle * target / 100),
+      _ => v / target,
     };
     return share.isNaN ? 0 : share.clamp(0, 1).toDouble();
   }
@@ -318,12 +321,8 @@ class Score {
   /// if the Fitbit measured something else that day, and workouts do reach the
   /// app. Without that, the workout may only be missing.
   static bool _wasRestDay(DayNumbers health, List<DailySummary> days) =>
-      health.keys.any(_isWorn) &&
+      wasWorn(health) &&
       days.any((d) => d.health.containsKey(DayMetric.exerciseMinutes));
-
-  /// Weight and body fat come from a scale or are typed in.
-  static bool _isWorn(DayMetric m) =>
-      m != DayMetric.weight && m != DayMetric.bodyFat;
 
   /// Splits [whole] by [weights] into whole numbers that add up to it.
   static List<int> _shareOut(int whole, List<int> weights) {

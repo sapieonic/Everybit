@@ -14,6 +14,7 @@ import 'package:everybit/domain/score.dart';
 import 'package:everybit/ui/charts.dart';
 import 'package:everybit/ui/insight_providers.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -357,6 +358,52 @@ void main() {
       await tap(tester, find.text('See every day'));
       expect(find.text('Nothing'), findsOneWidget);
       expect(find.textContaining('travel'), findsOneWidget);
+    });
+
+    testWidgets('each point of the chart stands on its own day', (
+      tester,
+    ) async {
+      late SampleDays s;
+      await open(tester, also: (made) async => s = made);
+      // Nights go up to today, steps up to yesterday.
+      for (final (name, metric, last) in [
+        ('Time asleep', DayMetric.asleepMinutes, today),
+        ('Steps', DayMetric.steps, today.addDays(-1)),
+      ]) {
+        await choose(tester, 'What to show', name);
+        final data = tester.widget<LineChart>(find.byType(LineChart)).data;
+        final spots = data.lineBarsData.single.spots;
+        expect(spots.map((p) => p.x), [for (var i = 0; i < 28; i++) i]);
+        expect(spots.map((p) => p.y), [
+          for (var i = 0; i < 28; i++)
+            closeTo(s.health[last.addDays(i - 27)]![metric]!, 1e-9),
+        ]);
+        expect((data.minX, data.maxX), (0, 27));
+      }
+    });
+
+    testWidgets('normal for a workout doesn’t speak of most days', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        also: (_) async {
+          for (var i = 2; i <= 28; i += 2) {
+            await saveNumbers(today.addDays(-i), {
+              DayMetric.exerciseMinutes: 40,
+            });
+          }
+        },
+      );
+      await choose(tester, 'What to show', 'Exercise');
+      expect(
+        find.text(
+          'Normal for a day with a workout: 40 min, going by most of those in '
+          'the last four weeks',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Normal for you'), findsNothing);
     });
 
     testWidgets('late coffee and sleep: pick, read, and find it again', (
