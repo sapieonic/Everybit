@@ -10,12 +10,14 @@ import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/medicine_providers.dart';
 import 'package:everybit/ui/period_charts.dart';
 import 'package:everybit/ui/period_view.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
 import 'package:everybit/ui/theme.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -333,7 +335,7 @@ void main() {
     expect(find.text('Thursday 3 December'), findsOneWidget);
     expect(shown(tester), TodayView.day);
 
-    // The bars too.
+    // The bars are too small for that.
     await tap(tester, find.text('Back to today'));
     await tap(tester, choice('Week'));
     final chart = tester.getRect(find.byType(WeekChart).first);
@@ -341,7 +343,7 @@ void main() {
       Offset(chart.left + chart.width * 1.5 / 7, chart.top + 30),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Tuesday 22 December'), findsOneWidget);
+    expect(shown(tester), TodayView.week);
     semantics.dispose();
   });
 
@@ -388,7 +390,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(FigureCard),
-        matching: find.text('500 ml a day', findRichText: true),
+        matching: find.text('a logged day'),
       ),
       findsOneWidget,
     );
@@ -632,6 +634,13 @@ void main() {
       );
       final context = tester.element(find.byType(SizedBox).last);
       for (final hue in Hue.values) {
+        // The bars, and the outline of today.
+        final colours = Palette.of(context)[hue];
+        expect(
+          contrast(colours.deep, colours.block),
+          greaterThanOrEqualTo(3),
+          reason: '$b $hue',
+        );
         // The second step is the colour of a card too.
         for (var step = 0; step < 4; step++) {
           final (fill, ink) = calendarColours(context, hue, step);
@@ -664,13 +673,137 @@ void main() {
       of: find.byType(FigureCard),
       matching: find.text(text, findRichText: true),
     );
-    expect(big('7 h a night'), findsOneWidget);
+    expect(big('7 h'), findsOneWidget);
     expect(
-      tester.getTopLeft(big('8,000 a day')).dx,
+      tester.getTopLeft(big('8,000')).dx,
       lessThanOrEqualTo(
         tester.getTopLeft(find.byIcon(Icons.directions_walk_rounded)).dx + 1,
       ),
     );
-    expect(big('8,000 a day'), findsOneWidget);
+    expect(big(keepWhole('Today so far: 100 steps')), findsOneWidget);
   });
+
+  testWidgets('the key names only the marks that are there', (tester) async {
+    Finder key(String name) =>
+        find.descendant(of: find.byType(ChartKey), matching: find.text(name));
+    await start(tester, before: () => log(LocalDay(2026, 12, 22), 500));
+    await tap(tester, choice('Week'));
+    expect(key('nothing logged'), findsOneWidget);
+    expect(key('today so far'), findsNothing);
+    expect(key('your goal'), findsNothing);
+
+    for (var d = 21; d <= 26; d++) {
+      await log(LocalDay(2026, 12, d), 500);
+    }
+    final water = (await repo.trackers()).first;
+    await repo.updateTracker(
+      water,
+      TrackerDraft(
+        name: water.name,
+        type: water.type,
+        unit: water.unit,
+        goalKind: GoalKind.atLeast,
+        goalValue: 2000,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(key('nothing logged'), findsNothing);
+    expect(key('today so far'), findsOneWidget);
+    expect(key('your goal'), findsOneWidget);
+    // Its line is only in the charts of a week.
+    await tap(tester, choice('Month'));
+    expect(key('today so far'), findsOneWidget);
+    expect(key('your goal'), findsNothing);
+  });
+
+  testWidgets('the month begins with its headline, and marks empty days', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await start(tester, before: () => log(LocalDay(2026, 12, 22), 500));
+    await tap(tester, choice('Month'));
+    expect(find.text('1 thing logged on 1 day so far'), findsOneWidget);
+    await tap(
+      tester,
+      find.descendant(
+        of: find.byType(FigurePicker),
+        matching: find.bySemanticsLabel('Water'),
+      ),
+    );
+    Finder dash(String label) =>
+        find.descendant(of: day(label), matching: find.text('–'));
+    expect(dash('Mon 21 Dec'), findsOneWidget);
+    expect(dash('Tue 22 Dec'), findsNothing);
+    expect(dash('Sun 27 Dec'), findsNothing);
+    semantics.dispose();
+  });
+
+  for (final (width, scale) in [
+    (360.0, 1.0),
+    (390.0, 1.3),
+    (360.0, 1.5),
+    (320.0, 2.0),
+  ]) {
+    testWidgets('words and numbers stay whole at $width, text at $scale', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        size: Size(width, 9000),
+        textScale: scale,
+        before: () async {
+          await fill();
+          // Wednesday is the longest day, and the best one.
+          await log(LocalDay(2026, 12, 23), 5, tracker: 3);
+          final long = await repo.createTracker(
+            const TrackerDraft(
+              name: 'Intermittentfasting',
+              type: TrackerType.rating,
+            ),
+          );
+          await repo.addEntry(
+            long,
+            at: Moment.fromPhoneWall(LocalDay(2026, 12, 23).wallAt(9, 0)),
+            number: 3,
+          );
+        },
+      );
+      for (final view in ['Week', 'Month']) {
+        await tap(tester, choice(view));
+        final texts = find.descendant(
+          of: find.byType(PeriodView),
+          matching: find.byType(RichText),
+        );
+        expect(texts, findsAtLeast(40));
+        for (final e in texts.evaluate()) {
+          final text = e.renderObject! as RenderParagraph;
+          final words = text.text.toPlainText();
+          for (final word in RegExp(r'[^\s\u200b]+').allMatches(words)) {
+            final lines = text
+                .getBoxesForSelection(
+                  TextSelection(baseOffset: word.start, extentOffset: word.end),
+                )
+                .map((b) => b.top.round())
+                .toSet();
+            expect(lines, hasLength(1), reason: '$view: ${word[0]}');
+          }
+        }
+        // In half the width a long one may shrink a little.
+        if (width / scale >= 280) continue;
+        for (final card in tester.widgetList<FigureCard>(
+          find.byType(FigureCard),
+        )) {
+          final number = find.descendant(
+            of: find.byWidget(card),
+            matching: find.text(card.figure.big.$1),
+          );
+          expect(
+            tester.getRect(number.first).width,
+            closeTo(tester.getSize(number.first).width, .01),
+            reason: '$view: ${card.figure.name}',
+          );
+        }
+      }
+    });
+  }
 }

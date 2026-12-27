@@ -316,7 +316,7 @@ class PeriodSummary {
             'Your steps were $change a day$than',
           HealthTrend() =>
             'Your ${lowerFirst(f.metric.label)} was $change$than',
-          _ => '${f.name} was $change on an average day$than',
+          _ => '${f.name} was $change on an average ${f._day}$than',
         };
       }
     }
@@ -361,9 +361,31 @@ class PeriodSummary {
 
   // The best and the hardest day ----------------------------------------------
 
-  /// The days on which you rated [mood] highest and lowest. Null with fewer
-  /// than three rated days, or when they are all alike.
-  ({MoodDay best, MoodDay hardest})? moodDays(Tracker mood) {
+  /// Names of a rating for which 5 is surely the good end. The icon says
+  /// nothing about that, and "Low mood" is the other way round.
+  static const _goodNames = {
+    'mood',
+    'my mood',
+    'daily mood',
+    'happiness',
+    'happy',
+    'how i feel',
+    'wellbeing',
+    'well-being',
+  };
+
+  /// The days on which you rated your mood highest and lowest. Null without a
+  /// tracker for it, with fewer than three rated days, or when they are all
+  /// alike.
+  ({MoodDay best, MoodDay hardest})? get moodDays {
+    final mood = trackers
+        .where(
+          (t) =>
+              t.type == TrackerType.rating &&
+              _goodNames.contains(t.name.trim().toLowerCase()),
+        )
+        .firstOrNull;
+    if (mood == null) return null;
     final rated = [
       for (final d in fullDays)
         if (d.trackers[mood.id]?.average case final v?) (d, v),
@@ -418,6 +440,15 @@ class MoodDay {
   final LocalDay? day;
 }
 
+/// One thing that could be done on a day.
+enum Dot {
+  done,
+  notDone,
+
+  /// Its time hasn't come yet.
+  later,
+}
+
 /// One day of a [Figure], ready to draw.
 class DayMark {
   DayMark(
@@ -442,9 +473,9 @@ class DayMark {
   /// Which of the four colours of the calendar it gets, from 0 to 3.
   final int step;
 
-  /// One for each thing that could be done that day, true when it was. Only
-  /// for a figure of [FigureShape.dots].
-  final List<bool> dots;
+  /// One for each thing that could be done that day. Only for a figure of
+  /// [FigureShape.dots].
+  final List<Dot> dots;
 
   /// Short enough to stand in a calendar: "7:05", "8.2k", "Yes".
   final String? short;
@@ -481,7 +512,7 @@ sealed class Figure {
 
   double? _value(DailySummary d);
   String _say(DailySummary d);
-  String _shortOf(DailySummary d, double most);
+  String? _shortOf(DailySummary d, double most);
 
   late final bool hasData = _of.days.any((d) => _value(d) != null);
 
@@ -496,25 +527,39 @@ sealed class Figure {
   };
 
   /// The figure itself, and what follows it in smaller text.
-  late final (String, String?) big =
-      _counted.every((d) => _value(d) == null) && _todaySoFar != null
-      ? (_capital(_say(_todaySoFar!)), 'today')
-      : _big;
+  late final (String, String?) big = switch (_todaySoFar) {
+    final d? when !_hasFullDay => _bigToday(d),
+    _ => _big,
+  };
   (String, String?) get _big;
+  (String, String?) _bigToday(DailySummary d) => (_capital(_say(d)), 'today');
+
+  /// Whether a day that counts has a value, and not only today.
+  late final bool _hasFullDay = _counted.any((d) => _value(d) != null);
 
   /// What the calendar shows, in a few words.
   String get title => hasData
       ? [big.$1, ?big.$2].join(' ')
       : 'Nothing ${_of.isOver ? 'that' : 'yet this'} ${_of.period.kind.word}';
 
-  /// At most two more things worth saying: on how many days it was, and how
-  /// it was before.
+  /// What else is worth saying, each in a few words: on how many days it was,
+  /// how today goes, and how it was before.
   late final List<String> lines = [
-    if (_counted.any((d) => _value(d) != null)) ?_days,
+    if (_hasFullDay) ?_days,
+    ?_more,
+    if (_todaySoFar case final d?) ..._today(d),
     if (_then.any((d) => _value(d) != null))
       if (_before case final before?) '$_thenName: $before',
   ];
   String? get _days;
+
+  /// Something that only some figures have to add.
+  String? get _more => null;
+
+  /// Nothing when today is the number of the card already.
+  List<String> _today(DailySummary d) => [
+    if (_hasFullDay) 'Today so far: ${_say(d)}',
+  ];
 
   /// The same figure for the days before, or null when they can't be compared.
   String? get _before;
@@ -556,7 +601,7 @@ sealed class Figure {
     );
   }
 
-  List<bool> _dots(DailySummary d) => const [];
+  List<Dot> _dots(DailySummary d) => const [];
 
   int _step(double v) {
     final (low, high) = range;
@@ -706,9 +751,12 @@ class AverageFigure extends Figure {
       DayMetric.asleepMinutes => (_brief(average, beside), 'a night'),
       DayMetric.restingHeartRate => (metric.format(average, beside), null),
       _ when _isRating => (_brief(average, beside), 'of 5'),
-      _ => (metric.format(average, beside), 'a day'),
+      _ => (metric.format(average, beside), 'a $_day'),
     };
   }
+
+  /// A day without an entry isn't in the average of an amount.
+  String get _day => _isAmount && !_isComplete ? 'logged day' : 'day';
 
   /// As short as it can be below the same number with its unit.
   String _brief(double v, double? beside) {
@@ -738,23 +786,19 @@ class AverageFigure extends Figure {
   @override
   String get title {
     if (goalDays case (final n, final of)?) {
-      return 'Goal met on $n of '
-          '${_count(of, _isComplete ? 'day' : 'logged day')}';
+      return 'Goal $_met on $n of ${_count(of, _day)}';
     }
-    if (_now.count == 0) return super.title;
-    if (_isRating || health == DayMetric.restingHeartRate) {
-      return '${super.title} on average';
-    }
-    return _isAmount && !_isComplete
-        ? '${super.title}, on ${_count(_now.count, 'day')}'
+    return _now.count > 0 && (_isRating || health == DayMetric.restingHeartRate)
+        ? '${super.title} on average'
         : super.title;
   }
 
+  String get _met => _isAtMost ? 'kept' : 'met';
+
   @override
   String? get _days {
-    if (goalDays case (final n, final of)?) {
-      return 'Goal met $n of ${_isComplete ? _count(of, 'day') : '$of logged'}';
-    }
+    // The goal has a line of its own.
+    if (goal != null) return null;
     if (tracker case final t?) {
       return _isAmount && _isComplete && isCounted(t.unit)
           ? '${metric.format(_now.values.fold(0.0, (a, b) => a + b))} in all'
@@ -767,6 +811,19 @@ class AverageFigure extends Figure {
   }
 
   @override
+  String? get _more {
+    if (goal == null) return null;
+    // Short enough for two lines in half the width.
+    final days = switch (goalDays) {
+      (final n, final of) =>
+        ', $_met $n of ${_isComplete ? _count(of, 'day') : '$of logged'}',
+      null => '',
+    };
+    return 'Goal: at ${_isAtMost ? 'most' : 'least'} '
+        '${formatAmount(goal!, tracker!.unit)}$days';
+  }
+
+  @override
   String get _before {
     final then = _comparison.before;
     // Two cups on each of five days are not two cups on each of two.
@@ -776,7 +833,8 @@ class AverageFigure extends Figure {
             !_isFair(_now.count, _counted.length, then.count, _then.length)
         ? ' on ${_count(then.count, 'day')}'
         : '';
-    return '${_brief(then.average!, _now.average)}$days';
+    return '${_brief(then.average!, _now.average)}$days'
+        '${change == null ? '' : ', a clear change'}';
   }
 }
 
@@ -799,7 +857,7 @@ class YesFigure extends Figure {
   @override
   String _shortOf(DailySummary d, double most) => _value(d) == 1 ? 'Yes' : 'No';
   @override
-  List<bool> _dots(DailySummary d) => [_value(d) == 1];
+  List<Dot> _dots(DailySummary d) => [_value(d) == 1 ? Dot.done : Dot.notDone];
   @override
   (double, double) _range() => (0, 1);
 
@@ -845,7 +903,7 @@ class YesFigure extends Figure {
   }
 }
 
-/// A tracker of words: how many you logged.
+/// A tracker of words: how many you logged, and what you tagged them with.
 class WordsFigure extends Figure {
   WordsFigure._(super._of, this.tracker);
   @override
@@ -879,6 +937,28 @@ class WordsFigure extends Figure {
       _isFair(_known, _counted.length, _of._known(tracker, _then), _then.length)
       ? '${_sum(_then)}'
       : null;
+
+  /// The two tags used most. One that you used only once isn't there often, so
+  /// it is named only when that goes for all of them.
+  @override
+  String? get _more {
+    final counts = <String, int>{};
+    for (final d in _counted) {
+      for (final e in d.trackers[tracker.id]?.entries ?? const <Entry>[]) {
+        for (final tag in e.tags.toSet()) {
+          counts[tag] = (counts[tag] ?? 0) + 1;
+        }
+      }
+    }
+    final tags = counts.keys.toList()
+      ..sort((a, b) {
+        final byCount = counts[b]!.compareTo(counts[a]!);
+        return byCount != 0 ? byCount : a.compareTo(b);
+      });
+    final often = tags.where((t) => counts[t]! > 1).take(2);
+    if (often.isNotEmpty) return 'Often: ${often.join(', ')}';
+    return tags.isEmpty || tags.length > 2 ? null : 'Tags: ${tags.join(', ')}';
+  }
 }
 
 /// The days with a workout. The Fitbit has no number for a day without one.
@@ -942,18 +1022,37 @@ class DoseFigure extends Figure {
   List<DueDose> _due(DailySummary d) => _of._doses[d.day] ?? const [];
   DoseCount _doses(Iterable<DailySummary> days) => DoseCount(days.expand(_due));
 
+  /// How many doses of today still have time.
+  int _later(DailySummary d) => _due(d).length - _doses([d]).total;
+
   @override
-  double? _value(DailySummary d) =>
-      _due(d).isEmpty ? null : _doses([d]).taken / _due(d).length;
+  double? _value(DailySummary d) {
+    if (_due(d).isEmpty) return null;
+    final c = _doses([d]);
+    return c.total == 0 ? 0 : c.taken / c.total;
+  }
+
   @override
-  String _say(DailySummary d) =>
-      '${_doses([d]).taken} of ${_due(d).length} taken';
+  String _say(DailySummary d) {
+    final (c, later) = (_doses([d]), _later(d));
+    if (c.total == 0) return '$later due';
+    return '${_taken(c)} taken${later == 0 ? '' : ', $later more due'}';
+  }
+
   @override
-  String _shortOf(DailySummary d, double most) =>
-      '${_doses([d]).taken}/${_due(d).length}';
+  String? _shortOf(DailySummary d, double most) {
+    final c = _doses([d]);
+    return c.total == 0 ? null : '${c.taken}/${c.total}';
+  }
+
   @override
-  List<bool> _dots(DailySummary d) => [
-    for (final dose in _due(d)) dose.state == DoseState.taken,
+  List<Dot> _dots(DailySummary d) => [
+    for (final dose in _due(d))
+      switch (dose.state) {
+        DoseState.taken => Dot.done,
+        DoseState.upcoming => Dot.later,
+        _ => Dot.notDone,
+      },
   ];
   @override
   (double, double) _range() => (0, 1);
@@ -964,15 +1063,42 @@ class DoseFigure extends Figure {
 
   @override
   (String, String?) get _big => (_taken(_doses(_counted)), 'taken');
+  @override
+  (String, String?) _bigToday(DailySummary d) {
+    final c = _doses([d]);
+    return c.total == 0
+        ? ('${_later(d)}', 'due today')
+        : (_taken(c), 'taken today');
+  }
+
+  @override
+  List<String> _today(DailySummary d) {
+    final (c, later) = (_doses([d]), _later(d));
+    return [
+      if (_hasFullDay && c.total > 0) 'Today so far: ${_taken(c)} taken',
+      if (later > 0 && (_hasFullDay || c.total > 0))
+        '$later ${c.total > 0 ? 'more ' : ''}due today',
+    ];
+  }
 
   @override
   String? get _days {
-    final c = _doses(_counted);
     final rest = [
-      if (c.unanswered > 0) '${c.unanswered} not marked',
-      if (c.skipped > 0) '${c.skipped} skipped',
+      ?_kind('not marked', (c) => c.unanswered),
+      ?_kind('skipped', (c) => c.skipped),
     ];
     return rest.isEmpty ? null : rest.join(', ');
+  }
+
+  /// "1 skipped on Fri". Only the wide card of a week has room for the days,
+  /// and only for two of them.
+  String? _kind(String name, int Function(DoseCount) of) {
+    final days = _counted.where((d) => of(_doses([d])) > 0);
+    if (days.isEmpty) return null;
+    final names = _of.period.kind == PeriodKind.week && days.length <= 2
+        ? days.map((d) => DateFormat('EEE').format(d.day.date)).join(' and ')
+        : null;
+    return '${of(_doses(_counted))} $name${names == null ? '' : ' on $names'}';
   }
 
   @override

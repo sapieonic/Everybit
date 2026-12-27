@@ -180,14 +180,8 @@ class DayButton extends StatelessWidget {
 /// A figure on each day of a week, on a card of its colour. A screen reader
 /// reads it as one sentence; the days to open are in [DayStrip].
 class WeekChart extends StatelessWidget {
-  const WeekChart(
-    this.figure, {
-    super.key,
-    required this.onDay,
-    this.height = 44,
-  });
+  const WeekChart(this.figure, {super.key, this.height = 44});
   final Figure figure;
-  final ValueChanged<LocalDay> onDay;
   final double height;
 
   @override
@@ -219,25 +213,21 @@ class WeekChart extends StatelessWidget {
             children: [
               for (final m in marks)
                 Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: m.isFuture ? null : () => onDay(m.day),
-                    child: Column(
-                      children: [
-                        SizedBox(
-                          height: height,
-                          child: Align(
-                            alignment: Alignment.bottomCenter,
-                            child: _mark(m, colours.deep),
-                          ),
+                  child: Column(
+                    children: [
+                      SizedBox(
+                        height: height,
+                        child: Align(
+                          alignment: Alignment.bottomCenter,
+                          child: _mark(m, colours.deep),
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          _letter(m.day),
-                          style: m.isToday ? bold(letter) : letter,
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _letter(m.day),
+                        style: m.isToday ? bold(letter) : letter,
+                      ),
+                    ],
                   ),
                 ),
             ],
@@ -250,7 +240,7 @@ class WeekChart extends StatelessWidget {
   Widget _mark(DayMark m, Color colour) {
     if (m.isFuture) return const SizedBox();
     if (m.value == null) {
-      return Container(width: 14, height: 3, color: colour);
+      return _Mark(colour, const Size(14, 3), round: 0);
     }
     if (figure.shape == FigureShape.dots) {
       const gap = 3.0;
@@ -261,34 +251,128 @@ class WeekChart extends StatelessWidget {
         spacing: gap,
         children: [
           // From the bottom up, as bars grow.
-          for (final done in m.dots.reversed)
-            Container(
-              width: size,
-              height: size,
-              decoration: _fill(colour, hollow: !done, round: size),
+          for (final dot in m.dots.reversed)
+            SizedBox.square(
+              dimension: size,
+              child: Center(
+                child: dot == Dot.later
+                    // Much smaller, so that it doesn't look left out.
+                    ? _Mark(colour, const Size.square(5))
+                    : _Mark(
+                        colour,
+                        Size.square(size),
+                        hollow: dot == Dot.notDone,
+                      ),
+              ),
             ),
         ],
       );
     }
-    return Container(
-      width: 14,
+    return _Mark(
+      colour,
       // The smallest amount is still something.
-      height: max(5, m.height * height),
+      Size(14, max(5, m.height * height)),
+      round: 4,
       // Only outlined on a day that isn't over.
-      decoration: _fill(colour, hollow: m.isToday && figure.grows, round: 4),
+      hollow: _isOutlined(figure, m),
     );
   }
+}
 
-  static BoxDecoration _fill(
-    Color colour, {
-    required bool hollow,
-    required double round,
-  }) => BoxDecoration(
-    borderRadius: BorderRadius.circular(round),
-    color: hollow ? null : colour,
-    border: hollow ? Border.all(color: colour, width: 2) : null,
+/// A bar or a dot, filled or only outlined.
+class _Mark extends StatelessWidget {
+  const _Mark(this.colour, this.size, {this.round = 20, this.hollow = false});
+  final Color colour;
+  final Size size;
+  final double round;
+  final bool hollow;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size.width,
+    height: size.height,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(round),
+      color: hollow ? null : colour,
+      border: hollow ? Border.all(color: colour, width: 2) : null,
+    ),
   );
 }
+
+/// What the marks in the charts of some figures mean. Names only those that
+/// are there. The charts are read out in words, and need no key for that.
+class ChartKey extends StatelessWidget {
+  const ChartKey(this.figures, {super.key, required this.isWeek});
+  final List<Figure> figures;
+
+  /// Only the charts of a week have the line of the goal.
+  final bool isWeek;
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = Palette.of(context).soft;
+    final marks = [
+      for (final f in figures)
+        for (final m in f.marks)
+          if (!m.isFuture) (f, m),
+    ];
+    final empty = marks.where((x) => x.$2.value == null);
+    final entries = [
+      if (empty.isNotEmpty)
+        (
+          _Mark(colour, const Size(14, 3), round: 0),
+          empty.any((x) => x.$1 is DoseFigure)
+              ? 'nothing logged or due'
+              : 'nothing logged',
+        ),
+      if (marks.any(
+        (x) =>
+            _isOutlined(x.$1, x.$2) &&
+            // The dots of a week say for each thing if it was done.
+            !(isWeek && x.$1.shape == FigureShape.dots),
+      ))
+        (
+          _Mark(colour, const Size(10, 14), round: 3, hollow: true),
+          'today so far',
+        ),
+      if (isWeek && figures.any((f) => f is AverageFigure && f.goal != null))
+        (
+          CustomPaint(size: const Size(23, 2), painter: _GoalLine(1, colour)),
+          'your goal',
+        ),
+    ];
+    if (entries.isEmpty) return const SizedBox();
+    return ExcludeSemantics(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
+        child: Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            for (final (mark, name) in entries)
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 6,
+                children: [
+                  mark,
+                  Flexible(
+                    child: Text(
+                      name,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Whether the bar of a day is only outlined, because the day isn't over.
+bool _isOutlined(Figure f, DayMark m) =>
+    m.isToday && f.grows && m.value != null;
 
 /// A dashed line at the goal.
 class _GoalLine extends CustomPainter {
@@ -332,19 +416,26 @@ class _MonthBars extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final slot = size.width / figure.marks.length;
     final width = min(slot * .77, 8.0);
-    final full = Paint()..color = colour;
-    // Fainter on a day that isn't over.
-    final open = Paint()..color = colour.withValues(alpha: .55);
+    final paint = Paint()..color = colour;
     for (final (i, m) in figure.marks.indexed) {
       if (m.isFuture) continue;
-      final height = max(m.value == null ? 1.5 : 2.5, m.height * size.height);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(i * slot, size.height - height, width, height),
-          Radius.circular(min(1.5, height / 2)),
-        ),
-        m.isToday && figure.grows ? open : full,
+      // The same marks as in a week, only smaller. Yes and no are bars too.
+      final hollow = _isOutlined(figure, m);
+      final height = max(
+        m.value == null
+            ? 1.5
+            : hollow
+            ? 4.0
+            : 2.5,
+        m.height * size.height,
       );
+      final bar = RRect.fromRectAndRadius(
+        Rect.fromLTWH(i * slot, size.height - height, width, height),
+        Radius.circular(min(1.5, height / 2)),
+      );
+      hollow
+          ? canvas.drawDRRect(bar, bar.deflate(1), paint)
+          : canvas.drawRRect(bar, paint);
     }
   }
 
@@ -393,7 +484,7 @@ class MonthCalendar extends StatelessWidget {
         children: [
           Padding(
             padding: inset,
-            child: Text(
+            child: WholeWords(
               figure.title,
               style: text.titleMedium?.copyWith(fontSize: 18),
             ),
@@ -475,7 +566,9 @@ class MonthCalendar extends StatelessWidget {
               ),
             ),
           ),
-          if (m.short case final s?)
+          // A dash for nothing, as in a week. A day to come has none.
+          if (m.short ?? (m.value == null && !m.isFuture ? '–' : null)
+              case final s?)
             Flexible(child: _Fitted(s, m.isToday ? bold(small) : small)),
         ],
       ),
