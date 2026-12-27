@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- From Android 12 the phone chooses how round widgets are. -->
+    <dimen name="widget_corner">@android:dimen/system_app_widget_background_radius</dimen>
+    <dimen name="widget_tile_corner">@android:dimen/system_app_widget_inner_radius</dimen>
+</resources>

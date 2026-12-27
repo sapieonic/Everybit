@@ -119,13 +119,13 @@ final dayEntriesProvider = StreamProvider.autoDispose
 final lastBackupProvider = StreamProvider<DateTime?>(
   (ref) => ref.watch(repositoryProvider).watchLastBackup(),
 );
-final firstEntryProvider = StreamProvider<DateTime?>(
-  (ref) => ref.watch(repositoryProvider).watchFirstEntrySaved(),
+final firstSavedProvider = StreamProvider<DateTime?>(
+  (ref) => ref.watch(repositoryProvider).watchFirstSaved(),
 );
 
 /// True once a week has gone by without a backup, if there is anything to lose.
 final backupDueProvider = Provider<bool>((ref) {
-  final first = ref.watch(firstEntryProvider).value;
+  final first = ref.watch(firstSavedProvider).value;
   if (first == null || !ref.watch(lastBackupProvider).hasValue) return false;
   ref.watch(todayProvider);
   final since = ref.watch(lastBackupProvider).value ?? first;

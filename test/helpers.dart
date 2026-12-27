@@ -47,12 +47,21 @@ class MemoryKeys implements KeyStore {
   /// Slots that fail every time, like damaged storage on a real phone.
   final broken = <String>{};
 
+  /// The number of the read that fails, counted from now, like storage that
+  /// fails for a moment.
+  int? failsAtRead;
+
   /// Accepts keys and loses them.
   bool forgets = false;
 
   @override
-  Future<String?> read(String slot) async =>
-      broken.contains(slot) ? throw StateError('broken') : keys[slot];
+  Future<String?> read(String slot) async {
+    final n = failsAtRead;
+    if (n != null) failsAtRead = n == 1 ? null : n - 1;
+    if (n == 1 || broken.contains(slot)) throw StateError('broken');
+    return keys[slot];
+  }
+
   @override
   Future<void> write(String slot, String key) async {
     if (broken.contains(slot)) throw StateError('broken');

@@ -5,29 +5,44 @@ import 'package:path_provider/path_provider.dart';
 import 'app.dart';
 import 'data/open_database.dart';
 import 'data/repository.dart';
+import 'platform/background.dart';
+import 'platform/home_screen.dart';
 import 'platform/key_store.dart';
+import 'ui/home_screen_link.dart';
+import 'ui/health_privacy.dart';
 import 'ui/providers.dart';
 import 'ui/theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const Launcher());
+  const homeScreen = AndroidHomeScreen();
+  homeScreen.start().ignore();
+  runApp(const Launcher(homeScreen: homeScreen));
 }
+
+/// Started by HealthPrivacyActivity instead of [main], when Android's permission
+/// screens ask what Everybit does with health data.
+@pragma('vm:entry-point')
+void healthPrivacyMain() => runApp(const HealthPrivacyApp());
 
 /// Opens the database, then shows the app. If the saved data can't be
 /// unlocked, it says so instead of starting empty.
 class Launcher extends StatefulWidget {
-  const Launcher({super.key, this.open = openOnPhone});
+  const Launcher({super.key, this.open = openOnPhone, this.homeScreen});
 
   /// Opens the saved data, or starts an empty app when [fresh]. Tests replace
   /// it.
   final Future<Repository> Function({bool fresh}) open;
+
+  /// The widget on the phone's home screen.
+  final HomeScreen? homeScreen;
 
   static Future<Repository> openOnPhone({bool fresh = false}) async {
     final folder = await getApplicationSupportDirectory();
     final open = fresh ? startFresh : openEverybit;
     final repo = Repository(await open(folder, PhoneKeyStore()));
     await repo.addStarters();
+    refreshAfterBackgroundSaves(repo.db);
     return repo;
   }
 
@@ -53,7 +68,10 @@ class _LauncherState extends State<Launcher> {
     builder: (context, opened) {
       if (opened.hasData && opened.connectionState == ConnectionState.done) {
         return ProviderScope(
-          overrides: [repositoryProvider.overrideWithValue(opened.data!)],
+          overrides: [
+            repositoryProvider.overrideWithValue(opened.data!),
+            homeScreenProvider.overrideWithValue(widget.homeScreen),
+          ],
           child: const EverybitApp(),
         );
       }
@@ -62,10 +80,43 @@ class _LauncherState extends State<Launcher> {
         theme: everybitTheme(Brightness.light),
         darkTheme: everybitTheme(Brightness.dark),
         home: opened.connectionState == ConnectionState.done
-            ? CannotOpenScreen(onRetry: _retry, onStartFresh: _startFresh)
+            ? switch (opened.error) {
+                CannotOpenData(needsNewerApp: true) => const TooOldScreen(),
+                _ => CannotOpenScreen(
+                  onRetry: _retry,
+                  onStartFresh: _startFresh,
+                ),
+              }
             : const Scaffold(),
       );
     },
+  );
+}
+
+/// An older version of the app was installed over a newer one. There is nothing
+/// to repair and no reason to start empty.
+class TooOldScreen extends StatelessWidget {
+  const TooOldScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 48, 20, 20),
+        children: [
+          Text(
+            'This version of Everybit is too old',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Your data was saved by a newer version, and it is still here. '
+            'Install the newer version again to open it. Don’t uninstall '
+            'Everybit first, because that deletes your data.',
+          ),
+        ],
+      ),
+    ),
   );
 }
 
@@ -90,8 +141,8 @@ class CannotOpenScreen extends StatelessWidget {
           ),
           const SizedBox(height: 12),
           const Text(
-            'Nothing has been deleted. Try again first, or restart your '
-            'phone.\n\nIf it still fails, you can start with an empty app and '
+            'Nothing has been deleted. Check that your phone has free space, '
+            'then try again. Restarting the phone can help too.\n\nIf it still fails, you can start with an empty app and '
             'restore your last backup from the Data tab. The old file stays '
             'on this phone.',
           ),

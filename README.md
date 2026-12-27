@@ -2,7 +2,25 @@
 
 One private place to track whatever you choose about your health. Android first, built with Flutter. Everything stays on the phone: no server, no login, and no internet permission in the release app.
 
-The full plan is in [plan/index.html](plan/index.html). This is step 1: trackers, quick log and backup.
+The full plan is in [plan/index.html](plan/index.html). All of its steps are built:
+
+- **Trackers and quick log**, with usuals, undo and a home screen widget.
+- **Fitbit data** through Health Connect: Today on one line, Sleep, Trends, and your own score.
+- **Medicines** with reminders. The app keeps a record. It never suggests a dose.
+- **Explain**, which says in plain sentences what your numbers show. Everybit writes every sentence itself, so it works on every phone. If it can't tell which number a typed question is about, it can ask the AI on the phone, if there is one. The AI gets that question and a list of topic names, and can only choose from that list. It isn't asked when Everybit finds a word from the name of a medicine, a tag or a tracker of your own in the question, also with one typing slip, or a word it knows about medicine or illness.
+- **A backup file** locked with your password. It holds everything you enter yourself, but not the copy of your Fitbit data. The questions you asked Explain and its answers are in it too, with the Fitbit numbers those answers mention. You can delete an answer in Explain.
+
+### Where the app differs from the plan
+
+- The plan let the AI put a trend into words. Everybit writes every sentence itself, and the AI may only choose the topic, because it could get numbers wrong. See Explain above.
+- There is one score of your own, for sleep and recovery together, instead of two.
+- The first trackers are Water, Coffee, Meals and Mood. The plan drew Meal, Drink, Mood, Stomach and Note. You can add any of those yourself.
+- Only trackers that record words have tags.
+- Today's headline counts what you logged. It doesn't say what is still missing, such as "dinner to log".
+- Sleep looks like every other screen. The plan drew it dark.
+- Exercise shows as minutes a day. The kind of workout and its distance are stored, but not shown.
+- The reminder to back up is a tile on Today, not a notification.
+- "Earlier answers" in Explain keeps answers about your numbers. It leaves out how many doses you took, and answers that first say what they can't tell you, as for "Is my sleep normal?".
 
 ## Read this before you install a new version
 
@@ -17,7 +35,7 @@ Plain `flutter run` is safe. It installs a separate app called "Everybit dev".
 
 ## Build and install
 
-You need Flutter 3.50.4, JDK 17 or newer, and the Android SDK with platform 36. The first build also downloads the encrypted SQLite library and a few more Android SDK parts, so it needs the internet and accepted licences:
+You need Flutter 3.50.4, JDK 17 or newer, and the Android SDK with platform 37.0. The first build also downloads the encrypted SQLite library and a few more Android SDK parts, so it needs the internet and accepted licences:
 
 ```bash
 flutter doctor --android-licenses
@@ -52,9 +70,29 @@ flutter test
 | `lib/domain` | Plain rules: which day an entry belongs to, totals, goals. |
 | `lib/data` | The encrypted database, and every change the app can make to it. |
 | `lib/backup` | The locked backup file, and restoring it. |
-| `lib/platform` | The only code that touches the phone's key storage and file screen. An iPhone version starts here. |
+| `lib/platform` | The only code that touches the phone's key storage, file screen, home screen, notifications, AI and Health Connect. An iPhone version starts here. |
+| `android/app/src/main/kotlin` | Draws the home screen widget, and passes its taps on to `lib/platform/home_screen.dart`. |
 | `lib/ui` | Screens. |
 
 - A day runs from 04:00 to 04:00 (`dayStartHour` in `lib/domain/day.dart`). Each entry stores its day, so changing this later needs a migration of old entries.
-- After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, so that a test can upgrade from every older version. Fitbit readings and medicines should get tables of their own.
+- Trends reads one summary for each day (`lib/domain/daily.dart`), never single readings. A habit on one day is compared with the night you wake up from on the next (`lib/domain/links.dart`). It speaks of a change or a link only when the gap is clearly bigger than chance would make it, and counts days next to each other as alike (`lib/domain/noise.dart`). For a link it needs 10 days on each side, and compares a night only with nights from the same two weeks, weekdays with weekdays and weekends with weekends. `test/false_claims_test.dart` measures how often that goes wrong; run it after any change to these rules.
+- Your own score and what you pick on Trends are kept in the Preferences table as JSON, so they are in the backup. Text that can't be read falls back to the first settings.
+- After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, and write the test's copies of all versions with `dart run drift_dev schema generate drift_schemas/ test/generated_migrations/`, so that `test/migration_test.dart` upgrades from every older version.
+- The home screen widget is drawn while the app is closed, so what it shows can't stay in the encrypted database. It sits in the app's private storage in plain text: the names of up to four usuals, one day's totals and the last sync time, and for a short while the last tap. Never notes, tags or the words of an entry, though a usual saved without a name of its own is named after its words. It is deleted when you remove the last widget.
 - A new kind of data you enter by hand must also be added to `lib/backup/backup_service.dart`, or backups will leave it out.
+- Explain shows only sentences that `lib/domain/statements.dart` writes from the daily numbers, and the words of Trends for a link (`explain_topics.dart`). A sentence says "higher" or "lower" only after the same test as on Trends. `test/explain_statements_test.dart` works out every number in them again from made-up days; run it after any change to the wording or the sums.
+- A typed question is first sorted by `explain_question.dart`: an emergency, a doctor's question, doses, a judgement, the meaning of a word (`meanings.dart`), your own numbers, or none of these. The rules are lists of English words, and those for an emergency are in `explain_emergency.dart`. They prefer a false alarm, but can't catch every way to ask for help. `explain_subjects.dart` then finds the subject and the time, and `explain_reply.dart` picks the sentences.
+- Only when those words don't settle it, Gemini Nano, the AI inside Android on some phones, may choose up to three topics by number. `topicPrompt` in `explain_reply.dart` holds everything it gets: the typed question, and the names of health numbers and of the starter trackers. It never gets notes, tags, units, values, or the names of your medicines and own trackers from the app. `mayAskAi` keeps a question from it when it finds a word about medicine or illness, or a word from such a name. That holds for a telling word of the name as it is (not "my" or "day"; a name of only such words, like "Late drink", counts when all of them are there), joined or split ("t 4" for T4), in another form ("smoking" for Smoke), or, from three letters on, with one slip: a letter missing, added, wrong, or swapped with the next. A common word such as "was" is never taken for a slip. A name with two or more slips, or another word for it, isn't recognised. Nor is any other private word, also one from your notes or meals, as only the names of medicines, tags and trackers are checked. The AI then gets it as part of your question. Whatever the AI replies is never shown or kept.
+- Google's library for Gemini Nano reports its own use, so `AndroidManifest.xml` takes out the parts that would send it. After updating that library, check the merged release manifest again.
+- Fitbit data comes through Health Connect and is only ever read. `lib/data/health_sync.dart` keeps a copy up to date, and `lib/domain/health_summary.dart` turns it into daily numbers, which run from midnight to midnight like Google's own. Android 14's Health Connect doesn't report every deletion, so once a day, and on "Sync now", the last 30 days (a week of heart rate) are read again and compared. After more than two days away, that is all 30 days of heart rate too, and with the history permission everything older as well, at most once a week. If you clear days in Health Connect itself, they can disappear from Everybit too. The copy isn't in backups: a new phone reads it again, as far back as Health Connect allows. The `health` package leaves out the time zone a record was made in, so data that is first synced after a flight can land on the wrong day.
+- To try the sync on an emulator, the development build can write made-up records. See the comment in `android/app/src/debug/kotlin/com/sapieonic/everybit/TestHealthData.kt`.
+
+## Medicine reminders
+
+- `lib/domain/reminder_plan.dart` works out which reminders there should be. `lib/data/reminder_sync.dart` compares them with what the phone has, and changes only the difference. It runs after every change to medicines, when the app opens, at 04:00 while it is open, and after a restart, an update, or a change of clock or time zone.
+- Each dose time has one alarm for each of its weekdays. They repeat by themselves, so reminders keep coming if you never open the app. A reminder says which day and time it is for, because Android may deliver it late. When you answer a dose early, that weekday switches to single alarms for eight weeks. It repeats again once you open the app or answer any reminder. Without either for eight weeks, that one weekday goes quiet.
+- Android allows an app 500 alarms. Everybit stops at 50 reminded doses a day, which stays below that in every case.
+- The notification plugin keeps each coming reminder, with the medicine's name and dose, in the app's private storage in plain text, because it must show them while the app is closed. Android's own backup leaves that out.
+- A reminder can miss its time: the phone was off, or you flew east over it. The next sync shows it if the dose is still open and belongs to the current day. `ReminderAlarms.kt` finds these by reading what the notification plugin saved. Check it after updating that plugin.
+- `ReminderReceiver.kt`, the icon `ic_reminder` and the Dart function `rebuildReminders` are found by name. Rename them together.
+- After a restart, reminders start once you have unlocked the phone, because medicine names are not readable before that.

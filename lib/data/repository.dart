@@ -1,8 +1,10 @@
 import 'dart:math';
 
 import 'package:drift/drift.dart';
+import 'package:flutter/widgets.dart' show StringCharacters;
 
 import '../domain/day.dart';
+import '../domain/quick_items.dart';
 import '../domain/tracker_type.dart';
 import 'database.dart';
 
@@ -97,7 +99,8 @@ class Repository {
   });
 
   /// Saves changes to a tracker. Its type and unit are locked once it has
-  /// entries, because changing them would change what old numbers mean.
+  /// entries, because changing them would change what old numbers mean. Usuals
+  /// go when they no longer fit, so ask first ([usualsStillFit]).
   Future<void> updateTracker(Tracker old, TrackerDraft draft) =>
       db.transaction(() async {
         final d = await _checked(draft, old.id);
@@ -108,8 +111,7 @@ class Repository {
             'they are. Hide it and start a new one instead.',
           );
         }
-        if (d.type != old.type || d.unit != old.unit) {
-          // Saved usuals hold values in the old type and unit.
+        if (!usualsStillFit(old, d.type, d.unit)) {
           await (db.delete(
             db.usuals,
           )..where((u) => u.trackerId.equals(old.id))).go();
@@ -299,9 +301,12 @@ class Repository {
 
   // Usuals -----------------------------------------------------------------
 
-  Stream<List<Usual>> watchUsuals() => (db.select(
-    db.usuals,
-  )..orderBy([(u) => OrderingTerm(expression: u.createdAt)])).watch();
+  Stream<List<Usual>> watchUsuals() => _usualsInOrder().watch();
+  Future<List<Usual>> usuals() => _usualsInOrder().get();
+
+  SimpleSelectStatement<$UsualsTable, Usual> _usualsInOrder() =>
+      db.select(db.usuals)
+        ..orderBy([(u) => OrderingTerm(expression: u.createdAt)]);
 
   /// Returns null when this tracker already has exactly this usual.
   Future<Usual?> addUsual(
@@ -313,7 +318,7 @@ class Repository {
   }) async {
     checkValue(tracker.type, number, words);
     if (label.trim().isEmpty) throw InvalidValue('Give the usual a name.');
-    if (label.trim().length > 60) {
+    if (label.trim().characters.length > 60) {
       throw InvalidValue('Use a shorter name for the usual.');
     }
     final usual = Usual(
@@ -371,18 +376,23 @@ class Repository {
           .watchSingleOrNull()
           .map((s) => s == null ? null : DateTime.parse(s.value));
 
-  /// When the oldest entry still here was saved, or null with no entries.
-  Stream<DateTime?> watchFirstEntrySaved() {
-    final first = db.entries.createdAt.min();
-    return (db.selectOnly(db.entries)..addColumns([first])).watchSingle().map((
-      r,
-    ) {
-      final ms = r.read(first);
-      return ms == null
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
-    });
-  }
+  /// When the oldest thing still here that only a backup can bring back was
+  /// saved, or null when there is none.
+  Stream<DateTime?> watchFirstSaved() => db
+      .customSelect(
+        'SELECT min(at) AS first FROM ('
+        'SELECT min(created_at) AS at FROM entries UNION ALL '
+        'SELECT min(created_at) FROM medicines UNION ALL '
+        'SELECT min(created_at) FROM doses)',
+        readsFrom: {db.entries, db.medicines, db.doses},
+      )
+      .watchSingle()
+      .map((r) {
+        final ms = r.read<int?>('first');
+        return ms == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true);
+      });
 
   Future<void> setLastBackup(DateTime at) =>
       _set(_lastBackup, at.toUtc().toIso8601String());

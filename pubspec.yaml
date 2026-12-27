@@ -1,7 +1,7 @@
 name: everybit
 description: "Everybit: one private place to track whatever you choose about your health."
 publish_to: 'none'
-version: 0.1.1+2
+version: 0.2.1+4
 
 environment:
   sdk: ^3.14.4
@@ -21,6 +21,12 @@ dependencies:
   path_provider: ^2.1.5
   path: ^1.9.0
   intl: ^0.20.2
+  health: ^14.0.0
+  fl_chart: ^1.3.2
+  flutter_local_notifications: ^23.2.0
+  timezone: ^0.11.2
+  flutter_timezone: ^5.1.1
+  home_widget: ^0.11.0
 
 dev_dependencies:
   flutter_test:

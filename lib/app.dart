@@ -4,13 +4,25 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'domain/day.dart';
+import 'domain/explain.dart';
 import 'ui/add_screen.dart';
+import 'ui/connect_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
+import 'ui/explain_screen.dart';
+import 'ui/health_privacy.dart';
+import 'ui/health_providers.dart';
+import 'ui/home_screen_link.dart';
+import 'ui/medicine_form.dart';
+import 'ui/medicine_providers.dart';
+import 'ui/medicines_screen.dart';
+import 'ui/score_screen.dart';
+import 'ui/sleep_screen.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
 import 'ui/trackers_screen.dart';
+import 'ui/trends_screen.dart';
 
 class EverybitApp extends ConsumerStatefulWidget {
   const EverybitApp({super.key});
@@ -21,6 +33,23 @@ class EverybitApp extends ConsumerStatefulWidget {
 
 class _EverybitAppState extends ConsumerState<EverybitApp> {
   late final GoRouter _router = _buildRouter();
+
+  @override
+  void initState() {
+    super.initState();
+    // Fitbit data follows in the background. No screen waits for it.
+    ref.read(healthSyncProvider);
+    followReminders(ref, () {
+      if (_router.state.uri.path != '/medicines') {
+        _router.push('/medicines');
+      } else {
+        // A calendar or question over Medicines is about the day shown before.
+        _router.routerDelegate.navigatorKey.currentState?.popUntil(
+          (r) => r.settings is Page,
+        );
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -47,7 +76,7 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
           systemNavigationBarColor: Theme.of(context).colorScheme.surface,
           systemNavigationBarIconBrightness: icons,
         ),
-        child: child!,
+        child: HomeScreenLink(router: _router, child: child!),
       );
     },
   );
@@ -61,6 +90,7 @@ GoRouter _buildRouter() => GoRouter(
       branches: [
         for (final (path, screen) in const [
           ('/today', TodayScreen()),
+          ('/trends', TrendsScreen()),
           ('/trackers', TrackersScreen()),
           ('/data', DataScreen()),
         ])
@@ -81,10 +111,31 @@ GoRouter _buildRouter() => GoRouter(
       path: '/entry/:id',
       builder: (_, s) => EntryScreen.edit(entryId: s.pathParameters['id']!),
     ),
+    GoRoute(
+      path: '/sleep/:day',
+      builder: (_, s) =>
+          SleepScreen(day: LocalDay.parse(s.pathParameters['day']!)),
+    ),
+    GoRoute(path: '/score', builder: (_, _) => const ScoreScreen()),
     GoRoute(path: '/tracker', builder: (_, _) => const TrackerForm()),
     GoRoute(
       path: '/tracker/:id',
       builder: (_, s) => TrackerForm(trackerId: s.pathParameters['id']),
+    ),
+    GoRoute(
+      path: '/explain',
+      builder: (_, s) => ExplainScreen(topic: s.extra as ExplainTopic?),
+    ),
+    GoRoute(path: '/connect', builder: (_, _) => const ConnectScreen()),
+    GoRoute(
+      path: '/health-privacy',
+      builder: (_, _) => const HealthPrivacyScreen(),
+    ),
+    GoRoute(path: '/medicines', builder: (_, _) => const MedicinesScreen()),
+    GoRoute(path: '/medicine', builder: (_, _) => const MedicineForm()),
+    GoRoute(
+      path: '/medicine/:id',
+      builder: (_, s) => MedicineForm(medicineId: s.pathParameters['id']),
     ),
   ],
 );
@@ -99,7 +150,7 @@ class _Home extends StatelessWidget {
     // and never cover it.
     final button = switch (shell.currentIndex) {
       0 => ('Add', '/add'),
-      1 => ('New tracker', '/tracker'),
+      2 => ('New tracker', '/tracker'),
       _ => null,
     };
     return PopScope(
@@ -133,6 +184,10 @@ class _Home extends StatelessWidget {
               icon: Icon(Icons.today_outlined),
               selectedIcon: Icon(Icons.today),
               label: 'Today',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.show_chart),
+              label: 'Trends',
             ),
             NavigationDestination(
               icon: Icon(Icons.checklist),

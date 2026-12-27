@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../backup/backup_codec.dart';
 import '../backup/backup_service.dart';
 import 'common.dart';
+import 'health_section.dart';
+import 'medicine_providers.dart';
 import 'providers.dart';
 
 String _count(int n, String one, String many) =>
@@ -64,6 +66,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
   Future<void> _restore() => _run(() async {
     final messenger = ScaffoldMessenger.of(context);
     final service = ref.read(backupServiceProvider);
+    final phone = ref.read(remindersProvider);
     final file = await ref.read(backupFilesProvider).pick();
     if (file == null || !mounted) return;
     final backup = await showDialog<BackupContents>(
@@ -78,6 +81,12 @@ class _DataScreenState extends ConsumerState<DataScreen> {
     );
     if (backup == null || !mounted) return;
     final now = await ref.read(repositoryProvider).counts();
+    // An older backup may have no medicines, and then yours would go.
+    final mine = (await ref.read(medicineStoreProvider).medicines()).length;
+    final medicines = mine == 0 && backup.medicines.isEmpty
+        ? ''
+        : 'Medicines are replaced too: $mine now, '
+              '${backup.medicines.length} in the backup. ';
     if (!mounted) return;
     final made = backup.madeAt.toLocal();
     final sure = await showDialog<bool>(
@@ -92,6 +101,8 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           'It replaces the '
           '${_count(now.trackers, 'tracker', 'trackers')} and '
           '${_count(now.entries, 'entry', 'entries')} in the app now. '
+          '$medicines'
+          'Your usuals, score rules and saved answers are replaced too. '
           'You can’t undo this.',
         ),
         actions: [
@@ -112,8 +123,13 @@ class _DataScreenState extends ConsumerState<DataScreen> {
     await service.restore(backup);
     showMessage(
       messenger,
-      'Restored ${_count(backup.entries.length, 'entry', 'entries')}',
+      'Restored ${_count(backup.entries.length, 'entry', 'entries')}'
+      '${backup.medicines.isEmpty ? '' : ' and ${_count(backup.medicines.length, 'medicine', 'medicines')}'}',
     );
+    if (backup.medicines.any((m) => m.remind && !m.stopped)) {
+      await askToShowReminders(phone);
+      if (mounted) ref.invalidate(reminderAccessProvider);
+    }
   });
 
   @override
@@ -132,19 +148,11 @@ class _DataScreenState extends ConsumerState<DataScreen> {
         ),
         const SizedBox(height: 16),
         const Divider(),
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Row(
-            children: [
-              Expanded(child: Text('Your last backup', style: text.bodyLarge)),
-              Text(
-                last == null
-                    ? 'None yet'
-                    : '${formatDate(last)}, ${formatTime(context, last)}',
-                style: text.bodySmall,
-              ),
-            ],
-          ),
+        LabelRow(
+          'Your last backup',
+          last == null
+              ? 'None yet'
+              : '${formatDate(last)}, ${formatTime(context, last)}',
         ),
         const Divider(),
         const SizedBox(height: 20),
@@ -163,6 +171,8 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           'your password, so its contents stay private.',
           style: text.bodySmall,
         ),
+        const SizedBox(height: 32),
+        const HealthSection(),
       ],
     );
   }

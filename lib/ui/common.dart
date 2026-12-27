@@ -6,6 +6,8 @@ import '../domain/day.dart';
 import '../domain/tracker_type.dart';
 import 'theme.dart';
 
+export '../domain/quick_items.dart' show shorten;
+
 String formatTime(BuildContext context, DateTime wall) =>
     DateFormat(MediaQuery.alwaysUse24HourFormatOf(context) ? 'HH:mm' : 'h:mm a')
         .format(wall);
@@ -36,12 +38,6 @@ String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
   'Yesterday' => ' to yesterday',
   final name => ' to $name',
 };
-
-/// Long words cut to one line's worth, for messages and names of usuals.
-String shorten(String words) {
-  final line = words.trim().replaceAll(RegExp(r'\s+'), ' ').characters;
-  return line.length <= 40 ? '$line' : '${line.take(40).string.trimRight()}…';
-}
 
 /// Shows a short message, with Undo when the change can be taken back.
 void showMessage(
@@ -169,6 +165,107 @@ class TileGrid extends StatelessWidget {
   );
 }
 
+/// The day a screen shows, with arrows to the days beside it. Tapping the day
+/// itself opens a calendar, so that an old day is as near as yesterday.
+class DayRow extends StatelessWidget {
+  const DayRow({
+    super.key,
+    required this.label,
+    required this.day,
+    required this.today,
+    required this.onChanged,
+  });
+
+  final String label;
+  final LocalDay day;
+  final LocalDay today;
+  final ValueChanged<LocalDay> onChanged;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      IconButton(
+        tooltip: 'Previous day',
+        onPressed: () => onChanged(day.addDays(-1)),
+        icon: const Icon(Icons.chevron_left),
+      ),
+      Expanded(
+        child: Semantics(
+          button: true,
+          hint: 'Choose a day',
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: () async {
+              final picked = await pickDay(
+                context,
+                day,
+                today: today,
+                title: 'Choose a day',
+              );
+              if (picked != null && context.mounted) onChanged(picked);
+            },
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodyMedium,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    Icons.calendar_today_outlined,
+                    size: 14,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      IconButton(
+        tooltip: 'Next day',
+        onPressed: day.compareTo(today) >= 0
+            ? null
+            : () => onChanged(day.addDays(1)),
+        icon: const Icon(Icons.chevron_right),
+      ),
+    ],
+  );
+}
+
+/// Shows a calendar without the days still to come. Null if you cancel.
+Future<LocalDay?> pickDay(
+  BuildContext context,
+  LocalDay day, {
+  required LocalDay today,
+  required String title,
+}) async {
+  DateTime plain(LocalDay d) => DateTime(d.date.year, d.date.month, d.date.day);
+  final picked = await showDatePicker(
+    context: context,
+    initialDate: plain(day),
+    firstDate: DateTime(2000),
+    lastDate: plain(day.compareTo(today) > 0 ? day : today),
+    // Until 04:00 the phone is a date ahead.
+    currentDate: plain(today),
+    helpText: title,
+    // Typing a date would mean month first, unlike the rest of the app.
+    initialEntryMode: DatePickerEntryMode.calendarOnly,
+    // Larger than this, the days no longer fit side by side and lose a digit.
+    builder: (_, child) =>
+        MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: child!),
+  );
+  return picked == null
+      ? null
+      : LocalDay(picked.year, picked.month, picked.day);
+}
+
 /// Picks the day and the time of an entry.
 ///
 /// You choose the day it counts towards, then the clock time. A time before
@@ -249,20 +346,13 @@ class WhenField extends StatelessWidget {
       m.utc.isAfter(now.toUtc().add(const Duration(minutes: 1)));
 
   Future<void> _pickDay(BuildContext context, LocalDay today) async {
-    DateTime plain(LocalDay d) =>
-        DateTime(d.date.year, d.date.month, d.date.day);
-    final last = moment.day.compareTo(today) > 0 ? moment.day : today;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: plain(moment.day),
-      firstDate: DateTime(2000),
-      lastDate: plain(last),
-      helpText: 'Which day does it count towards?',
-      // Typing a date would mean month first, unlike the rest of the app.
-      initialEntryMode: DatePickerEntryMode.calendarOnly,
+    final day = await pickDay(
+      context,
+      moment.day,
+      today: today,
+      title: 'Which day does it count towards?',
     );
-    if (picked == null) return;
-    final day = LocalDay(picked.year, picked.month, picked.day);
+    if (day == null) return;
     if (day == moment.day) return; // "Now" stays "Now".
     onChanged(day.wallAt(moment.wall.hour, moment.wall.minute));
   }
@@ -358,4 +448,35 @@ class BottomButton extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// A name and its value side by side. Both wrap when the text is large.
+class LabelRow extends StatelessWidget {
+  const LabelRow(this.label, this.value, {super.key});
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: MergeSemantics(
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(child: Text(label, style: text.bodyLarge)),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                value,
+                textAlign: TextAlign.end,
+                style: text.bodySmall,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

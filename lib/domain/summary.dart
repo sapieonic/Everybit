@@ -43,19 +43,52 @@ class DaySummary {
     final over = total - tracker.goalValue!;
     return over > _margin ? over : 0;
   }
+
+  /// The day's result as Today and the home screen show it: the number, and
+  /// what follows it in smaller text.
+  (String, String?) get value {
+    switch (tracker.type) {
+      case TrackerType.amount:
+        var sum = total, goal = tracker.goalValue, unit = tracker.unit ?? '';
+        if (unit.toLowerCase() == 'ml' && (goal ?? sum) >= 1000) {
+          sum /= 1000;
+          goal = goal == null ? null : goal / 1000;
+          unit = 'L';
+        }
+        if (goal == null) {
+          return isEmpty ? ('–', null) : (formatNumber(sum), unit);
+        }
+        final word = tracker.goalKind == GoalKind.atMost ? 'of at most' : 'of';
+        return (
+          formatNumber(sum),
+          '$word ${formatNumber(goal)} $unit'.trimRight(),
+        );
+      case TrackerType.yesNo:
+        return (anyYes == null ? '–' : (anyYes! ? 'Yes' : 'No'), null);
+      case TrackerType.rating:
+        return isEmpty
+            ? ('–', null)
+            : (average!.toStringAsFixed(count == 1 ? 0 : 1), 'of 5');
+      case TrackerType.words:
+        return isEmpty ? ('–', null) : ('$count', 'logged');
+    }
+  }
 }
 
 final _number = NumberFormat('#,##0.##', 'en');
 
-String formatNumber(double v) => _number.format(v);
+String formatNumber(double v, [int decimals = 2]) => decimals == 2
+    ? _number.format(v)
+    : NumberFormat('#,##0.${'#' * decimals}', 'en').format(v);
 
 /// "250 ml", "1.5 L", "2 cup". Millilitres turn into litres from 1,000 up.
-String formatAmount(double v, String? unit) {
+String formatAmount(double v, String? unit, [int decimals = 2]) {
   final u = unit?.trim() ?? '';
   if (u.toLowerCase() == 'ml' && v >= 1000) {
-    return '${formatNumber(v / 1000)} L';
+    return '${formatNumber(v / 1000, decimals)} L';
   }
-  return u.isEmpty ? formatNumber(v) : '${formatNumber(v)} $u';
+  final number = formatNumber(v, decimals);
+  return u.isEmpty ? number : '$number $u';
 }
 
 /// A value as people read it, for lists and messages.

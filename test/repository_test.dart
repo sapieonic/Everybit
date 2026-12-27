@@ -218,6 +218,30 @@ void main() {
   });
 
   group('trackers', () {
+    test('usuals stay as long as they mean the same', () async {
+      final t = await repo.createTracker(
+        const TrackerDraft(name: 'Tea', type: TrackerType.amount),
+      );
+      await repo.addUsual(t, label: 'Big mug', number: 2);
+      Future<int> after(TrackerType type, [String? unit]) async {
+        await repo.updateTracker(
+          (await repo.trackers()).single,
+          TrackerDraft(name: 'Tea', type: type, unit: unit),
+        );
+        return (await repo.watchUsuals().first).length;
+      }
+
+      expect(await after(TrackerType.amount, 'cup'), 1);
+      expect(await after(TrackerType.amount, ' Cup '), 1);
+      expect(await after(TrackerType.amount, 'ml'), 0);
+      await repo.addUsual(
+        (await repo.trackers()).single,
+        label: 'Big mug',
+        number: 2,
+      );
+      expect(await after(TrackerType.rating), 0);
+    });
+
     test(
       'type and unit lock once there are entries, the rest does not',
       () async {

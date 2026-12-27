@@ -16,12 +16,15 @@ val keyProps = Properties().apply {
 
 android {
     namespace = "com.sapieonic.everybit"
-    compileSdk = flutter.compileSdkVersion
+    // The health package needs 37, which is newer than Flutter's own default.
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // Reminders use Java's newer date classes on older phones.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     defaultConfig {
@@ -74,4 +77,14 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    // Explain: Gemini Nano, which runs on the phone. See PhoneAi.kt.
+    implementation("com.google.mlkit:genai-prompt:1.0.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Writes test records, in development builds only. The same version as the
+    // health package uses.
+    debugImplementation("androidx.health.connect:connect-client:1.2.0-alpha06")
 }

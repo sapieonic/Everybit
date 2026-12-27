@@ -7,6 +7,10 @@ import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'day_line.dart';
+import 'health_providers.dart';
+import 'health_tiles.dart';
+import 'insight_providers.dart';
+import 'medicines_screen.dart';
 import 'providers.dart';
 import 'theme.dart';
 
@@ -28,33 +32,24 @@ class TodayScreen extends ConsumerWidget {
     if (day != today) ref.watch(dayEntriesProvider(day.addDays(1)));
     final text = Theme.of(context).textTheme;
     final isToday = day == today;
-    void show(int days) =>
-        ref.read(shownDayProvider.notifier).show(day.addDays(days));
+    // Fitbit data never holds up your own entries: it fills in when it's there.
+    final readings = ref.watch(dayReadingsProvider(day)).value;
+    final numbers = ref.watch(dayNumbersProvider(day)).value;
+    ref.watch(dayReadingsProvider(day.addDays(-1)));
+    ref.watch(dayNumbersProvider(day.addDays(-1)));
+    final synced = isToday ? ref.watch(healthLastSyncProvider).value : null;
 
-    final header = Row(
-      children: [
-        IconButton(
-          tooltip: 'Previous day',
-          onPressed: () => show(-1),
-          icon: const Icon(Icons.chevron_left),
-        ),
-        Expanded(
-          child: Text(
-            isToday
-                ? 'Today, ${formatDate(day.date, now: today.date)}'
-                : dayName(day, today) == 'Yesterday'
-                ? 'Yesterday, ${formatDate(day.date, now: today.date)}'
-                : formatDate(day.date, now: today.date),
-            textAlign: TextAlign.center,
-            style: text.bodyMedium,
-          ),
-        ),
-        IconButton(
-          tooltip: 'Next day',
-          onPressed: isToday ? null : () => show(1),
-          icon: const Icon(Icons.chevron_right),
-        ),
-      ],
+    final date = formatDate(day.date, now: today.date);
+    final header = DayRow(
+      label: isToday
+          ? 'Today, $date'
+                '${synced == null ? '' : '\n${syncedText(context, synced, ref.read(nowProvider)())}'}'
+          : dayName(day, today) == 'Yesterday'
+          ? 'Yesterday, $date'
+          : date,
+      day: day,
+      today: today,
+      onChanged: ref.read(shownDayProvider.notifier).show,
     );
     if (trackers == null || entries == null) {
       return ListView(padding: _padding, children: [header]);
@@ -75,6 +70,10 @@ class TodayScreen extends ConsumerWidget {
           headline(shown, entries.length, today: isToday),
           style: text.headlineSmall,
         ),
+        if (numbers != null && HealthTiles.hasAny(numbers)) ...[
+          const SizedBox(height: 10),
+          HealthTiles(day: day, numbers: numbers),
+        ],
         if (!isToday)
           Align(
             alignment: Alignment.centerLeft,
@@ -92,8 +91,9 @@ class TodayScreen extends ConsumerWidget {
             onTap: () => context.go('/data'),
           ),
         ],
+        MedicinesTile(day: day),
         const SizedBox(height: 16),
-        DayLine(summaries: all),
+        DayLine(summaries: all, readings: readings),
         const SizedBox(height: 12),
         for (final s in shown) ...[
           const Divider(),
@@ -122,8 +122,11 @@ class _SummaryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final (big, small) = _value();
+    final (big, small) = s.value;
     final below = _below();
+    // Words can be long, and are in full under Logged. A goal is shown nowhere
+    // else.
+    final short = s.tracker.type == TrackerType.words;
     return Semantics(
       button: true,
       hint: 'Add an entry',
@@ -142,8 +145,8 @@ class _SummaryRow extends StatelessWidget {
                       Text(
                         below,
                         style: text.bodySmall,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                        maxLines: short ? 1 : null,
+                        overflow: short ? TextOverflow.ellipsis : null,
                       ),
                   ],
                 ),
@@ -171,35 +174,6 @@ class _SummaryRow extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  (String, String?) _value() {
-    final t = s.tracker;
-    switch (t.type) {
-      case TrackerType.amount:
-        var total = s.total, goal = t.goalValue, unit = t.unit ?? '';
-        if (unit.toLowerCase() == 'ml' && (goal ?? total) >= 1000) {
-          total /= 1000;
-          goal = goal == null ? null : goal / 1000;
-          unit = 'L';
-        }
-        if (goal == null) {
-          return s.isEmpty ? ('–', null) : (formatNumber(total), unit);
-        }
-        final word = t.goalKind == GoalKind.atMost ? 'of at most' : 'of';
-        return (
-          formatNumber(total),
-          '$word ${formatNumber(goal)} $unit'.trimRight(),
-        );
-      case TrackerType.yesNo:
-        return (s.anyYes == null ? '–' : (s.anyYes! ? 'Yes' : 'No'), null);
-      case TrackerType.rating:
-        return s.isEmpty
-            ? ('–', null)
-            : (s.average!.toStringAsFixed(s.count == 1 ? 0 : 1), 'of 5');
-      case TrackerType.words:
-        return s.isEmpty ? ('–', null) : ('${s.count}', 'logged');
-    }
   }
 
   String? _below() {
