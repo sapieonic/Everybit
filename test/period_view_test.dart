@@ -172,7 +172,7 @@ void main() {
     await tap(tester, tab('Today'));
     expect(find.text('December 2026'), findsOneWidget);
     await tap(tester, tab('Today'));
-    expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
+    expect(find.text('Saturday 26 December'), findsOneWidget);
   });
 
   testWidgets('so does the switch, which says what is chosen', (tester) async {
@@ -187,7 +187,7 @@ void main() {
     await tap(tester, choice('Week'));
     expect(shown(tester), TodayView.week);
     await tap(tester, choice('Day'));
-    expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
+    expect(find.text('Saturday 26 December'), findsOneWidget);
     semantics.dispose();
   });
 
@@ -252,12 +252,12 @@ void main() {
     expect(find.text('November 2026'), findsOneWidget);
     // The other views stay around the same day.
     await tap(tester, choice('Day'));
-    expect(find.text('Thu 26 Nov'), findsOneWidget);
+    expect(find.text('Thursday 26 November'), findsOneWidget);
     await tap(tester, choice('Month'));
     await tap(tester, find.text('Back to this month'));
     expect(find.text('December 2026'), findsOneWidget);
     await tap(tester, choice('Day'));
-    expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
+    expect(find.text('Saturday 26 December'), findsOneWidget);
   });
 
   testWidgets('the date opens a calendar and shows the week of that day', (
@@ -326,11 +326,11 @@ void main() {
     expect(shown(tester), TodayView.week);
     await tap(tester, day('Tue 22 Dec'));
     expect(shown(tester), TodayView.day);
-    expect(find.text('Tue 22 Dec'), findsOneWidget);
+    expect(find.text('Tuesday 22 December'), findsOneWidget);
 
     await tap(tester, choice('Month'));
     await tap(tester, day('Thu 3 Dec'));
-    expect(find.text('Thu 3 Dec'), findsOneWidget);
+    expect(find.text('Thursday 3 December'), findsOneWidget);
     expect(shown(tester), TodayView.day);
 
     // The bars too.
@@ -341,7 +341,7 @@ void main() {
       Offset(chart.left + chart.width * 1.5 / 7, chart.top + 30),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Tue 22 Dec'), findsOneWidget);
+    expect(find.text('Tuesday 22 December'), findsOneWidget);
     semantics.dispose();
   });
 
@@ -523,7 +523,7 @@ void main() {
     await away(const Duration(minutes: 1));
     expect(shown(tester), TodayView.month);
     await away(const Duration(hours: 1));
-    expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
+    expect(find.text('Saturday 26 December'), findsOneWidget);
   });
 
   testWidgets('a reminder leaves the week as it was', (tester) async {
@@ -608,7 +608,7 @@ void main() {
     expect(find.text('Hardest day'), findsOneWidget);
     await tap(tester, find.text('Best day'));
     expect(shown(tester), TodayView.day);
-    expect(find.text('Tue 22 Dec'), findsOneWidget);
+    expect(find.text('Tuesday 22 December'), findsOneWidget);
     await back(tester);
     expect(shown(tester), TodayView.week);
   });
