@@ -33,10 +33,31 @@ Future<double?> askAboutValues(
     );
   }
   // Giving "1" a unit, or spelling it another way, changes no meaning.
-  if ((old.unit ?? '').isEmpty ||
-      (unit ?? '').isEmpty ||
-      sameUnit(old.unit, unit)) {
-    return 1;
+  if ((old.unit ?? '').isEmpty || sameUnit(old.unit, unit)) return 1;
+  // "250 ml" turned into "250" could be anything afterwards.
+  if ((unit ?? '').isEmpty) {
+    final one = entries.firstOrNull?.number ?? usuals.first.number!;
+    return showDialog<double>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove the unit?'),
+        content: Text(
+          'You already have ${_howMany(entries, usuals)}. '
+          '${formatAmount(one, old.unit)} becomes ${plainNumber(one)}, without '
+          'saying of what.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, 1.0),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
   }
   return showDialog<double>(
     context: context,

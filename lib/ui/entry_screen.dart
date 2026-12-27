@@ -297,7 +297,9 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(labelText: 'Note'),
             ),
-            if (t.type == TrackerType.words) ...[
+            // An entry keeps its tags when its tracker gets another type.
+            if (t.type == TrackerType.words ||
+                (_old?.tags.isNotEmpty ?? false)) ...[
               gap,
               TextField(
                 controller: _tags,

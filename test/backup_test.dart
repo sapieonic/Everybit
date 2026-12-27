@@ -102,6 +102,7 @@ Future<void> fill(Repository r) async {
     const TrackerDraft(
       name: 'Ate out',
       type: TrackerType.yesNo,
+      icon: 'pizza_from_a_newer_app',
       showOnToday: false,
     ),
   );

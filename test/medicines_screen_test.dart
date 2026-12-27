@@ -11,6 +11,7 @@ import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/platform/reminders.dart';
 import 'package:everybit/ui/medicine_providers.dart';
+import 'package:everybit/ui/day_hero.dart';
 import 'package:everybit/ui/medicines_screen.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tracker_icon.dart';
@@ -346,9 +347,9 @@ void main() {
       },
     );
     expect(find.text('Vitamin D was due at 09:00'), findsOneWidget);
+    // Before the button had a chance to go away.
     await tester.tap(taken);
-    await tester.pump(const Duration(milliseconds: 100));
-    if (taken.evaluate().isNotEmpty) await tester.tap(taken);
+    await tester.tap(taken);
     await tester.pumpAndSettle();
     expect(
       find.text('Vitamin D, due at 09:00, taken at 15:40'),
@@ -360,10 +361,49 @@ void main() {
     expect(taken, findsNothing);
     await tap(tester, find.text('Undo'));
     expect(find.text('0 of 3 taken today'), findsOneWidget);
-    // Nor is there one on an older day, where a tap can't mean now.
+  });
+
+  testWidgets('an older day has no button on Today, as a tap can’t mean now', (
+    tester,
+  ) async {
+    final buttons = find.descendant(
+      of: find.byType(MedicinesTile),
+      matching: find.byType(FilledButton),
+    );
+    await start(tester, before: () => add('Iron', ['09:00']));
+    expect(buttons, findsOneWidget);
     await tester.tap(find.byTooltip('Previous day'));
     await tester.pumpAndSettle();
-    expect(taken, findsNothing);
+    expect(find.text('0 of 1 taken'), findsOneWidget);
+    expect(buttons, findsNothing);
+  });
+
+  testWidgets('the arc on Today shows the next dose and says when it is', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final dose = find.descendant(
+      of: find.byType(DayHero),
+      matching: find.byIcon(Glyph.pill.icon),
+    );
+    final said = find.bySemanticsLabel(RegExp(r'Next dose at 21:00$'));
+    late Medicine iron;
+    await start(
+      tester,
+      before: () async => iron = await add('Iron', ['21:00']),
+    );
+    expect(dose, findsOneWidget);
+    expect(said, findsOneWidget);
+    await store.answer(
+      iron.id,
+      today,
+      const ClockTime(21, 0),
+      DoseStatus.skipped,
+    );
+    await tester.pumpAndSettle();
+    expect(dose, findsNothing);
+    expect(said, findsNothing);
+    semantics.dispose();
   });
 
   testWidgets('with two doses open, Today never guesses which one you took', (

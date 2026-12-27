@@ -12,9 +12,12 @@ import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/score.dart';
 import 'package:everybit/ui/charts.dart';
+import 'package:everybit/ui/day_hero.dart';
 import 'package:everybit/ui/day_line.dart';
 import 'package:everybit/ui/insight_providers.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/theme.dart';
+import 'package:everybit/ui/tracker_icon.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -186,6 +189,27 @@ void main() {
       );
       expect(find.text('8,214'), findsOneWidget);
       expect(find.text('steps so far'), findsOneWidget);
+      final arc = find.descendant(
+        of: find.byType(DayHero),
+        matching: find.byIcon(Glyph.glass.icon),
+      );
+      expect(arc, findsOneWidget);
+      final p = Palette.of(tester.element(arc));
+      final main = Theme.of(tester.element(arc)).colorScheme.primary;
+      expect(
+        find
+            .descendant(
+              of: find.byType(DayHero),
+              matching: find.byType(CustomPaint),
+            )
+            .first,
+        paints
+          ..arc(color: p.track)
+          ..arc(color: main)
+          ..arc(color: p[Hue.iris].deep)
+          ..circle(color: p.card)
+          ..circle(color: main),
+      );
       expect(find.textContaining('resting'), findsNothing);
       await tester.scrollUntilVisible(
         find.byType(DayLine),
@@ -200,6 +224,39 @@ void main() {
         'Times logged. Water: 09:00',
       );
       semantics.dispose();
+    });
+
+    testWidgets('after a flight west, the arc still goes by the clock', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        before: () async {
+          await repo.addStarters();
+          final [water, coffee, ...] = await repo.trackers();
+          // 14:00 in India, and then 11:00 in London.
+          for (final (t, hour, minutes) in [
+            (water, 14, 330),
+            (coffee, 11, 0),
+          ]) {
+            await repo.addEntry(
+              t,
+              at: Moment.fromWall(
+                today.wallAt(hour, 0),
+                Duration(minutes: minutes),
+              ),
+              number: 1,
+            );
+          }
+        },
+      );
+      Offset at(Glyph g) => tester.getCenter(
+        find.descendant(
+          of: find.byType(DayHero),
+          matching: find.byIcon(g.icon),
+        ),
+      );
+      expect(at(Glyph.coffee).dx, lessThan(at(Glyph.glass).dx - 32));
     });
 
     testWidgets('steps and heart rate open their own trend', (tester) async {

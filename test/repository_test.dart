@@ -235,7 +235,8 @@ void main() {
   });
 
   group('trackers', () {
-    Future<Tracker> only() async => (await repo.trackers()).single;
+    Future<Tracker> only([Repository? of]) async =>
+        (await (of ?? repo).trackers()).single;
 
     test('a new unit keeps the numbers or converts them, and can be '
         'undone', () async {
@@ -377,6 +378,53 @@ void main() {
         await expectLater(undo.undo(), throwsA(isA<InvalidValue>()));
         expect((await repo.trackers()).single, now);
       }
+    });
+
+    test('Undo refuses once an entry was edited, and never brings back a '
+        'deleted one', () async {
+      final repo = memoryRepo(now: ticking());
+      addTearDown(repo.db.close);
+      final w = await repo.createTracker(water);
+      final (a, _) = await repo.addEntry(
+        w,
+        at: at(2026, 12, 26, 9),
+        number: 250,
+      );
+      await repo.addEntry(w, at: at(2026, 12, 26, 10), number: 500);
+      const litres = TrackerDraft(
+        name: 'Water',
+        type: TrackerType.amount,
+        unit: 'L',
+      );
+      final undo = await repo.updateTracker(w, litres, factor: .001);
+      await repo.deleteEntry((await repo.entry(a.id))!);
+      final back = await undo.undo().then((_) => repo.entriesOn(day));
+      expect(back.map((e) => e.number), [500]);
+
+      final again = await repo.updateTracker(
+        await only(repo),
+        litres,
+        factor: .001,
+      );
+      final now = await only(repo);
+      final e = (await repo.entriesOn(day)).single;
+      await repo.editEntry(e, now, at: at(2026, 12, 26, 10), number: .75);
+      await expectLater(again.undo(), throwsA(isA<InvalidValue>()));
+      expect((await repo.entriesOn(day)).single.number, .75);
+    });
+
+    test('Undo never makes two trackers of one name, nor shows a hidden '
+        'one', () async {
+      final w = await repo.createTracker(water);
+      const renamed = TrackerDraft(name: 'Tea', type: TrackerType.amount);
+      final undo = await repo.updateTracker(w, renamed);
+      await repo.createTracker(water);
+      await expectLater(undo.undo(), throwsA(isA<InvalidValue>()));
+      final tea = (await repo.trackers()).firstWhere((t) => t.name == 'Tea');
+      await repo.setHidden(tea, true);
+      await undo.undo();
+      final old = (await repo.trackers()).firstWhere((t) => t.id == w.id);
+      expect((old.name, old.hidden), ('Water', true));
     });
 
     test('a screen that still has the old unit can’t save with it', () async {

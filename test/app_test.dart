@@ -865,6 +865,70 @@ void main() {
     expect((await repo.entriesOn(today)).single.number, 1.041666667);
   });
 
+  testWidgets('the goal follows the unit, a number just typed does not, and '
+      'an unknown icon stays', (tester) async {
+    await start(tester);
+    final chai = await repo.createTracker(
+      const TrackerDraft(
+        name: 'Chai',
+        type: TrackerType.amount,
+        unit: 'ml',
+        usualAmount: 250,
+        goalKind: GoalKind.atLeast,
+        goalValue: 2000,
+        icon: 'from_a_newer_app',
+      ),
+    );
+    await repo.addEntry(chai, at: Moment.fromLocal(now), number: 500);
+    await tester.pumpAndSettle();
+    await openTracker(tester, 'Chai');
+    await reach(tester, field('Unit'));
+    await tester.enterText(field('Unit'), 'L');
+    await tester.enterText(field('Usual amount'), '0.3');
+    await tap(tester, button('Save tracker'));
+    await tap(tester, button('Save'));
+    final t = await tracker('Chai');
+    expect((t.usualAmount, t.goalValue, t.icon), (.3, 2, 'from_a_newer_app'));
+    expect((await repo.entriesOn(today)).single.number, .5);
+  });
+
+  testWidgets('a unit is never taken away without a question', (tester) async {
+    await start(tester);
+    final water = await tracker('Water');
+    await repo.addEntry(water, at: Moment.fromLocal(now), number: 250);
+    await openTracker(tester, 'Water');
+    await reach(tester, field('Unit'));
+    await tester.enterText(field('Unit'), '');
+    await tap(tester, button('Save tracker'));
+    expect(find.textContaining('250 ml becomes 250'), findsOneWidget);
+    await tap(tester, find.text('Cancel').last);
+    expect((await tracker('Water')).unit, 'ml');
+    await tap(tester, button('Save tracker'));
+    await tap(tester, button('Remove'));
+    expect((await tracker('Water')).unit, isNull);
+    expect((await repo.entriesOn(today)).single.number, 250);
+  });
+
+  testWidgets('tags can go after words became an amount', (tester) async {
+    await start(tester);
+    final meals = await tracker('Meals');
+    final (e, _) = await repo.addEntry(
+      meals,
+      at: Moment.fromLocal(now),
+      words: '2',
+      tags: ['outside food'],
+    );
+    await repo.updateTracker(
+      meals,
+      const TrackerDraft(name: 'Meals', type: TrackerType.amount),
+    );
+    await tester.pumpAndSettle();
+    await reachAndTap(tester, find.text('Meals, 2'));
+    await tester.enterText(field('Tags'), '');
+    await tap(tester, button('Save'));
+    expect((await repo.entry(e.id))!.tags, isEmpty);
+  });
+
   testWidgets('a known unit converts the usual amount without a question', (
     tester,
   ) async {

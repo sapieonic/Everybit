@@ -507,7 +507,7 @@ sealed class Figure {
   Tracker? get tracker => null;
   FigureShape get shape => FigureShape.bars;
 
-  /// True when today isn't complete yet. It is then left out of every figure.
+  /// True when today isn't complete yet. This figure then leaves it out.
   bool get grows => true;
 
   double? _value(DailySummary d);
