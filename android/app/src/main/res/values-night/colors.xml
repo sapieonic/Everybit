@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="launch_background">#241119</color>
-    <color name="widget_page">#241119</color>
-    <color name="widget_ink">#FFE9DE</color>
-    <color name="widget_soft">#D3AEB0</color>
-    <color name="widget_sun">#4A1F2B</color>
-    <color name="widget_hot">#FF7D96</color>
-    <color name="widget_on_hot">#2B0F1C</color>
-    <color name="widget_pressed">#33FFE9DE</color>
+    <color name="launch_background">#0F1713</color>
+    <color name="widget_page">#1A2520</color>
+    <color name="widget_ink">#E8F1EB</color>
+    <color name="widget_soft">#A9BBB1</color>
+    <color name="widget_tint">#27443A</color>
+    <color name="widget_soft_on_tint">#A9BBB1</color>
+    <color name="widget_main">#8FD3B6</color>
+    <color name="widget_on_main">#07251A</color>
+    <color name="widget_pressed">#33E8F1EB</color>
 </resources>

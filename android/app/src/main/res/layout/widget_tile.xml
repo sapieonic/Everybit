@@ -26,6 +26,6 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:textColor="@color/widget_soft"
+        android:textColor="@color/widget_soft_on_tint"
         android:textSize="12sp"/>
 </LinearLayout>

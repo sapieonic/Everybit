@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="icon_background">#FFC3A0</color>
-    <color name="launch_background">#FFFFFF</color>
+    <color name="icon_background">#1B5E49</color>
+    <color name="launch_background">#EDF3EF</color>
     <!-- The widget on the home screen. The same colours as lib/ui/theme.dart. -->
     <color name="widget_page">#FFFFFF</color>
-    <color name="widget_ink">#2B0F1C</color>
-    <color name="widget_soft">#6D4A57</color>
-    <color name="widget_sun">#FFE1CF</color>
-    <color name="widget_hot">#C91744</color>
-    <color name="widget_on_hot">#FFFFFF</color>
-    <color name="widget_pressed">#332B0F1C</color>
+    <color name="widget_ink">#14231C</color>
+    <color name="widget_soft">#4A5C53</color>
+    <color name="widget_tint">#CFE4D8</color>
+    <color name="widget_soft_on_tint">#3B4D44</color>
+    <color name="widget_main">#1B5E49</color>
+    <color name="widget_on_main">#FFFFFF</color>
+    <color name="widget_pressed">#3314231C</color>
 </resources>
