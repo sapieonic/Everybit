@@ -6,6 +6,20 @@ import 'health.dart';
 import 'links.dart';
 import 'tracker_type.dart';
 
+/// A comparison that was asked for.
+typedef AskedLink = ({
+  LinkResult result,
+
+  /// The tracker or tag it is about.
+  String name,
+
+  /// Those that were named as well, and not compared.
+  List<String> others,
+
+  /// Whether the question plainly asks about the night after the habit.
+  bool isHabitFirst,
+});
+
 /// Answers a typed question such as "Do I sleep worse after outside food?"
 /// with the same comparison as Trends, or null if it isn't such a question.
 ///
@@ -14,7 +28,7 @@ import 'tracker_type.dart';
 /// after it.
 ///
 /// [days] must be in order without holes, and end on the current day.
-LinkResult? askedLink(
+AskedLink? askedLink(
   String question,
   List<DailySummary> days,
   List<Tracker> trackers, {
@@ -24,8 +38,9 @@ LinkResult? askedLink(
   final compares = asksForLink(question);
   final outcome = _outcome(q);
   if (outcome == null && !compares) return null;
+  final order = _orderIn(q, _names(days, trackers));
   // "Does sleep affect my mood?" is the other way round.
-  if (_isReversed(q, trackers)) return null;
+  if (order == _Order.nightFirst) return null;
   // "Is my mood better after lunch?" is about no night.
   if (outcome == null && RegExp(r'\b(better|worse)\b').hasMatch(q)) {
     return null;
@@ -46,9 +61,10 @@ LinkResult? askedLink(
 
   final named = [
     for (final t in trackers)
-      if (!t.hidden) (tracker: t, tag: null, score: howMuchNamed(q, t.name)),
+      if (!t.hidden)
+        (tracker: t, tag: null, name: t.name, score: howMuchNamed(q, t.name)),
     for (final tag in {for (final d in days) ...d.tags})
-      (tracker: null, tag: tag, score: howMuchNamed(q, tag)),
+      (tracker: null, tag: tag, name: tag, score: howMuchNamed(q, tag)),
   ].where((n) => n.score > 0).toList();
   if (named.isEmpty) return null;
   final best = named.reduce((a, b) => b.score > a.score ? b : a);
@@ -56,12 +72,27 @@ LinkResult? askedLink(
   if (outcome == null && named.where((n) => n.score == best.score).length > 1) {
     return null;
   }
-  LinkResult compare(Habit h) => findLink(
-    h,
-    outcome ?? DayMetric.asleepMinutes,
-    days,
-    trackers,
-    clock: clock,
+  // Only one can be compared. "Late coffee" doesn't name "Coffee" as well.
+  final words = nameWords(best.name);
+  final others = [
+    for (final n in named)
+      if (n.score == best.score &&
+          n.name.toLowerCase() != best.name.toLowerCase() &&
+          !words.containsAll(nameWords(n.name)) &&
+          !nameWords(n.name).containsAll(words))
+        n.name,
+  ];
+  AskedLink compare(Habit h) => (
+    result: findLink(
+      h,
+      outcome ?? DayMetric.asleepMinutes,
+      days,
+      trackers,
+      clock: clock,
+    ),
+    name: best.name,
+    others: others,
+    isHabitFirst: order == _Order.habitFirst,
   );
   final t = best.tracker;
   if (t == null) return compare(Habit.tag(best.tag!));
@@ -78,38 +109,93 @@ LinkResult? askedLink(
       }
       final any = compare(Habit.logged(t.id));
       // Logged nearly every day: then only the amount can tell days apart.
-      if (t.type == TrackerType.words || any.stillNeededWithout == 0) {
+      if (t.type == TrackerType.words || any.result.stillNeededWithout == 0) {
         return any;
       }
       return compare(Habit.atLeast(t.id, _usualAmount(t, days)));
   }
 }
 
-/// Whether [q] asks what sleep or the heart does to one of your [trackers].
-/// Trends only compares the night after something you logged.
-bool _isReversed(String q, List<Tracker> trackers) {
-  bool isTracker(String part) =>
-      trackers.any((t) => !t.hidden && howMuchNamed(part, t.name) > 0);
+/// Everything that can be compared with a night.
+Set<String> _names(List<DailySummary> days, List<Tracker> trackers) => {
+  for (final t in trackers)
+    if (!t.hidden) t.name,
+  for (final d in days) ...d.tags,
+};
+
+/// Whether [question] asks what sleep or the heart does to something you
+/// logged, such as "Do I get headaches when I sleep less?" Trends only compares
+/// the night after, and that would answer a different question.
+bool asksWhatNightDoes(
+  String question,
+  List<DailySummary> days,
+  List<Tracker> trackers,
+) =>
+    _orderIn(plainWords(question), _names(days, trackers)) == _Order.nightFirst;
+
+/// What a question takes for the cause of the other.
+enum _Order { habitFirst, nightFirst, unclear }
+
+_Order _orderIn(String q, Set<String> names) {
+  bool isHabit(String part) => names.any((n) => howMuchNamed(part, n) > 0);
+  bool isNight(String part) => _outcome(part) != null;
+
+  /// [cause] and [effect] as they stand in the question.
+  _Order? order(String cause, String effect) =>
+      isHabit(cause) && !isNight(cause) && isNight(effect)
+      ? _Order.habitFirst
+      : isNight(cause) && !isHabit(cause) && isHabit(effect)
+      ? _Order.nightFirst
+      : null;
+  (String, String) split(RegExpMatch m) =>
+      (q.substring(0, m.start), q.substring(m.end));
+
+  // "Is my headache caused by poor sleep?", "Does my mood depend on sleep?"
+  if (_passive.firstMatch(q) case final m?) {
+    final (effect, cause) = split(m);
+    if (order(cause, effect) case final o?) return o;
+  }
   if (_verb.firstMatch(q) case final m?) {
-    final (from, to) = (q.substring(0, m.start), q.substring(m.end));
-    if (_outcome(from) != null && !isTracker(from) && isTracker(to)) {
-      return true;
+    final (cause, effect) = split(m);
+    if (order(cause, effect) case final o?) return o;
+  }
+  for (final m in _condition.allMatches(q)) {
+    final (effect, cause) = split(m);
+    if (order(cause, effect) case final o?) return o;
+  }
+  // "After a bad night, do I drink more coffee?"
+  if (_firstCondition.firstMatch(q) case final m?) {
+    final words = q.substring(m.end).split(' ');
+    for (var i = 1; i < words.length; i++) {
+      final cause = words.take(i).join(' '), effect = words.skip(i).join(' ');
+      if (isHabit(cause) || isNight(cause)) {
+        return order(cause, effect) ?? _Order.unclear;
+      }
     }
   }
-  // "Is my mood better when I sleep more?"
-  if (_condition.firstMatch(q) case final m?) {
-    final (from, to) = (q.substring(0, m.start), q.substring(m.end));
-    return isTracker(from) && _outcome(from) == null && _outcome(to) != null;
-  }
-  return false;
+  return _Order.unclear;
 }
 
+final _passive = RegExp(
+  r'\b(caused|triggered|affected|influenced|changed|improved|raised|lowered|'
+  r'made (better|worse)|helped|hurt|explained) by\b|\bdepends? (up)?on\b|'
+  r'\b(a |the )?(result|effect|because) of\b',
+);
 final _verb = RegExp(
   r'\b(affect|impact|influence|change|lower|raise|cause|improve|help|hurt|'
-  r'make)(s|d|ed)?\b',
+  r'make|give|trigger|cost|ruin|reduce|increase|worsen|bring( on)?|lead to|'
+  r'result in|mean)(s|d|ed)?\b|\bleads to\b',
 );
+
+/// Not "coffee after 4 pm" or "after lunch", which say when you had it.
 final _condition = RegExp(
-  r'(?<=\b(is|was|are) my\b.*)\b(after|when|if|because of|on days with(out)?)\b',
+  r'\b(after|following|when|whenever|if|because( of)?|due to|from|since|'
+  r'with(out)?|on (days|nights)( (after|with(out)?|when|that))?)\b'
+  r'(?! (\d|(lunch|dinner|breakfast|noon|midnight)\b))',
+);
+final _firstCondition = RegExp(
+  r'^(so |and |do i |does it )?(after|following|when|whenever|if|on (days|'
+  r'nights) (after|with(out)?|when|that))\b',
 );
 
 /// The night or heart number that [q] names.

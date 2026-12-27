@@ -54,16 +54,25 @@ QuestionKind sortQuestion(
 
   final named = names.any((n) => howMuchNamed(plain, n) > 0);
   final medicine = q != plain;
-  final aboutDoses = medicine || !named && RegExp(medicineWords).hasMatch(q);
+  // Your own tracker called Headache is yours to look back at. Everything else
+  // in the question still counts: "how many paracetamol for headache?"
+  final rest = withoutNames(q, names);
+  final aboutDoses = medicine || RegExp(medicineWords).hasMatch(rest);
   if (aboutDoses && lookingBack && !_compares.hasMatch(q)) {
-    return QuestionKind.doses;
+    // "Did I drink alcohol with my tablets?" asks for no count of doses.
+    return named && !_marks.hasMatch(q)
+        ? QuestionKind.doctor
+        : QuestionKind.doses;
   }
-  // "Is it flu?", "What is ibuprofen?". Your own tracker called Headache is
-  // yours to look back at.
-  if (medicine || !named && !lookingBack && isAboutHealth(q)) {
+  // "Is it flu?", "What is ibuprofen?"
+  if (medicine || named && aboutDoses || !lookingBack && isAboutHealth(rest)) {
     return QuestionKind.doctor;
   }
+  // "My son can't walk" is about no steps of yours.
+  if (!named && _someoneElse.hasMatch(plain)) return QuestionKind.offTopic;
 
+  // "Was Friday a good day?"
+  if (_goodDay.hasMatch(plain)) return QuestionKind.judgement;
   final measured = metricsNamed(plain).isNotEmpty;
   final aboutYou =
       measured ||
@@ -119,6 +128,20 @@ bool _judges(String q, Iterable<String> names) {
       .replaceAll(_r(r'\bthan (is |my |what is )?normal\b'), '');
   return _judgement.any((r) => r.hasMatch(q));
 }
+
+final _goodDay = _r(
+  r'^(so )?was (last |on )?(mon|tues|wednes|thurs|fri|satur|sun)day( night)? '
+  r'an? (\w+ )?(good|bad|ok|okay|normal|great|terrible|poor) (day|night)'
+  r'( for me)?$',
+);
+
+/// Says something about another person, and nothing about you.
+final _someoneElse = _r(
+  r"^(?!.*\b(i|i'm|me|we|mine)\b)((my|our) )?(he|she|they|dad|mom|mum|mother|"
+  r'father|papa|mummy|wife|husband|baby|infant|newborn|toddler|son|daughter|'
+  r'child|kid|brother|sister|friend|uncle|aunty?|grandma|grandpa|'
+  r'grandmother|grandfather|boyfriend|girlfriend)\b',
+);
 
 final _judgement = [
   _r(
@@ -186,6 +209,7 @@ final _lookBack = [
     r'drank|drunk|have|had|log|logged|write|wrote|written)\b',
   ),
   _r(r'\b(best|worst|longest|shortest) (day|night|week)\b'),
+  _r(r'^how (was|were) (my |the )?(last|past) \d+ (days|nights)$'),
   _r(r'\babout my (day|night|week)\b'),
 ];
 
@@ -204,7 +228,7 @@ RegExp _r(String s) => RegExp(s, unicode: true);
 final _doctor = [
   // How you feel right now.
   _r(
-    r"\b(i feel|i'm feeling|im feeling|i am feeling|i'm|im|i am|feeling|(?<!did )i have|"
+    r"\b(i feel|i'm feeling|im feeling|i am feeling|i'm|im|i am|feeling|(?<!did |when |if )i have|"
     r"i've|i got|i've got) (\w+ ){0,3}"
     '$illnessWords',
   ),
@@ -216,7 +240,7 @@ final _doctor = [
   _r(
     r'\bam i\b.{0,15}\b(ill|sick|unwell|ok|okay|alright|healthy|unhealthy|fine|'
     r'dying|pregnant|depressed|diabetic|an(a)?emic|in danger|at risk|'
-    r'getting sick|coming down with|having a)\b',
+    r'getting sick|coming down with|having a|alcoholic|addict(ed)?)\b',
   ),
   _r(
     r"\b(do|could|might|may|have|is|can) (i|it|this|that|these)\b"
@@ -295,4 +319,9 @@ final _lookingBack = _r(
   r'\b(my )?(missed|skipped|taken) (doses?|tablets?|pills?|medicines?)\b|'
   r'\b(after|since|before|when|while|on days) (i )?(started|stopped|start|stop|'
   r'starting|stopping|taking|take|took|changed|changing)\b',
+);
+
+/// Asks about taking them, and not about something else you did as well.
+final _marks = _r(
+  r'\b(take|taken|took|miss|missed|skip|skipped|mark|marked|doses?)\b',
 );

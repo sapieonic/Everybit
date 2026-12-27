@@ -15,6 +15,7 @@ import 'meanings.dart';
 import 'metrics.dart';
 import 'statements.dart';
 import 'tracker_type.dart';
+import 'trends.dart';
 
 /// Everything saved that a question may need.
 class ExplainData {
@@ -66,8 +67,11 @@ class AboutDoses extends Reply {
 
 /// About your numbers, but in a way Explain has no sentences for.
 class NotCovered extends Reply {
-  const NotCovered(this.why);
+  const NotCovered(this.why, {this.isInTrends = false});
   final Uncovered why;
+
+  /// Whether Trends has what was asked about, so that it is worth opening.
+  final bool isInTrends;
 }
 
 enum Uncovered {
@@ -169,7 +173,28 @@ Reply replyTo(
   // Unless you keep it yourself, in a tracker of that name.
   if (_oxygen.hasMatch(named)) return const NotCovered(Uncovered.oxygen);
   final time = AskedTime.of(named, book.today);
-  if (time.isUnknown) return const NotCovered(Uncovered.time);
+  // Trends has no tags, no words and no oxygen.
+  NotCovered notCovered(Uncovered why) {
+    final inTrends = {
+      for (final m in metricsWithData(data.days, book.trackers))
+        switch (m) {
+          HealthTrend(:final metric) => HealthSubject(metric).id,
+          TrackerTrend(:final tracker) => TrackerSubject(tracker).id,
+        },
+    };
+    final asked = {
+      for (final s in own) s.id,
+      for (final m in metricsNamed(time.rest)) HealthSubject(m).id,
+    };
+    return NotCovered(
+      why,
+      isInTrends: asked.isEmpty
+          ? inTrends.isNotEmpty
+          : asked.any(inTrends.contains),
+    );
+  }
+
+  if (time.isUnknown) return notCovered(Uncovered.time);
   // Without the time, "the day before yesterday" isn't before anything.
   final q = time.rest;
 
@@ -178,11 +203,11 @@ Reply replyTo(
       ? askedLink(question, data.days, data.trackers, clock: clock)
       : null;
   if (link != null) {
-    final compared = topicFromLink(link, question: question);
+    final compared = topicFromLink(link.result, question: question);
     final asked = [
       for (final d in time.days)
         for (final x in _answer(book, [
-          HealthSubject(link.outcome),
+          HealthSubject(link.result.outcome),
         ], AskedTime.on(d)))
           x,
     ];
@@ -193,14 +218,24 @@ Reply replyTo(
           ...asked,
           if (!time.isNone && !time.lengths.contains(LinkResult.nights))
             _linkNote,
+          if (!link.isHabitFirst) _nightAfterNote,
           ...compared.statements,
+          if (link.others.isNotEmpty)
+            Statement(
+              subject: 'note',
+              period: 'others',
+              text:
+                  'This is only about “${link.name}”. Explain compares one '
+                  'thing at a time, so ask about '
+                  '${link.others.map((n) => '“$n”').join(' and ')} separately.',
+            ),
         ],
         facts: compared.facts,
       ),
       caveat: judges ? Caveat.judgement : null,
     );
   }
-  if (_search.hasMatch(q)) return const NotCovered(Uncovered.search);
+  if (_search.hasMatch(q)) return notCovered(Uncovered.search);
 
   // "What did I eat yesterday?"
   if (_meals.hasMatch(q)) {
@@ -246,7 +281,9 @@ Reply replyTo(
   if (subjects.isNotEmpty) {
     return say(
       subjects,
-      caveat: judges
+      caveat: asksWhatNightDoes(question, data.days, data.trackers)
+          ? Caveat.pair
+          : judges
           ? Caveat.judgement
           : _why.hasMatch(q)
           ? Caveat.cause
@@ -259,7 +296,7 @@ Reply replyTo(
   final asksAll =
       _everything.hasMatch(q) ||
       _everything.hasMatch(plainWords(question)) ||
-      time.days.isNotEmpty && _howWas.hasMatch(q) ||
+      !time.isNone && _howWas.hasMatch(q) ||
       judges && !time.isNone;
   if (judges && !asksAll) {
     return Said(
@@ -315,7 +352,7 @@ Reply replyTo(
               if (s is HealthSubject || starterNames.contains(s.name)) s,
           ]
         : const [],
-    (chosen) => say(chosen, byAi: true),
+    (chosen) => say(chosen, caveat: caveat, byAi: true),
   );
 }
 
@@ -326,6 +363,13 @@ const _linkNote = Statement(
   text:
       'One night or a few weeks can’t show whether two things go together, so '
       'this compares the last ${LinkResult.nights} days.',
+);
+
+/// For a question that doesn't plainly say which comes first.
+const _nightAfterNote = Statement(
+  subject: 'note',
+  period: 'order',
+  text: 'This looks at the night after, not the night before.',
 );
 
 const _wholeDayNote = Statement(
@@ -386,7 +430,7 @@ final _everything = RegExp(
 );
 
 /// What is left of "How was the day before yesterday?" without the time.
-final _howWas = RegExp(r'^how (was|did)( my| the| on|,)*( go)?$');
+final _howWas = RegExp(r'^how (was|were|did)( my| the| on|,)*( go)?$');
 
 final _why = RegExp(r"\b(why|reasons?|caus(e|es|ed|ing)|how come)\b");
 final _pairs = RegExp(
@@ -529,7 +573,8 @@ const starterNames = {'Water', 'Coffee', 'Meals', 'Mood'};
 /// Whether the AI may see [question]. Not with a word about medicine or
 /// illness, and not with a word from the name of a medicine, a tag or a tracker
 /// of yours. A word with one slip counts too, if the one in the name has at
-/// least three letters, and so does a longer or shorter form of it.
+/// least three letters, and so does another form of it. When unsure, it says
+/// no: tapping a topic works as well.
 bool mayAskAi(String question, ExplainData data) {
   if (isAboutHealth(question)) return false;
   final words = plainWords(question).split(' ');
@@ -538,19 +583,29 @@ bool mayAskAi(String question, ExplainData data) {
     // "T 4" for "T4", and "break up" for "breakup".
     for (var i = 1; i < words.length; i++) words[i - 1] + words[i],
   };
-  // "Travelling" for a tag called "travel".
-  bool starts(String a, String b) =>
-      min(a.length, b.length) >= 3 && (a.startsWith(b) || b.startsWith(a));
+  // "Travelling" for a tag called "travel", and "therapist" for "therapy".
+  bool alike(String a, String b) {
+    if (isFormOf(a, b)) return true;
+    final short = min(a.length, b.length), long = max(a.length, b.length);
+    var same = 0;
+    while (same < short && a[same] == b[same]) {
+      same++;
+    }
+    return same >= 3 && same == short || same >= 4 && long - same <= 4;
+  }
+
+  final all = nameWords(question, letters: true);
   bool names(String name) {
     final telling = tellingWords(name);
+    final whole = nameWords(name, letters: true);
     return telling.isEmpty
-        ? howMuchNamed(question, name) > 0
+        ? whole.isNotEmpty && all.containsAll(whole)
         : telling.any(
             (t) => asked.any(
               (a) =>
                   a == t ||
                   !isCommonWord(a) &&
-                      (sameWord(a, t, shortest: 3) || starts(a, t)),
+                      (sameWord(a, t, shortest: 3) || alike(a, t)),
             ),
           );
   }
