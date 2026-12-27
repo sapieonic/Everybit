@@ -782,7 +782,7 @@ void main() {
     for (final b in Brightness.values) {
       final theme = everybitTheme(b);
       final p = theme.extension<Palette>()!;
-      for (final behind in [theme.colorScheme.surface, p.sun]) {
+      for (final behind in [theme.colorScheme.surface, p.tint]) {
         final l = [
           theme.colorScheme.primary.computeLuminance() + .05,
           behind.computeLuminance() + .05,

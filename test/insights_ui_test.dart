@@ -670,6 +670,12 @@ void main() {
     await tester.pumpAndSettle();
     await tap(tester, find.text('Trends'));
     await tap(tester, find.text('See every day'));
+    // The list of days pushes the rest of the page far down.
+    await tester.scrollUntilVisible(
+      find.text('Change the rules'),
+      300,
+      scrollable: find.byType(Scrollable).hitTestable().first,
+    );
     await tap(tester, find.text('Change the rules'));
     for (final m in ['Exercise', 'Heart rate variability']) {
       await tap(tester, find.text(m));

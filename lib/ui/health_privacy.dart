@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'common.dart';
 import 'health_words.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
 /// Says what is read from Health Connect and what happens to it. Android also
 /// links here from its own permission screens.
@@ -11,22 +13,27 @@ class HealthPrivacyScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    Widget part(String title, String body) => Padding(
-      padding: const EdgeInsets.only(bottom: 20),
+    Widget part(String title, String body) => PlainCard(
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Semantics(header: true, child: Text(title, style: text.titleMedium)),
+          Semantics(
+            container: true,
+            header: true,
+            child: Text(title, style: text.titleMedium),
+          ),
           const SizedBox(height: 4),
-          Text(body, style: text.bodyMedium),
+          Text(body),
         ],
       ),
     );
+    const gap = SizedBox(height: TileGrid.gap);
     return Scaffold(
       appBar: AppBar(title: const Text('Your health data')),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: const EdgeInsets.fromLTRB(sides, 4, sides, 24),
           children: [
             part(
               'It stays on this phone',
@@ -36,40 +43,53 @@ class HealthPrivacyScreen extends StatelessWidget {
                   'widget shows, today’s sleep and steps, is also kept '
                   'unlocked in the app’s private storage.',
             ),
+            gap,
             part(
               'Everybit only reads',
               'It never changes, adds or deletes anything in Health Connect.',
             ),
+            gap,
             part(
               'What it is for',
               'To show your days, nights and trends next to what you log '
                   'yourself. Nothing else.',
             ),
-            Semantics(
-              header: true,
-              child: Text('What it can read', style: text.titleMedium),
+            const SectionTitle(
+              'What it can read',
+              detail: 'Only the kinds you allow:',
             ),
-            const SizedBox(height: 4),
-            Text('Only the kinds you allow:', style: text.bodyMedium),
-            const SizedBox(height: 8),
-            for (final kinds in kindGroups.values)
-              for (final k in kinds)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text.rich(
-                    TextSpan(
-                      text: k.label,
-                      children: [
-                        TextSpan(
-                          text: '\n${whatIsRead(k)}',
-                          style: text.bodySmall,
-                        ),
-                      ],
+            RowsCard(
+              rows: [
+                for (final kinds in kindGroups.values)
+                  for (final k in kinds)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
+                      child: Row(
+                        children: [
+                          TrackerIcon.glyph(glyphOfKind(k), size: 40),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text.rich(
+                              TextSpan(
+                                text: k.label,
+                                children: [
+                                  TextSpan(
+                                    text: '\n${whatIsRead(k)}',
+                                    style: text.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    style: text.bodyMedium,
-                  ),
-                ),
-            const SizedBox(height: 12),
+              ],
+            ),
+            gap,
             part(
               'You stay in charge',
               'You can switch off any kind in Health Connect at any time. What '
