@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../backup/backup_service.dart';
 import '../data/database.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/period.dart';
 import '../platform/backup_files.dart';
 
 /// Set in main.dart once the database is open.
@@ -87,12 +89,90 @@ class ReturnsNotifier extends Notifier<int> {
   }
 }
 
-/// The day shown on Today. Goes back to the current day whenever that changes,
-/// and when you return after a while.
-final shownDayProvider = NotifierProvider<ShownDayNotifier, LocalDay>(
-  ShownDayNotifier.new,
+/// How much time the Today tab shows at once.
+enum TodayView {
+  day('Day', null),
+  week('Week', PeriodKind.week),
+  month('Month', PeriodKind.month);
+
+  const TodayView(this.label, this.period);
+  final String label;
+  final PeriodKind? period;
+}
+
+/// What the Today tab shows: [day] itself, or the week or month around it.
+typedef TodayPage = ({TodayView view, LocalDay day});
+
+/// Goes back to the current day whenever that changes, and when you return
+/// after a while.
+final todayPageProvider = NotifierProvider<TodayPageNotifier, TodayPage>(
+  TodayPageNotifier.new,
 );
 
+class TodayPageNotifier extends Notifier<TodayPage> {
+  @override
+  TodayPage build() {
+    ref.watch(returnsProvider);
+    _before = null;
+    return (view: TodayView.day, day: ref.watch(todayProvider));
+  }
+
+  /// The week or month that the shown day was opened from.
+  TodayPage? _before;
+
+  /// Whether Back has a view to go to, rather than leaving the app.
+  bool get canGoBack => state.view != TodayView.day || _before != null;
+
+  /// From a day to the week or month you opened it from, and from there to
+  /// the day view.
+  void goBack() {
+    final before = _before;
+    before == null ? show(TodayView.day) : state = before;
+    _before = null;
+  }
+
+  LocalDay _notAfterToday(LocalDay day) {
+    final today = ref.read(todayProvider);
+    return day.compareTo(today) > 0 ? today : day;
+  }
+
+  /// Opens [day] in the day view.
+  void openDay(LocalDay day) {
+    _before = null;
+    state = (view: TodayView.day, day: _notAfterToday(day));
+  }
+
+  /// Opens a day of the week or month on the screen. Back returns there.
+  void openDayFromHere(LocalDay day) {
+    final here = state;
+    openDay(day);
+    _before = here;
+  }
+
+  /// Shows the same days in another view.
+  void show(TodayView view) {
+    _before = null;
+    state = (view: view, day: state.day);
+  }
+
+  /// Day, week, month, and day again.
+  void showNext() =>
+      show(TodayView.values[(state.view.index + 1) % TodayView.values.length]);
+
+  /// Stays in the same view.
+  void moveTo(LocalDay day) =>
+      state = (view: state.view, day: _notAfterToday(day));
+}
+
+/// The day that Add logs to: the one in the day view. A week or a month is no
+/// single day, so there it is the current one.
+final shownDayProvider = Provider<LocalDay>((ref) {
+  final page = ref.watch(todayPageProvider);
+  return page.view == TodayView.day ? page.day : ref.watch(todayProvider);
+});
+
+/// A day that a screen shows. Goes back to the current day like the one on
+/// Today does.
 class ShownDayNotifier extends Notifier<LocalDay> {
   @override
   LocalDay build() {
@@ -131,3 +211,9 @@ final backupDueProvider = Provider<bool>((ref) {
   final since = ref.watch(lastBackupProvider).value ?? first;
   return ref.read(nowProvider)().difference(since) >= const Duration(days: 7);
 });
+
+/// Reads [provider] before it is needed, and keeps it. Doesn't draw the screen
+/// again when it arrives, as nothing of it shows yet.
+void loadAhead(WidgetRef ref, ProviderListenable<Object?> provider) {
+  ref.watch(provider.select((_) => null));
+}

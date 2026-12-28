@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,11 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import '../data/database.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'day_line.dart';
 import 'providers.dart';
+import 'tracker_icon.dart';
 
 /// Adds an entry to a tracker, or edits one.
 class EntryScreen extends ConsumerStatefulWidget {
@@ -22,6 +23,8 @@ class EntryScreen extends ConsumerStatefulWidget {
 
   final String? trackerId;
   final String? entryId;
+
+  /// Null means now.
   final Moment? at;
 
   @override
@@ -63,11 +66,11 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         ? null
         : await repo.entry(widget.entryId!);
     final id = old?.trackerId ?? widget.trackerId;
-    final tracker = (await repo.trackers()).where((t) => t.id == id);
+    final tracker = id == null ? null : await repo.tracker(id);
     final known = await repo.knownTags();
     if (!mounted) return;
-    if (tracker.isEmpty) return setState(() => _missing = true);
-    setState(() => _fill(tracker.single, old, known));
+    if (tracker == null) return setState(() => _missing = true);
+    setState(() => _fill(tracker, old, known));
     _start = _state;
   }
 
@@ -81,7 +84,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       _tags.text = old.tags.join(', ');
       switch (t.type) {
         case TrackerType.amount:
-          _value.text = _plain(old.number!);
+          _value.text = plainNumber(old.number!);
         case TrackerType.words:
           _value.text = old.words!;
         case TrackerType.yesNo || TrackerType.rating:
@@ -90,13 +93,8 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       return;
     }
     _chosen = widget.at;
-    final day = ref.read(shownDayProvider);
-    if (_chosen == null && day != ref.read(todayProvider)) {
-      final now = _now;
-      _chosen = Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
-    }
     if (t.type == TrackerType.amount && t.usualAmount != null) {
-      _value.text = _plain(t.usualAmount!);
+      _value.text = plainNumber(t.usualAmount!);
       _value.selection = TextSelection(
         baseOffset: 0,
         extentOffset: _value.text.length,
@@ -104,10 +102,6 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     }
     if (t.type == TrackerType.yesNo) _choice = 1;
   }
-
-  /// Without thousands separators, so it can be typed over and read back.
-  static String _plain(double v) =>
-      v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
 
   @override
   void dispose() {
@@ -129,11 +123,10 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     final typed = _value.text;
     final number = switch (t.type) {
       TrackerType.words => null,
-      // An untouched value is kept exactly, however it was first saved.
-      TrackerType.amount =>
-        old != null && typed == _plain(old.number!)
-            ? old.number
-            : parseNumber(typed),
+      TrackerType.amount => parseNumber(
+        typed,
+        was: old == null ? t.usualAmount : old.number,
+      ),
       _ => _choice,
     };
     final words = t.type == TrackerType.words ? typed : null;
@@ -176,7 +169,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
         change,
         () => repo.addUsual(
           t,
-          label: name.isEmpty ? shorten(formatValue(t, number, words)) : name,
+          label: name.isEmpty ? shortValue(t, number, words) : name,
           number: number,
           words: words,
           tags: _tagList,
@@ -189,11 +182,36 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     context.pop();
     showMessage(
       messenger,
-      '${t.name}, ${shorten(formatValue(t, number, words))} '
+      '${t.name}, ${shortValue(t, number, words)} '
       '${old == null ? 'added' : 'saved'}'
       '${toDay(at.day, LocalDay.ofWall(_now))}',
       undo: undo,
     );
+  }
+
+  /// For its unit, its goal and so on. What you typed here stays, unless the
+  /// tracker asks for something else afterwards.
+  Future<void> _editTracker() async {
+    final before = _tracker!;
+    await context.push('/tracker/${before.id}');
+    if (!mounted) return;
+    final now = await ref.read(repositoryProvider).tracker(before.id);
+    if (!mounted) return;
+    if (now == null) return setState(() => _missing = true);
+    final untouched = _state == _start;
+    setState(() {
+      _tracker = now;
+      if (now.type != before.type ||
+          now.unit != before.unit ||
+          untouched && now.usualAmount != before.usualAmount) {
+        final chosen = _chosen;
+        _value.clear();
+        _choice = null;
+        _fill(now, null, _known);
+        _chosen = chosen;
+      }
+    });
+    if (untouched) _start = _state;
   }
 
   Future<void> _delete() async {
@@ -229,8 +247,20 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       busy: _busy,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(t.name),
+          title: Row(
+            children: [
+              TrackerIcon(t, size: 40),
+              const SizedBox(width: 12),
+              Flexible(child: Text(t.name)),
+            ],
+          ),
           actions: [
+            if (_old == null)
+              IconButton(
+                tooltip: 'Edit tracker',
+                icon: const Icon(Icons.edit_outlined),
+                onPressed: _busy ? null : _editTracker,
+              ),
             if (_old != null)
               IconButton(
                 tooltip: 'Delete entry',
@@ -244,7 +274,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
           onPressed: _busy ? null : _save,
         ),
         body: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+          padding: const EdgeInsets.fromLTRB(sides, 12, sides, 20),
           children: [
             _valueField(t),
             gap,
@@ -262,11 +292,11 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
             TextField(
               controller: _note,
               textCapitalization: TextCapitalization.sentences,
-              decoration: const InputDecoration(
-                labelText: 'Note, if you want one',
-              ),
+              decoration: const InputDecoration(labelText: 'Note'),
             ),
-            if (t.type == TrackerType.words) ...[
+            // An entry keeps its tags when its tracker gets another type.
+            if (t.type == TrackerType.words ||
+                (_old?.tags.isNotEmpty ?? false)) ...[
               gap,
               TextField(
                 controller: _tags,
@@ -274,12 +304,14 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
                   labelText: 'Tags',
                   hintText: 'outside food, travel',
                   helperText: 'Separate tags with commas',
+                  helperMaxLines: 2,
                 ),
               ),
               if (_known.isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
+                  runSpacing: 8,
                   children: [
                     for (final tag in _known)
                       ActionChip(
@@ -290,18 +322,25 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
                 ),
               ],
             ],
-            const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Keep as a usual'),
-              subtitle: Text(
-                'Log it with one tap from Add',
-                style: text.bodySmall,
+            gap,
+            PlainCard(
+              padding: EdgeInsets.zero,
+              child: SwitchListTile(
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                title: const Text('Keep as a usual'),
+                subtitle: Text(
+                  'Log it with one tap from Add',
+                  style: text.bodySmall,
+                ),
+                value: _saveUsual,
+                onChanged: _keepAsUsual,
               ),
-              value: _saveUsual,
-              onChanged: _keepAsUsual,
             ),
-            if (_saveUsual)
+            if (_saveUsual) ...[
+              const SizedBox(height: 14),
               TextField(
                 key: _usualNameKey,
                 controller: _usualName,
@@ -311,6 +350,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
                   hintText: 'Breakfast',
                 ),
               ),
+            ],
           ],
         ),
       ),
@@ -345,8 +385,8 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
     TrackerType.amount => TextField(
       controller: _value,
       autofocus: _old == null,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp('[0-9.,]'))],
+      keyboardType: decimalPad,
+      inputFormatters: [decimalInput],
       textInputAction: TextInputAction.done,
       onSubmitted: (_) => _save(),
       style: Theme.of(context).textTheme.headlineSmall,
@@ -365,10 +405,12 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _choices({for (var i = 1; i <= 5; i++) i: '$i'}),
-        const SizedBox(height: 4),
-        Text(
-          '1 is low, 5 is high',
-          style: Theme.of(context).textTheme.bodySmall,
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+          child: Text(
+            '1 is low, 5 is high',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ),
       ],
     ),
@@ -376,13 +418,11 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
 
   Widget _choices(Map<int, String> options) => Wrap(
     spacing: 8,
+    runSpacing: 8,
     children: [
       for (final MapEntry(:key, :value) in options.entries)
         ChoiceChip(
-          label: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            child: Text(value),
-          ),
+          label: Text(value),
           selected: _choice == key,
           onSelected: (_) => setState(() => _choice = key.toDouble()),
         ),

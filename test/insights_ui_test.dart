@@ -1,19 +1,21 @@
-import 'dart:io';
-
-import 'package:drift/drift.dart' show DatabaseConnection, Value;
-import 'package:drift/native.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/health_store.dart';
 import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/data/repository.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/score.dart';
 import 'package:everybit/ui/charts.dart';
+import 'package:everybit/ui/day_hero.dart';
+import 'package:everybit/ui/day_line.dart';
 import 'package:everybit/ui/insight_providers.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/theme.dart';
+import 'package:everybit/ui/tracker_icon.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,22 +23,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'sample_days.dart';
+import 'widget_helpers.dart';
 
 void main() {
   late Repository repo;
   late InsightsStore store;
-  final now = DateTime(2026, 12, 26, 15, 40);
+  final usualNow = DateTime(2026, 12, 26, 15, 40);
+  var now = usualNow;
+  setUp(() => now = usualNow);
   final today = LocalDay(2026, 12, 26);
 
-  setUpAll(() async {
-    final font = FontLoader('Lexend')
-      ..addFont(
-        File('assets/fonts/Lexend.ttf')
-            .readAsBytes()
-            .then((b) => ByteData.sublistView(b)),
-      );
-    await font.load();
-  });
+  setUpAll(loadFont);
 
   /// Tall by default, so that a whole list is built.
   Future<void> start(
@@ -52,15 +49,7 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = textScale;
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    repo = Repository(
-      EverybitDatabase(
-        DatabaseConnection(
-          NativeDatabase.memory(),
-          closeStreamsSynchronously: true,
-        ),
-      ),
-      now: () => now,
-    );
+    repo = widgetRepo(now: () => now);
     store = InsightsStore(repo.db);
     await before?.call();
     await tester.pumpWidget(
@@ -93,13 +82,6 @@ void main() {
     await tap(tester, find.text(option).last);
   }
 
-  Future<void> saveNumbers(LocalDay day, Map<DayMetric, double> numbers) =>
-      repo.db.batch(
-        (b) => b.insertAll(repo.db.healthDays, [
-          for (final MapEntry(key: metric, :value) in numbers.entries)
-            HealthDay(day: day, metric: metric, value: value),
-        ]),
-      );
   Future<void> saveRecords(List<HealthRecord> records) =>
       repo.db.batch((b) => b.insertAll(repo.db.healthRecords, records));
   Future<void> synced(DateTime at) => repo.db
@@ -123,15 +105,18 @@ void main() {
       .firstOrNull;
 
   group('Today', () {
-    testWidgets('shows nothing about Fitbit without Fitbit data', (
+    testWidgets('only offers to connect a Fitbit without Fitbit data', (
       tester,
     ) async {
       await start(tester, before: () => repo.addStarters());
-      expect(find.text('Today, Sat 26 Dec'), findsOneWidget);
-      expect(find.byType(Chip), findsNothing);
-      expect(find.byType(ActionChip), findsNothing);
-      expect(find.text('Heart rate'), findsNothing);
-      expect(find.text('10:00'), findsNothing);
+      expect(find.text('Saturday 26 December'), findsOneWidget);
+      expect(find.text('Today'), findsNWidgets(2)); // The day and the tab.
+      expect(find.textContaining('Connect your Fitbit'), findsOneWidget);
+      expect(find.text('Hour by hour'), findsNothing);
+      expect(find.textContaining('asleep'), findsNothing);
+      // An old day is not the place to ask.
+      await tap(tester, find.byTooltip('Previous day'));
+      expect(find.textContaining('Connect your Fitbit'), findsNothing);
     });
 
     testWidgets('puts entries and a full day of readings on one line', (
@@ -148,7 +133,7 @@ void main() {
             number: 250,
           );
           await synced(now);
-          await saveNumbers(today, {
+          await saveNumbers(repo, today, {
             DayMetric.asleepMinutes: 434,
             DayMetric.steps: 8214,
           });
@@ -173,10 +158,40 @@ void main() {
           ]);
         },
       );
-      expect(find.text('Today, Sat 26 Dec\nsynced 15:40'), findsOneWidget);
-      expect(find.textContaining('Slept 7 h 14 min'), findsOneWidget);
-      expect(find.text('8,214 steps'), findsOneWidget);
-      expect(find.textContaining('Resting'), findsNothing);
+      expect(find.text('Today, synced 15:40'), findsOneWidget);
+      expect(
+        spoken(tester, '7 h 14 min'),
+        '7 h 14 min asleep. From 23:10 to 06:52. 1 thing logged',
+      );
+      expect(find.text('8,214'), findsOneWidget);
+      expect(find.text('steps so far'), findsOneWidget);
+      final arc = find.descendant(
+        of: find.byType(DayHero),
+        matching: find.byIcon(Glyph.glass.icon),
+      );
+      expect(arc, findsOneWidget);
+      final p = Palette.of(tester.element(arc));
+      final main = Theme.of(tester.element(arc)).colorScheme.primary;
+      expect(
+        find
+            .descendant(
+              of: find.byType(DayHero),
+              matching: find.byType(CustomPaint),
+            )
+            .first,
+        paints
+          ..arc(color: p.track)
+          ..arc(color: main)
+          ..arc(color: p[Hue.iris].deep)
+          ..circle(color: p.card)
+          ..circle(color: main),
+      );
+      expect(find.textContaining('resting'), findsNothing);
+      await tester.scrollUntilVisible(
+        find.byType(DayLine),
+        200,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
       expect(
         spoken(tester, 'Asleep'),
         'Asleep 04:00 to 06:52. '
@@ -187,14 +202,83 @@ void main() {
       semantics.dispose();
     });
 
+    testWidgets('after a flight west, the arc still goes by the clock', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        before: () async {
+          await repo.addStarters();
+          final [water, coffee, ...] = await repo.trackers();
+          // 14:00 in India, and then 11:00 in London.
+          for (final (t, hour, minutes) in [
+            (water, 14, 330),
+            (coffee, 11, 0),
+          ]) {
+            await repo.addEntry(
+              t,
+              at: Moment.fromWall(
+                today.wallAt(hour, 0),
+                Duration(minutes: minutes),
+              ),
+              number: 1,
+            );
+          }
+        },
+      );
+      Offset at(Glyph g) => tester.getCenter(
+        find.descendant(
+          of: find.byType(DayHero),
+          matching: find.byIcon(g.icon),
+        ),
+      );
+      expect(at(Glyph.coffee).dx, lessThan(at(Glyph.glass).dx - 32));
+    });
+
+    testWidgets('steps and heart rate open their own trend', (tester) async {
+      final semantics = tester.ensureSemantics();
+      await start(
+        tester,
+        before: () async {
+          for (var d = 0; d < 20; d++) {
+            await saveNumbers(repo, today.addDays(-d), {
+              DayMetric.steps: 8000,
+              DayMetric.restingHeartRate: 60,
+            });
+          }
+        },
+      );
+      expect(
+        spoken(tester, 'Resting heart rate'),
+        'Resting heart rate 60 bpm, usually 60 bpm',
+      );
+      await tap(tester, find.text('steps so far'));
+      expect(find.textContaining('Steps:'), findsOneWidget);
+      await tap(tester, find.text('Today'));
+      await tap(tester, find.text('usually 60'));
+      expect(find.textContaining('Resting heart rate:'), findsOneWidget);
+      semantics.dispose();
+    });
+
+    testWidgets('after midnight the steps of the day are final', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        before: () async {
+          now = DateTime(2026, 12, 27, 1, 30);
+          await saveNumbers(repo, today, {DayMetric.steps: 8000});
+        },
+      );
+      expect(find.text('steps'), findsOneWidget);
+      expect(find.text('steps so far'), findsNothing);
+    });
+
     testWidgets('a sync on another day says which day', (tester) async {
       await start(tester, before: () => synced(DateTime(2026, 12, 25, 23, 5)));
-      expect(
-        find.text('Today, Sat 26 Dec\nsynced Fri 25 Dec, 23:05'),
-        findsOneWidget,
-      );
+      expect(find.text('Today, synced Fri 25 Dec, 23:05'), findsOneWidget);
       await tap(tester, find.byTooltip('Previous day'));
-      expect(find.text('Yesterday, Fri 25 Dec'), findsOneWidget);
+      expect(find.text('Friday 25 December'), findsOneWidget);
     });
 
     testWidgets('a reading that can’t be read leaves the entries alone', (
@@ -232,7 +316,7 @@ void main() {
       await start(
         tester,
         before: () async {
-          await saveNumbers(today, {
+          await saveNumbers(repo, today, {
             DayMetric.asleepMinutes: 434,
             DayMetric.breathing: 14.2,
           });
@@ -248,7 +332,7 @@ void main() {
           ]);
         },
       );
-      await tap(tester, find.textContaining('Slept'));
+      await tap(tester, find.text('asleep'));
       expect(find.text('Last night, to Sat 26 Dec'), findsOneWidget);
       expect(find.text('7 h 14 min'), findsOneWidget);
       expect(find.text('asleep, out of 7 h 42 min in bed'), findsOneWidget);
@@ -319,7 +403,7 @@ void main() {
       expect(find.text('Nothing to show yet'), findsOneWidget);
       expect(find.byType(TrendChart), findsNothing);
       expect(find.text('Set up a score'), findsNothing);
-      expect(find.widgetWithText(FilledButton, 'Add'), findsNothing);
+      expect(find.byType(FilledButton), findsNothing);
     });
 
     testWidgets('works with only your own entries', (tester) async {
@@ -409,7 +493,7 @@ void main() {
         tester,
         also: (_) async {
           for (var i = 2; i <= 28; i += 2) {
-            await saveNumbers(today.addDays(-i), {
+            await saveNumbers(repo, today.addDays(-i), {
               DayMetric.exerciseMinutes: 40,
             });
           }
@@ -545,6 +629,32 @@ void main() {
       expect(find.text('Water, 1.5 L or more'), findsOneWidget);
     });
 
+    testWidgets('a new unit reaches the amount, exactly', (tester) async {
+      await open(tester);
+      await choose(tester, 'Habit', 'Water');
+      await tap(tester, find.text('An amount'));
+      await tester.enterText(field('At least, over the whole day'), '500');
+      await tester.pumpAndSettle();
+      final w = (await repo.trackers()).firstWhere((t) => t.name == 'Water');
+      await repo.updateTracker(
+        w,
+        const TrackerDraft(
+          name: 'Water',
+          type: TrackerType.amount,
+          unit: 'glass',
+        ),
+        factor: 1 / 240,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(field('At least, over the whole day'))
+            .controller!
+            .text,
+        '2.083333333',
+      );
+    });
+
     testWidgets('broken saved choices fall back quietly', (tester) async {
       await open(
         tester,
@@ -634,7 +744,7 @@ void main() {
         s.trackers[0] = s.water.copyWith(name: 'Water from the kitchen tap');
         await s.saveTo(repo.db);
         await synced(DateTime(2026, 12, 25, 23, 5));
-        await saveNumbers(today.addDays(1), {});
+        await saveNumbers(repo, today.addDays(1), {});
         await saveRecords([
           healthRecord(
             HealthKind.sleep,
@@ -665,11 +775,20 @@ void main() {
         );
       },
     );
-    await tap(tester, find.textContaining('Slept'));
+    // The night stays on one line, and is larger than with normal text.
+    final night = find.textContaining(RegExp(r'^\d h \d+ min$')).first;
+    expect(tester.getSize(night).height, inInclusiveRange(50, 80));
+    await tap(tester, find.textContaining('asleep').first);
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tap(tester, find.text('Trends'));
     await tap(tester, find.text('See every day'));
+    // The list of days pushes the rest of the page far down.
+    await tester.scrollUntilVisible(
+      find.text('Change the rules'),
+      300,
+      scrollable: find.byType(Scrollable).hitTestable().first,
+    );
     await tap(tester, find.text('Change the rules'));
     for (final m in ['Exercise', 'Heart rate variability']) {
       await tap(tester, find.text(m));

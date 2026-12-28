@@ -5,13 +5,16 @@ import 'package:material_ui/material_ui.dart';
 import '../data/database.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
+import '../domain/units.dart';
 import 'common.dart';
 import 'providers.dart';
+import 'theme.dart';
+import 'tracker_icon.dart';
 
 /// "Amount in ml, at least 2 L a day".
 String describe(Tracker t) {
   final base = t.type == TrackerType.amount && t.unit != null
-      ? 'Amount in ${t.unit}'
+      ? 'Amount in ${unitFor(2, t.unit!)}'
       : t.type.label;
   final goal = t.goalKind == null
       ? ''
@@ -37,49 +40,88 @@ class TrackersScreen extends ConsumerWidget {
         if (t.hidden) t,
     ];
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+      padding: const EdgeInsets.fromLTRB(sides, 16, sides, belowList),
       children: [
-        Text('Trackers', style: text.headlineSmall),
-        const SizedBox(height: 12),
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Medicines'),
-          subtitle: Text('Doses, times and reminders', style: text.bodySmall),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => context.push('/medicines'),
+        const ScreenTitle('Trackers'),
+        Material(
+          color: Palette.of(context).tint,
+          borderRadius: BorderRadius.circular(24),
+          clipBehavior: Clip.antiAlias,
+          child: ListTile(
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 6,
+            ),
+            leading: const TrackerIcon.glyph(Glyph.pill),
+            title: WholeWords('Medicines', style: text.titleMedium),
+            subtitle: Text(
+              'Doses, times and reminders',
+              style: text.bodySmall?.copyWith(
+                color: Palette.of(context).softOnTint,
+              ),
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => context.push('/medicines'),
+          ),
         ),
+        const SizedBox(height: 12),
         if (active.isEmpty)
           const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
+            padding: EdgeInsets.all(4),
             child: Text('Make a tracker for anything you want to log.'),
-          ),
-        for (final t in active) ...[const Divider(), _row(context, ref, t)],
-        const Divider(),
+          )
+        else
+          RowsCard(rows: [for (final t in active) _row(context, ref, t)]),
+        const SizedBox(height: 14),
+        OutlinedButton.icon(
+          onPressed: () => context.push('/tracker'),
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('New tracker'),
+        ),
         if (hidden.isNotEmpty) ...[
-          const SizedBox(height: 28),
-          Text('Hidden', style: text.titleMedium),
-          Text('Their entries are kept.', style: text.bodySmall),
-          const SizedBox(height: 8),
-          for (final t in hidden) ...[const Divider(), _row(context, ref, t)],
-          const Divider(),
+          const SectionTitle('Hidden', detail: 'Their entries are kept.'),
+          RowsCard(rows: [for (final t in hidden) _row(context, ref, t)]),
         ],
       ],
     );
   }
 
-  Widget _row(BuildContext context, WidgetRef ref, Tracker t) => ListTile(
-    contentPadding: EdgeInsets.zero,
-    title: Text(t.name),
-    subtitle: Text(describe(t), style: Theme.of(context).textTheme.bodySmall),
-    onTap: () => context.push('/tracker/${t.id}'),
-    trailing: TextButton(
-      onPressed: () => _toggle(context, ref, t),
-      child: Text(
-        t.hidden ? 'Show' : 'Hide',
-        semanticsLabel: '${t.hidden ? 'Show' : 'Hide'} ${t.name}',
+  Widget _row(BuildContext context, WidgetRef ref, Tracker t) {
+    void edit() => context.push('/tracker/${t.id}');
+    return ListTile(
+      contentPadding: const EdgeInsets.only(left: 14, right: 4),
+      minTileHeight: 68,
+      leading: TrackerIcon(t),
+      title: WholeWords(t.name, style: Theme.of(context).textTheme.titleMedium),
+      subtitle: Text(describe(t), style: Theme.of(context).textTheme.bodySmall),
+      onTap: edit,
+      trailing: MenuAnchor(
+        // Above the tab bar, and above a message with Undo.
+        useRootOverlay: true,
+        menuChildren: [
+          MenuItemButton(
+            leadingIcon: const Icon(Icons.edit_outlined),
+            onPressed: edit,
+            child: const Text('Edit'),
+          ),
+          MenuItemButton(
+            leadingIcon: Icon(
+              t.hidden
+                  ? Icons.visibility_outlined
+                  : Icons.visibility_off_outlined,
+            ),
+            onPressed: () => _toggle(context, ref, t),
+            child: Text(t.hidden ? 'Show again' : 'Hide'),
+          ),
+        ],
+        builder: (_, menu, _) => IconButton(
+          tooltip: 'Edit or hide ${t.name}',
+          icon: const Icon(Icons.more_vert),
+          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Future<void> _toggle(BuildContext context, WidgetRef ref, Tracker t) async {
     final messenger = ScaffoldMessenger.of(context);

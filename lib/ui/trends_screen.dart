@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../domain/daily.dart';
+import '../domain/explain.dart';
 import '../domain/explain_topics.dart';
 import '../domain/health.dart';
 import '../domain/links.dart';
@@ -12,10 +13,12 @@ import '../domain/trends.dart';
 import 'charts.dart';
 import 'common.dart';
 import 'explain_button.dart';
+import 'health_words.dart';
 import 'insight_providers.dart';
 import 'link_section.dart';
 import 'providers.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
 /// Numbers over time, links between habits and nights, and your own score.
 class TrendsScreen extends ConsumerWidget {
@@ -39,54 +42,69 @@ class TrendsScreen extends ConsumerWidget {
     final metrics = metricsWithData(days, trackers);
     final measured = days.any((d) => d.health.isNotEmpty);
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      padding: const EdgeInsets.fromLTRB(sides, 16, sides, belowList),
       children: [
-        Text('Trends', style: text.headlineSmall),
-        const SizedBox(height: 12),
-        if (metrics.isEmpty) ...[
-          Text('Nothing to show yet', style: text.titleMedium),
-          const SizedBox(height: 6),
-          const Text(
-            'This is where you see how things change over time. Log a few '
-            'things each day, and each one gets its own line here.\n\n'
-            'Sleep, steps and heart rate join in once your Fitbit data is in '
-            'the app. Then you can also see whether a habit, such as a late '
-            'coffee, goes together with shorter nights. That takes '
-            '${LinkResult.needed} days with the habit and '
-            '${LinkResult.needed} without.',
-          ),
-        ] else ...[
+        const ScreenTitle('Trends'),
+        if (metrics.isEmpty)
+          PlainCard(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Nothing to show yet', style: text.titleMedium),
+                const SizedBox(height: 6),
+                const Text(
+                  'This is where you see how things change over time. Log a '
+                  'few things each day, and each one gets its own line '
+                  'here.\n\n'
+                  'Sleep, steps and heart rate join in once your Fitbit data '
+                  'is in the app. Then you can also see whether a habit, such '
+                  'as a late coffee, goes together with shorter nights. That '
+                  'takes ${LinkResult.needed} days with the habit and '
+                  '${LinkResult.needed} without.',
+                ),
+              ],
+            ),
+          )
+        else ...[
           _TrendSection(
             days: days,
             trackers: trackers,
             metrics: metrics,
             choice: trend,
           ),
-          const SizedBox(height: 32),
           if (measured)
             LinkSection(days: days, trackers: trackers, choice: link)
           else ...[
-            Text('Habits and nights', style: text.titleMedium),
-            const SizedBox(height: 6),
-            const Text(
-              'This compares your habits with your sleep and heart numbers. '
-              'There are none in the app yet.',
+            const SectionTitle('Habits and nights'),
+            const PlainCard(
+              padding: EdgeInsets.all(16),
+              child: Text(
+                'This compares your habits with your sleep and heart numbers. '
+                'There are none in the app yet.',
+              ),
             ),
           ],
-          if (measured || rules.on) ...[
-            const SizedBox(height: 32),
-            _ScoreSection(days: days, rules: rules),
-          ],
-          const SizedBox(height: 32),
-          OutlinedButton(
+          if (measured || rules.on) _ScoreSection(days: days, rules: rules),
+          const SizedBox(height: 22),
+          FilledButton(
             onPressed: () => context.push('/explain'),
-            child: const Text('Ask about your numbers'),
+            child: const Text(
+              'Ask about your numbers',
+              textAlign: TextAlign.center,
+            ),
           ),
         ],
       ],
     );
   }
 }
+
+/// The icon and the colour of what a trend shows.
+Glyph _glyphOf(TrendMetric metric) => switch (metric) {
+  HealthTrend(:final metric) => glyphOfMetric(metric),
+  TrackerTrend(:final tracker) => Glyph.ofTracker(tracker),
+};
 
 class _TrendSection extends ConsumerWidget {
   const _TrendSection({
@@ -102,30 +120,14 @@ class _TrendSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final text = Theme.of(context).textTheme;
     TrendMetric? find(String? id) =>
         metrics.where((m) => m.id == id).firstOrNull;
     final metric =
         find(choice.metricId) ??
         find(const HealthTrend(DayMetric.asleepMinutes).id) ??
         metrics.first;
-    final trend = Trend.of(metric, days, length: choice.length);
     void choose({String? metricId, int? length}) =>
-        trySaving(ScaffoldMessenger.of(context), () async {
-          await ref
-              .read(insightsStoreProvider)
-              .setPreference(
-                TrendChoice.key,
-                TrendChoice(
-                  metricId: metricId ?? metric.id,
-                  length: length ?? choice.length,
-                ).encode(),
-              );
-          return true;
-        });
-    final normal = metric is HealthTrend
-        ? NormalRange.before(days.last.day, days, metric.metric)
-        : null;
+        chooseTrend(context, ref, metricId ?? metric.id, length: length);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -133,11 +135,13 @@ class _TrendSection extends ConsumerWidget {
           label: 'What to show',
           value: metric.id,
           options: {for (final m in metrics) m.id: m.label},
+          glyphs: {for (final m in metrics) m.id: _glyphOf(m)},
           onChanged: (id) => choose(metricId: id),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 10),
         Wrap(
           spacing: 8,
+          runSpacing: 8,
           children: [
             for (final n in TrendChoice.lengths)
               ChoiceChip(
@@ -147,33 +151,122 @@ class _TrendSection extends ConsumerWidget {
               ),
           ],
         ),
-        const SizedBox(height: 16),
-        Text(trend.headline, style: text.titleLarge),
-        const SizedBox(height: 4),
-        Text(trend.detail, style: text.bodySmall),
-        if (trend.enoughToCompare)
-          ExplainButton(
-            () => topicFromTrend(metric, days, trackers, length: choice.length),
-          ),
-        if (trend.all.count > 0) ...[
-          const SizedBox(height: 16),
-          TrendChart(trend),
-          const SizedBox(height: 12),
-          AverageKey(trend.averageText, dashed: !metric.isYesNo),
-          if (normal != null) ...[
-            const SizedBox(height: 4),
-            Text(_normalText(metric, normal)),
-          ],
-          if (metric.growsDuringDay) ...[
-            const SizedBox(height: 4),
-            Text(
-              'Today isn’t in here yet, because it isn’t over.',
-              style: text.bodySmall,
-            ),
-          ],
-          _Numbers(trend),
-        ],
+        const SizedBox(height: 10),
+        _TrendCard(
+          trend: Trend.of(metric, days, length: choice.length),
+          hue: _glyphOf(metric).hue,
+          normal: metric is HealthTrend
+              ? NormalRange.before(days.last.day, days, metric.metric)
+              : null,
+          topic: () =>
+              topicFromTrend(metric, days, trackers, length: choice.length),
+        ),
       ],
+    );
+  }
+}
+
+/// What a number did over time: in words, as a line and, if you ask, day by
+/// day.
+class _TrendCard extends StatefulWidget {
+  const _TrendCard({
+    required this.trend,
+    required this.hue,
+    required this.normal,
+    required this.topic,
+  });
+  final Trend trend;
+  final Hue hue;
+  final NormalRange? normal;
+  final ExplainTopic Function() topic;
+
+  @override
+  State<_TrendCard> createState() => _TrendCardState();
+}
+
+class _TrendCardState extends State<_TrendCard> {
+  bool _everyDay = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final p = Palette.of(context);
+    final trend = widget.trend;
+    final metric = trend.metric;
+    final hasDays = trend.all.count > 0;
+    final buttons = [
+      if (trend.enoughToCompare) ExplainButton(widget.topic),
+      if (hasDays)
+        Semantics(
+          expanded: _everyDay,
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              side: BorderSide(color: p.edge),
+            ),
+            onPressed: () => setState(() => _everyDay = !_everyDay),
+            child: Text(
+              _everyDay ? 'Hide the days' : 'See every day',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+    ];
+    return PlainCard(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 14),
+      radius: 28,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(trend.headline, style: text.titleLarge),
+          const SizedBox(height: 4),
+          Text(trend.detail, style: text.bodySmall),
+          if (hasDays) ...[
+            const SizedBox(height: 18),
+            TrendChart(trend, hue: widget.hue, normal: widget.normal),
+            const SizedBox(height: 14),
+            ChartKey(
+              trend.averageText,
+              mark: metric.isYesNo ? null : ChartKey.dashes(p.soft),
+              isMain: true,
+            ),
+            if (widget.normal case final normal?) ...[
+              const SizedBox(height: 4),
+              ChartKey(
+                _normalText(metric, normal),
+                mark: ChartKey.band(p[widget.hue].pale),
+              ),
+            ],
+            if (metric.growsDuringDay) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Today isn’t in here yet, because it isn’t over.',
+                style: text.bodySmall,
+              ),
+            ],
+          ],
+          if (buttons.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            if (oneColumn(context))
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: 8,
+                children: buttons,
+              )
+            else
+              Row(
+                spacing: 8,
+                children: [for (final b in buttons) Expanded(child: b)],
+              ),
+          ],
+          if (hasDays && _everyDay) ...[
+            const SizedBox(height: 8),
+            _EveryDay(trend),
+          ],
+        ],
+      ),
     );
   }
 
@@ -189,8 +282,8 @@ class _TrendSection extends ConsumerWidget {
 }
 
 /// Every value in words, for when a line isn't enough.
-class _Numbers extends StatelessWidget {
-  const _Numbers(this.trend);
+class _EveryDay extends StatelessWidget {
+  const _EveryDay(this.trend);
   final Trend trend;
 
   @override
@@ -198,18 +291,12 @@ class _Numbers extends StatelessWidget {
     final small = Theme.of(context).textTheme.bodySmall;
     final now = trend.days.last.day.date;
     final m = trend.metric;
-    return ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      shape: const Border(),
-      title: Text(
-        'See every day',
-        style: Theme.of(context).textTheme.bodyMedium,
-      ),
+    return Column(
       children: [
-        for (final (i, d) in trend.days.indexed.toList().reversed)
+        for (final (i, d) in trend.days.indexed.toList().reversed) ...[
           MergeSemantics(
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
+              padding: const EdgeInsets.symmetric(vertical: 10),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -234,6 +321,8 @@ class _Numbers extends StatelessWidget {
               ),
             ),
           ),
+          if (i > 0) const Divider(),
+        ],
       ],
     );
   }
@@ -245,28 +334,39 @@ class _ScoreSection extends StatelessWidget {
   final ScoreRules rules;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SectionTitle('Your own score'),
+      PlainCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (rules.on)
+              ..._score(context)
+            else
+              const Text(
+                'One number from 0 to 100 for each day, by rules you choose, '
+                'such as hours slept and steps.',
+              ),
+            const SizedBox(height: 14),
+            OutlinedButton(
+              onPressed: () => context.push('/score'),
+              child: Text(
+                rules.on ? 'Change the rules' : 'Set up a score',
+                textAlign: TextAlign.center,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
+  );
+
+  List<Widget> _score(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final p = Palette.of(context);
-    void open() => context.push('/score');
-    if (!rules.on) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text('Your own score', style: text.titleMedium),
-          const SizedBox(height: 6),
-          const Text(
-            'One number from 0 to 100 for each day, by rules you choose, such '
-            'as hours slept and steps.',
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: open,
-            child: const Text('Set up a score', textAlign: TextAlign.center),
-          ),
-        ],
-      );
-    }
     final today = days.last.day;
     // Last night may not have synced yet.
     final now = Score.of(rules, days, today);
@@ -275,55 +375,44 @@ class _ScoreSection extends StatelessWidget {
     final score = useBefore ? before : now;
     final name = useBefore ? 'yesterday' : 'today';
     final shown = useBefore ? today.addDays(-1) : today;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Your own score', style: text.titleMedium),
-        const SizedBox(height: 6),
-        if (score.total case final total?) ...[
-          Text.rich(
-            TextSpan(
-              text: '$total',
-              style: text.displaySmall,
-              children: [
-                TextSpan(text: ' of 100 for $name', style: text.bodyMedium),
-              ],
-            ),
+    return [
+      if (score.total case final total?) ...[
+        Text.rich(
+          TextSpan(
+            text: '$total',
+            style: text.displaySmall,
+            children: [
+              TextSpan(text: '  of 100 for $name', style: text.bodyMedium),
+            ],
           ),
-          if (score.isPartial)
-            Text(
-              'Part of it is missing, so this counts only the rest.',
-              style: text.bodySmall,
-            ),
-        ] else
-          Text(
-            rules.parts.isEmpty
-                ? 'Choose at least one thing to count.'
-                : 'No score for today. Less than half of what you chose has '
-                      'what it needs.',
-          ),
-        const SizedBox(height: 8),
-        for (final s in score.parts)
-          LabelledBar(
-            name: s.part.measure.label,
-            below: s.detail,
-            value: s.counted ? '${s.points} of ${s.outOf}' : '–',
-            fraction: s.counted && s.outOf! > 0 ? s.points! / s.outOf! : null,
-            colour: p.violet,
-          ),
-        if (topicFromScore(score, shown, today) case final topic?)
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: ExplainButton(() => topic),
-          ),
-        const SizedBox(height: 8),
-        Text(ScoreRules.notGoogles, style: text.bodySmall),
-        const SizedBox(height: 12),
-        OutlinedButton(
-          onPressed: open,
-          child: const Text('Change the rules', textAlign: TextAlign.center),
         ),
+        if (score.isPartial)
+          Text(
+            'Part of it is missing, so this counts only the rest.',
+            style: text.bodySmall,
+          ),
+      ] else
+        Text(
+          rules.parts.isEmpty
+              ? 'Choose at least one thing to count.'
+              : 'No score for today. Less than half of what you chose has '
+                    'what it needs.',
+        ),
+      const SizedBox(height: 8),
+      for (final s in score.parts)
+        LabelledBar(
+          name: s.part.measure.label,
+          below: s.detail,
+          value: s.counted ? '${s.points} of ${s.outOf}' : '–',
+          fraction: s.counted && s.outOf! > 0 ? s.points! / s.outOf! : null,
+          colour: p[glyphOfMetric(s.part.measure.metric).hue].deep,
+        ),
+      const SizedBox(height: 8),
+      Text(ScoreRules.notGoogles, style: text.bodySmall),
+      if (topicFromScore(score, shown, today) case final topic?) ...[
+        const SizedBox(height: 14),
+        ExplainButton(() => topic),
       ],
-    );
+    ];
   }
 }

@@ -7,9 +7,10 @@ import '../domain/day_readings.dart';
 import '../domain/summary.dart';
 import 'common.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
-/// The day on one line, from 04:00 to 04:00: what your Fitbit measured on top,
-/// and below it a dot for each entry, one row per tracker.
+/// The day on one line, in a card, from 04:00 to 04:00: what your Fitbit
+/// measured on top, and below it a dot for each entry, one row per tracker.
 ///
 /// Heart rate and steps have a row each. In one row they would need two scales,
 /// and any likeness between the two shapes would be made up.
@@ -24,8 +25,7 @@ class DayLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
-    final hot = Theme.of(context).colorScheme.primary;
-    final colours = [p.violet, hot, p.apricot];
+    final night = p[Hue.iris].deep;
     final rows = summaries.where((s) => !s.isEmpty).toList();
     final r = readings;
     final measured = r != null && !r.isEmpty;
@@ -68,7 +68,7 @@ class DayLine extends StatelessWidget {
         children: [
           if (measured) ...[
             if (r.asleep.isNotEmpty)
-              lane('Asleep', null, _rowHeight, _Sleep(r.asleep, p.violet)),
+              lane('Asleep', null, _rowHeight, _Sleep(r.asleep, night)),
             if (r.latestHeart case final latest?)
               lane(
                 'Heart rate',
@@ -76,9 +76,9 @@ class DayLine extends StatelessWidget {
                 44 + label,
                 _Heart(
                   r,
-                  hot,
-                  p.violet,
-                  Theme.of(context).colorScheme.surface,
+                  p[Hue.rose].deep,
+                  night,
+                  p.card,
                   label,
                   _text('${latest.bpm.round()} bpm', small, scaler),
                 ),
@@ -91,8 +91,8 @@ class DayLine extends StatelessWidget {
                 _Steps(
                   r,
                   h,
-                  p.apricot,
-                  p.violet,
+                  p[Hue.coral].deep,
+                  night,
                   p.line,
                   label,
                   _text(formatNumber(_whole(r.stepsByHour[h]!)), small, scaler),
@@ -100,16 +100,14 @@ class DayLine extends StatelessWidget {
               ),
             const SizedBox(height: 4),
           ],
-          for (final (i, s) in rows.indexed)
+          for (final s in rows)
             Row(
               children: [
                 SizedBox(
                   width: _nameWidth,
-                  child: Text(
-                    s.tracker.name,
-                    style: small,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: WholeWords(s.tracker.name, style: small),
                   ),
                 ),
                 Expanded(
@@ -117,7 +115,7 @@ class DayLine extends StatelessWidget {
                     size: const Size.fromHeight(_rowHeight),
                     painter: _Dots(
                       [for (final e in s.entries) minuteOfDay(e) / _day],
-                      colours[i % colours.length],
+                      p[Glyph.ofTracker(s.tracker).hue].deep,
                       p.line,
                     ),
                   ),

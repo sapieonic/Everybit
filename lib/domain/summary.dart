@@ -2,6 +2,7 @@ import 'package:intl/intl.dart';
 
 import '../data/database.dart';
 import 'tracker_type.dart';
+import 'units.dart';
 
 /// One tracker's result for one day, worked out from that day's entries.
 class DaySummary {
@@ -17,11 +18,18 @@ class DaySummary {
   int get count => entries.length;
   bool get isEmpty => entries.isEmpty;
 
-  /// Sum of an amount tracker.
-  double get total => entries.fold(0, (sum, e) => sum + (e.number ?? 0));
+  /// What an amount tracker comes to: the sum, or for readings the latest one,
+  /// as two weighings don't add up.
+  double get total => !isReading(tracker.unit)
+      ? _sum
+      : isEmpty
+      ? 0
+      : entries.last.number ?? 0;
+
+  double get _sum => entries.fold(0, (sum, e) => sum + (e.number ?? 0));
 
   /// Average of a rating tracker, or null when nothing was logged.
-  double? get average => isEmpty ? null : total / count;
+  double? get average => isEmpty ? null : _sum / count;
 
   /// True if any yes was logged. Null when nothing was logged, because "not
   /// logged" and "no" are different things.
@@ -50,18 +58,20 @@ class DaySummary {
     switch (tracker.type) {
       case TrackerType.amount:
         var sum = total, goal = tracker.goalValue, unit = tracker.unit ?? '';
-        if (unit.toLowerCase() == 'ml' && (goal ?? sum) >= 1000) {
+        if (inLitres(unit, goal ?? sum)) {
           sum /= 1000;
           goal = goal == null ? null : goal / 1000;
           unit = 'L';
         }
         if (goal == null) {
-          return isEmpty ? ('–', null) : (formatNumber(sum), unit);
+          return isEmpty
+              ? ('–', null)
+              : (formatNumber(sum), unitFor(sum, unit));
         }
         final word = tracker.goalKind == GoalKind.atMost ? 'of at most' : 'of';
         return (
           formatNumber(sum),
-          '$word ${formatNumber(goal)} $unit'.trimRight(),
+          '$word ${formatNumber(goal)} ${unitFor(goal, unit)}'.trimRight(),
         );
       case TrackerType.yesNo:
         return (anyYes == null ? '–' : (anyYes! ? 'Yes' : 'No'), null);
@@ -81,14 +91,14 @@ String formatNumber(double v, [int decimals = 2]) => decimals == 2
     ? _number.format(v)
     : NumberFormat('#,##0.${'#' * decimals}', 'en').format(v);
 
-/// "250 ml", "1.5 L", "2 cup". Millilitres turn into litres from 1,000 up.
+/// "250 ml", "1.5 L", "2 cups". Millilitres turn into litres from 1,000 up.
 String formatAmount(double v, String? unit, [int decimals = 2]) {
   final u = unit?.trim() ?? '';
-  if (u.toLowerCase() == 'ml' && v >= 1000) {
+  if (inLitres(u, v)) {
     return '${formatNumber(v / 1000, decimals)} L';
   }
   final number = formatNumber(v, decimals);
-  return u.isEmpty ? number : '$number $u';
+  return u.isEmpty ? number : '$number ${unitFor(v, u)}';
 }
 
 /// A value as people read it, for lists and messages.
@@ -100,31 +110,21 @@ String formatValue(Tracker t, double? number, String? words) =>
       TrackerType.words => words ?? '',
     };
 
+/// A number exactly as it is, without thousands separators, so that it can be
+/// typed over and read back.
+String plainNumber(double v) =>
+    v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
+
 /// Reads what someone typed, such as "250", "1.5", ".5" or "2.", accepting a
 /// comma as the decimal point. "1,500" is refused rather than guessed at.
-double? parseNumber(String text) {
+///
+/// When the text is still [was], the number that the app filled in, that number
+/// is kept exactly. One that was converted can have more decimals than you may
+/// type.
+double? parseNumber(String text, {double? was, int decimals = 2}) {
   final t = text.trim();
-  if (!RegExp(r'^(\d+([.,]\d{0,2})?|[.,]\d{1,2})$').hasMatch(t)) return null;
+  if (was != null && t == plainNumber(was)) return was;
+  final fits = RegExp('^(\\d+([.,]\\d{0,$decimals})?|[.,]\\d{1,$decimals})\$');
+  if (!fits.hasMatch(t)) return null;
   return double.tryParse(t.replaceAll(',', '.'));
-}
-
-/// The line at the top of Today.
-String headline(
-  List<DaySummary> summaries,
-  int entryCount, {
-  bool today = true,
-}) {
-  final togo = [
-    for (final s in summaries)
-      if ((s.stillToGo ?? 0) > 0)
-        '${formatAmount(s.stillToGo!, s.tracker.unit)} of ${s.tracker.name.toLowerCase()}',
-  ];
-  if (today && togo.isNotEmpty) return '${togo.take(2).join(' and ')} to go';
-  if (entryCount == 0) {
-    return today ? 'Nothing logged yet today' : 'Nothing logged this day';
-  }
-  final things = entryCount == 1
-      ? '1 thing logged'
-      : '$entryCount things logged';
-  return today ? '$things today' : things;
 }

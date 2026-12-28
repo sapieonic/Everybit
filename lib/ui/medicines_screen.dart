@@ -10,6 +10,7 @@ import 'common.dart';
 import 'medicine_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
 /// "1 of 2 taken today", for the top of Medicines and the tile on Today.
 String takenLine(List<DueDose> doses, {required bool today}) {
@@ -42,34 +43,158 @@ String describeTimes(BuildContext context, List<ClockTime> times) {
 String formatClock(BuildContext context, ClockTime t) =>
     formatTime(context, DateTime.utc(2000, 1, 1, t.hour, t.minute));
 
-/// The way in from Today. Takes no space until there is a medicine.
-class MedicinesTile extends ConsumerWidget {
+/// The way in from Today, with a button for a dose that is due. Takes no space
+/// until there is a medicine.
+class MedicinesTile extends ConsumerStatefulWidget {
   const MedicinesTile({super.key, required this.day});
   final LocalDay day;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MedicinesTile> createState() => _MedicinesTileState();
+}
+
+class _MedicinesTileState extends ConsumerState<MedicinesTile> {
+  DateTime? _tapped;
+
+  /// How early a dose can be marked from Today.
+  static const _early = Duration(hours: 1);
+
+  @override
+  Widget build(BuildContext context) {
+    final day = widget.day;
     final medicines = ref.watch(medicinesProvider).value;
     final doses = ref.watch(dayDosesProvider(day));
     if (medicines == null || doses == null) return const SizedBox();
     if (doses.isEmpty && medicines.every((m) => m.stopped)) {
       return const SizedBox();
     }
+    final today = day == ref.watch(todayProvider);
+    final next = today
+        ? doses.where((d) => d.answer == null).firstOrNull
+        : null;
+    // Only a dose that can't be mixed up with another gets a button: with the
+    // morning and the evening one both open, a tap would have to guess, and a
+    // second tap on the same spot would mark the other.
+    final soon = ref.watch(minuteProvider).add(_early);
+    final open = [
+      if (today)
+        for (final d in doses)
+          if (d.answer == null && d.wall.isBefore(soon)) d,
+    ];
+    final late = open.where((d) => d.state == DoseState.due).length;
+    final detail = [
+      if (ref.watch(remindersBlockedProvider)) 'Your phone blocks reminders',
+      if (late > 1)
+        '$late doses not marked yet'
+      else if (next != null)
+        next.state == DoseState.due
+            ? '${next.medicine.name} was due at ${formatClock(context, next.due)}'
+            : 'Next is ${next.medicine.name} at '
+                  '${formatClock(context, next.due)}',
+    ].join('\n');
+
+    final p = Palette.of(context);
+    final text = Theme.of(context).textTheme;
+    final wide = oneColumn(context);
+    final button = open.length != 1
+        ? null
+        : FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(72, 48)),
+            onPressed: () => _take(open.single),
+            child: Text(
+              'Taken',
+              semanticsLabel: 'Mark ${open.single.medicine.name} as taken',
+            ),
+          );
     return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Tile(
-        title: 'Medicines',
-        detail:
-            takenLine(doses, today: day == ref.watch(todayProvider)) +
-            (ref.watch(remindersBlockedProvider)
-                ? '\nYour phone blocks reminders'
-                : ''),
-        onTap: () {
-          ref.read(medicineDayProvider.notifier).show(day);
-          context.push('/medicines');
-        },
+      padding: const EdgeInsets.only(top: TileGrid.gap),
+      child: Material(
+        color: p.tint,
+        borderRadius: BorderRadius.circular(24),
+        clipBehavior: Clip.antiAlias,
+        child: Semantics(
+          container: true,
+          button: true,
+          hint: 'Open Medicines',
+          child: InkWell(
+            onTap: () {
+              ref.read(medicineDayProvider.notifier).show(day);
+              context.push('/medicines');
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      const TrackerIcon.glyph(Glyph.pill, size: 48),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              takenLine(doses, today: today),
+                              semanticsLabel:
+                                  'Medicines, ${takenLine(doses, today: today)}',
+                              style: text.titleMedium,
+                            ),
+                            if (detail.isNotEmpty)
+                              Text(
+                                detail,
+                                style: text.bodySmall?.copyWith(
+                                  color: p.softOnTint,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (button == null)
+                        const Icon(Icons.chevron_right_rounded)
+                      else if (!wide) ...[
+                        const SizedBox(width: 8),
+                        button,
+                      ],
+                    ],
+                  ),
+                  if (button != null && wide) ...[
+                    const SizedBox(height: 10),
+                    button,
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
     );
+  }
+
+  Future<void> _take(DueDose dose) async {
+    // A shaky double tap must leave an Undo that takes the mark back.
+    final now = ref.read(nowProvider)();
+    if (_tapped != null &&
+        now.difference(_tapped!) < const Duration(milliseconds: 800)) {
+      return;
+    }
+    _tapped = now;
+    final messenger = ScaffoldMessenger.of(context);
+    final time = formatTime(context, Moment.fromLocal(now).wall);
+    final due = formatClock(context, dose.due);
+    final undo = await trySaving(
+      messenger,
+      () => ref
+          .read(medicineStoreProvider)
+          .answer(dose.medicine.id, dose.day, dose.due, DoseStatus.taken),
+    );
+    if (undo != null) {
+      showMessage(
+        messenger,
+        '${shorten(dose.medicine.name)}, due at $due, taken at $time',
+        undo: undo,
+      );
+    }
   }
 }
 
@@ -85,7 +210,7 @@ class MedicinesScreen extends ConsumerWidget {
     final doses = ref.watch(dayDosesProvider(day));
     // The day before is loaded ahead, so the arrow doesn't flash an empty
     // screen.
-    ref.watch(dayDosesProvider(day.addDays(-1)));
+    loadAhead(ref, dayDosesProvider(day.addDays(-1)));
     final ready = medicines != null && schedules != null && doses != null;
     return Scaffold(
       appBar: AppBar(title: const Text('Medicines')),
@@ -96,27 +221,32 @@ class MedicinesScreen extends ConsumerWidget {
       body: !ready
           ? null
           : ListView(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+              padding: const EdgeInsets.fromLTRB(sides, 0, sides, 20),
               children: medicines.isEmpty
                   ? _empty(context)
                   : [
                       const _ReminderNotice(),
                       _DayPicker(day: day, today: today),
-                      const SizedBox(height: 4),
-                      Text(
-                        takenLine(doses, today: day == today),
-                        style: Theme.of(context).textTheme.headlineSmall,
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
+                        child: Text(
+                          takenLine(doses, today: day == today),
+                          style: Theme.of(context).textTheme.headlineSmall,
+                        ),
                       ),
-                      const SizedBox(height: 12),
-                      for (final d in doses) ...[
-                        const Divider(),
-                        _DoseRow(d, today: today),
+                      if (doses.isNotEmpty) ...[
+                        RowsCard(
+                          rows: [
+                            for (final d in doses) _DoseRow(d, today: today),
+                          ],
+                        ),
+                        const SizedBox(height: TileGrid.gap),
                       ],
-                      const Divider(),
                       const _LastDays(),
-                      const Divider(),
-                      const SizedBox(height: 14),
-                      const _Promise(),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(4, 12, 4, 0),
+                        child: _Promise(),
+                      ),
                       ..._list(context, medicines, schedules),
                     ],
             ),
@@ -124,18 +254,27 @@ class MedicinesScreen extends ConsumerWidget {
   }
 
   List<Widget> _empty(BuildContext context) => [
-    const SizedBox(height: 12),
-    Text(
-      'Keep track of your medicines',
-      style: Theme.of(context).textTheme.headlineSmall,
+    PlainCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const TrackerIcon.glyph(Glyph.pill, size: 48),
+          const SizedBox(height: 14),
+          Text(
+            'Keep track of your medicines',
+            style: Theme.of(context).textTheme.headlineSmall,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Add what you take and when. You can then mark each dose as taken '
+            'or skipped, and get a reminder when it’s time.',
+          ),
+          const SizedBox(height: 12),
+          const _Promise(),
+        ],
+      ),
     ),
-    const SizedBox(height: 12),
-    const Text(
-      'Add what you take and when. You can then mark each dose as taken or '
-      'skipped, and get a reminder when it’s time.',
-    ),
-    const SizedBox(height: 12),
-    const _Promise(),
   ];
 
   List<Widget> _list(
@@ -149,7 +288,11 @@ class MedicinesScreen extends ConsumerWidget {
         schedules.where((s) => s.medicineId == m.id),
       );
       return ListTile(
-        contentPadding: EdgeInsets.zero,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+        leading: TrackerIcon.glyph(
+          Glyph.pill,
+          hue: m.stopped ? Hue.stone : null,
+        ),
         title: Text(m.name),
         subtitle: Text(
           [
@@ -174,19 +317,12 @@ class MedicinesScreen extends ConsumerWidget {
     final stopped = medicines.where((m) => m.stopped);
     return [
       if (running.isNotEmpty) ...[
-        const SizedBox(height: 28),
-        Text('Your medicines', style: text.titleMedium),
-        const SizedBox(height: 8),
-        for (final m in running) ...[const Divider(), row(m)],
-        const Divider(),
+        const SectionTitle('Your medicines'),
+        RowsCard(rows: [for (final m in running) row(m)]),
       ],
       if (stopped.isNotEmpty) ...[
-        const SizedBox(height: 28),
-        Text('Stopped', style: text.titleMedium),
-        Text('Their history is kept.', style: text.bodySmall),
-        const SizedBox(height: 8),
-        for (final m in stopped) ...[const Divider(), row(m)],
-        const Divider(),
+        const SectionTitle('Stopped', detail: 'Their history is kept.'),
+        RowsCard(rows: [for (final m in stopped) row(m)]),
       ],
     ];
   }
@@ -269,36 +405,36 @@ class _ReminderNotice extends ConsumerWidget {
     };
     if (title == null) return const SizedBox();
     final text = Theme.of(context).textTheme;
-    return Container(
-      margin: const EdgeInsets.only(top: 4, bottom: 8),
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
-      decoration: BoxDecoration(
-        color: Palette.of(context).sun,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(title, style: text.titleMedium?.copyWith(fontSize: 15)),
-          const SizedBox(height: 2),
-          Text(detail!, style: text.bodySmall),
-          TextButton(
-            style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              try {
-                await fix!();
-              } catch (_) {
-                showMessage(
-                  messenger,
-                  'That didn’t open. Find Everybit in your phone’s settings.',
-                );
-              }
-              if (context.mounted) ref.invalidate(reminderAccessProvider);
-            },
-            child: Text(button!),
-          ),
-        ],
+    final p = Palette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: PlainCard(
+        color: p.tint,
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, style: text.titleMedium),
+            const SizedBox(height: 2),
+            Text(detail!, style: text.bodySmall?.copyWith(color: p.softOnTint)),
+            TextButton(
+              style: TextButton.styleFrom(padding: EdgeInsets.zero),
+              onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  await fix!();
+                } catch (_) {
+                  showMessage(
+                    messenger,
+                    'That didn’t open. Find Everybit in your phone’s settings.',
+                  );
+                }
+                if (context.mounted) ref.invalidate(reminderAccessProvider);
+              },
+              child: Text(button!),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -314,11 +450,11 @@ class _LastDays extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final rest = [
       if (count.skipped > 0) '${count.skipped} skipped',
-      if (count.unanswered > 0) '${count.unanswered} not answered',
+      if (count.unanswered > 0) '${count.unanswered} not marked',
     ].join(', ');
     return MergeSemantics(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 11),
+      child: PlainCard(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         child: Row(
           children: [
             Expanded(
@@ -358,39 +494,54 @@ class _DoseRow extends ConsumerWidget {
     final text = Theme.of(context).textTheme;
     final name = dose.medicine.name;
     final answered = dose.answer != null;
-    final words = Column(
+    final words = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(name, style: text.titleMedium),
-        Text(
-          '${dose.dose}, ${formatClock(context, dose.due)}',
-          style: text.bodyMedium,
+        const TrackerIcon.glyph(Glyph.pill, size: 48),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(name, style: text.titleMedium),
+              Text('${dose.dose}, ${formatClock(context, dose.due)}'),
+              Text(_status(context, ref), style: text.bodySmall),
+            ],
+          ),
         ),
-        Text(_status(context, ref), style: text.bodySmall),
       ],
     );
+    final change = TextButton(
+      onPressed: () => _change(context, ref),
+      child: Text('Change', semanticsLabel: 'Change $name'),
+    );
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+      padding: const EdgeInsets.all(14),
       child: answered
-          ? Row(
-              children: [
-                Expanded(child: words),
-                TextButton(
-                  onPressed: () => _change(context, ref),
-                  child: Text('Change', semanticsLabel: 'Change $name'),
-                ),
-              ],
-            )
+          ? oneColumn(context)
+                ? Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [words, change],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: words),
+                      change,
+                    ],
+                  )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 words,
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
                       child: FilledButton(
-                        style: FilledButton.styleFrom(padding: _slim),
+                        style: FilledButton.styleFrom(
+                          padding: _slim,
+                          minimumSize: _size,
+                        ),
                         onPressed: () =>
                             _answer(context, ref, DoseStatus.taken),
                         child: Text('Taken', semanticsLabel: '$name taken'),
@@ -399,7 +550,10 @@ class _DoseRow extends ConsumerWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: OutlinedButton(
-                        style: OutlinedButton.styleFrom(padding: _slim),
+                        style: OutlinedButton.styleFrom(
+                          padding: _slim,
+                          minimumSize: _size,
+                        ),
                         onPressed: () =>
                             _answer(context, ref, DoseStatus.skipped),
                         child: Text('Skip', semanticsLabel: 'Skip $name'),
@@ -413,12 +567,13 @@ class _DoseRow extends ConsumerWidget {
   }
 
   static const _slim = EdgeInsets.symmetric(horizontal: 8, vertical: 6);
+  static const _size = Size(0, 48);
 
   String _status(BuildContext context, WidgetRef ref) => switch (dose.state) {
     DoseState.taken => 'Taken at ${_when(context, _at(dose.answer!).wall)}',
     DoseState.skipped => 'Skipped',
-    DoseState.missed => 'Not answered',
-    DoseState.due => 'Not answered yet',
+    DoseState.missed => 'Not marked',
+    DoseState.due => 'Not marked yet',
     DoseState.upcoming when !dose.medicine.remind => 'No reminder',
     DoseState.upcoming
         when ref.watch(reminderAccessProvider).value?.allowed == false =>
@@ -508,7 +663,7 @@ class _DoseRow extends ConsumerWidget {
         if (undo == null) return;
         showMessage(
           messenger,
-          '${shorten(dose.medicine.name)} is not answered any more',
+          '${shorten(dose.medicine.name)} is not marked any more',
           undo: undo,
         );
     }
@@ -519,7 +674,7 @@ enum _Change {
   time('Change the time'),
   taken('Mark as taken'),
   skipped('Mark as skipped'),
-  clear('Clear the answer');
+  clear('Clear the mark');
 
   const _Change(this.label);
   final String label;

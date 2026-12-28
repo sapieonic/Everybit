@@ -130,13 +130,15 @@ class Gap {
 ///
 /// It counts as a change only when the gap is more than [errorsNeeded] times
 /// the expected error. Two times would be common, but you can look at many
-/// numbers one after the other, and each is one more chance to be fooled.
+/// numbers one after the other, and each is one more chance to be fooled. From
+/// fewer than four weeks of days, the expected error itself is only a rough
+/// guess, so there it takes more.
 class Comparison {
   Comparison(Iterable<DayValue> before, Iterable<DayValue> after)
     : _before = List.unmodifiable(before),
       _after = List.unmodifiable(after);
 
-  static const errorsNeeded = 3.0;
+  double get errorsNeeded => before.count + after.count < 28 ? 4 : 3;
 
   /// From here on, a gap is too large to be called usual, even when it can't be
   /// called a change. Workouts on three days in a row each week look like days

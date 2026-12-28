@@ -4,7 +4,9 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/score.dart';
 import '../domain/trends.dart';
 import 'common.dart';
+import 'health_words.dart';
 import 'insight_providers.dart';
+import 'tracker_icon.dart';
 
 /// The rules of your own score. Each change is saved at once.
 class ScoreScreen extends ConsumerStatefulWidget {
@@ -21,12 +23,7 @@ class _ScoreScreenState extends ConsumerState<ScoreScreen> {
 
   void _set(ScoreRules rules) {
     setState(() => _changed = rules);
-    trySaving(ScaffoldMessenger.of(context), () async {
-      await ref
-          .read(insightsStoreProvider)
-          .setPreference(ScoreRules.key, rules.encode());
-      return true;
-    });
+    savePreference(context, ref, ScoreRules.key, rules.encode());
   }
 
   @override
@@ -35,42 +32,52 @@ class _ScoreScreenState extends ConsumerState<ScoreScreen> {
     final rules = _changed ?? saved;
     final text = Theme.of(context).textTheme;
     return Scaffold(
-      appBar: AppBar(title: const Text('Your own score')),
+      appBar: AppBar(title: const FittedTitle('Your own score')),
       body: SafeArea(
         child: rules == null
             ? const SizedBox()
             : ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+                padding: const EdgeInsets.fromLTRB(sides, 4, sides, 24),
                 children: [
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('Show my score on Trends'),
-                    value: rules.on,
-                    onChanged: (on) => _set(rules.withOn(on)),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'Each thing you choose earns points, and together they '
-                    'make 100. The more it should count, the more of the 100 '
-                    'it gets. If a reading is missing, the rest is scored '
-                    'without it.',
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Your normal is the middle of your last four weeks. It '
-                    'needs readings from ${NormalRange.minimumDays} days.',
-                  ),
-                  const SizedBox(height: 8),
-                  Text(ScoreRules.notGoogles, style: text.bodySmall),
-                  const SizedBox(height: 16),
-                  for (final m in ScoreMeasure.values) ...[
-                    const Divider(),
-                    _Rule(
-                      m,
-                      rules.part(m),
-                      onChanged: (p) => _set(rules.withPart(m, p)),
+                  PlainCard(
+                    padding: EdgeInsets.zero,
+                    child: SwitchListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 4,
+                      ),
+                      title: const Text('Show my score on Trends'),
+                      value: rules.on,
+                      onChanged: (on) => _set(rules.withOn(on)),
                     ),
-                  ],
+                  ),
+                  const SectionTitle(
+                    'What counts',
+                    detail:
+                        'Each thing you choose earns points, and together '
+                        'they make 100. The more it should count, the more of '
+                        'the 100 it gets. If a reading is missing, the rest '
+                        'is scored without it.',
+                  ),
+                  RowsCard(
+                    rows: [
+                      for (final m in ScoreMeasure.values)
+                        _Rule(
+                          m,
+                          rules.part(m),
+                          onChanged: (p) => _set(rules.withPart(m, p)),
+                        ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
+                    child: Text(
+                      'Your normal is the middle of your last four weeks. It '
+                      'needs readings from ${NormalRange.minimumDays} days.'
+                      '\n\n${ScoreRules.notGoogles}',
+                      style: text.bodySmall,
+                    ),
+                  ),
                 ],
               ),
       ),
@@ -105,7 +112,14 @@ class _Rule extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         SwitchListTile(
-          contentPadding: EdgeInsets.zero,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 4,
+          ),
+          // Large words need its room.
+          secondary: oneColumn(context)
+              ? null
+              : TrackerIcon.glyph(glyphOfMetric(measure.metric), size: 40),
           title: Text(measure.label),
           value: p != null,
           onChanged: (on) => onChanged(on ? ScorePart.usual(measure) : null),
@@ -132,24 +146,32 @@ class _Rule extends StatelessWidget {
               ),
             ],
           ),
-          Text(measure.explain(p.target), style: text.bodySmall),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            children: [
-              for (final (i, name) in const [
-                'Counts a little',
-                'Normally',
-                'A lot',
-              ].indexed)
-                ChoiceChip(
-                  label: Text(name),
-                  selected: p.weight == i + 1,
-                  onSelected: (_) => onChanged(p.copyWith(weight: i + 1)),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(measure.explain(p.target), style: text.bodySmall),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final (i, name) in const [
+                      'Counts a little',
+                      'Normally',
+                      'A lot',
+                    ].indexed)
+                      ChoiceChip(
+                        label: Text(name),
+                        selected: p.weight == i + 1,
+                        onSelected: (_) => onChanged(p.copyWith(weight: i + 1)),
+                      ),
+                  ],
                 ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(height: 8),
         ],
       ],
     );

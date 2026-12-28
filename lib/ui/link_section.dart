@@ -14,46 +14,98 @@ import '../domain/tracker_type.dart';
 import 'charts.dart';
 import 'common.dart';
 import 'explain_button.dart';
+import 'health_words.dart';
 import 'insight_providers.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
-/// A choice from a list that can be long.
+/// A choice from a list that can be long, as a card on the page.
 class Picker<T extends Object> extends StatelessWidget {
   const Picker({
     super.key,
     required this.label,
     required this.value,
     required this.options,
+    this.glyphs = const {},
     required this.onChanged,
   });
   final String label;
   final T? value;
   final Map<T, String> options;
+
+  /// An icon for each of the [options], or none at all.
+  final Map<T, Glyph> glyphs;
   final ValueChanged<T> onChanged;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    // Or a screen reader takes the text around it for part of the button.
-    container: true,
-    child: DropdownButtonFormField<T>(
-      // The field keeps its own value, so another one needs another field.
-      key: ValueKey((label, value)),
-      initialValue: value,
-      isExpanded: true,
-      itemHeight: null, // Grows with large text.
-      decoration: InputDecoration(labelText: label),
-      items: [
-        for (final MapEntry(:key, value: name) in options.entries)
-          DropdownMenuItem(
-            value: key,
-            child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
-          ),
-      ],
-      onChanged: (v) {
-        if (v != null && v != value) onChanged(v);
-      },
-    ),
-  );
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    final text = Theme.of(context).textTheme;
+    const border = UnderlineInputBorder(
+      borderRadius: BorderRadius.all(Radius.circular(20)),
+      borderSide: BorderSide.none,
+    );
+    Text name(String s) =>
+        Text(s, maxLines: 2, overflow: TextOverflow.ellipsis);
+    return Semantics(
+      // Or a screen reader takes the text around it for part of the button.
+      container: true,
+      child: DropdownButtonFormField<T>(
+        // The field keeps its own value, so another one needs another field.
+        key: ValueKey((label, value)),
+        initialValue: value,
+        isExpanded: true,
+        isDense: false, // Or a second line of the value is cut off.
+        itemHeight: null, // Grows with large text.
+        dropdownColor: p.card,
+        borderRadius: BorderRadius.circular(20),
+        icon: const Icon(Icons.expand_more_rounded),
+        iconEnabledColor: Theme.of(context).colorScheme.onSurface,
+        style: text.titleMedium,
+        decoration: InputDecoration(
+          labelText: label,
+          labelStyle: text.bodyLarge?.copyWith(color: p.soft),
+          floatingLabelStyle: text.bodyMedium?.copyWith(color: p.soft),
+          border: border,
+          enabledBorder: border,
+          focusedBorder: border,
+          contentPadding: const EdgeInsets.fromLTRB(16, 10, 6, 10),
+          prefixIcon: switch (glyphs[value]) {
+            null => null,
+            final glyph => Padding(
+              padding: const EdgeInsets.fromLTRB(10, 9, 12, 9),
+              child: TrackerIcon.glyph(glyph, size: 42),
+            ),
+          },
+        ),
+        selectedItemBuilder: (_) => [
+          for (final s in options.values)
+            Align(alignment: AlignmentDirectional.centerStart, child: name(s)),
+        ],
+        items: [
+          for (final MapEntry(:key, value: option) in options.entries)
+            DropdownMenuItem(
+              value: key,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    if (glyphs[key] case final glyph?) ...[
+                      TrackerIcon.glyph(glyph, size: 34),
+                      const SizedBox(width: 12),
+                    ],
+                    Expanded(child: name(option)),
+                  ],
+                ),
+              ),
+            ),
+        ],
+        onChanged: (v) {
+          if (v != null && v != value) onChanged(v);
+        },
+      ),
+    );
+  }
 }
 
 /// Nights after days with a habit, next to nights after days without it.
@@ -70,42 +122,33 @@ class LinkSection extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final text = Theme.of(context).textTheme;
     void save(LinkChoice c) =>
-        trySaving(ScaffoldMessenger.of(context), () async {
-          await ref
-              .read(insightsStoreProvider)
-              .setPreference(LinkChoice.key, c.encode());
-          return true;
-        });
+        savePreference(context, ref, LinkChoice.key, c.encode());
     void setHabit(Habit h) =>
         save(LinkChoice(habit: h, outcome: choice.outcome));
 
     final habit = choice.habit;
     final tracker = trackers.where((t) => t.id == habit?.trackerId).firstOrNull;
-    final options = {
+    final tags = {for (final d in days) ...d.tags, ?habit?.tag}.toList()
+      ..sort();
+    final habits = [
       for (final t in trackers)
-        if (t == tracker || days.any((d) => d.trackers.containsKey(t.id)))
-          't:${t.id}': t.name,
-      for (final tag in {
-        for (final d in days) ...d.tags,
-        ?habit?.tag,
-      }.toList()..sort())
-        '#:$tag': 'Tagged “$tag”',
-    };
+        if (t == tracker || days.any((d) => d.trackers.containsKey(t.id))) t,
+    ];
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Habits and nights', style: text.titleMedium),
-        const SizedBox(height: 4),
-        Text(
-          'Compares the nights after days with a habit to the nights after '
-          'days without it.',
-          style: text.bodySmall,
+        const SectionTitle(
+          'Habits and nights',
+          detail:
+              'Compares the nights after days with a habit to the nights after '
+              'days without it.',
         ),
-        const SizedBox(height: 16),
-        if (options.isEmpty)
-          const Text('Log something first, then choose it here.')
+        if (habits.isEmpty && tags.isEmpty)
+          const PlainCard(
+            padding: EdgeInsets.all(16),
+            child: Text('Log something first, then choose it here.'),
+          )
         else ...[
           Picker<String>(
             label: 'Habit',
@@ -114,44 +157,53 @@ class LinkSection extends ConsumerWidget {
                 : habit?.tag == null
                 ? null
                 : '#:${habit!.tag}',
-            options: options,
+            options: {
+              for (final t in habits) 't:${t.id}': t.name,
+              for (final tag in tags) '#:$tag': 'Tagged “$tag”',
+            },
+            glyphs: {
+              for (final t in habits) 't:${t.id}': Glyph.ofTracker(t),
+              for (final tag in tags) '#:$tag': Glyph.tag,
+            },
             onChanged: (id) => setHabit(
               id.startsWith('#:')
                   ? Habit.tag(id.substring(2))
                   : _usual(trackers.firstWhere((t) => t.id == id.substring(2))),
             ),
           ),
-          if (tracker != null && habit != null) ...[
-            const SizedBox(height: 8),
+          if (tracker != null && habit != null)
             _HabitDetails(
-              key: ValueKey((tracker.id, habit.kind)),
+              // A new unit has other numbers, so what the field shows is out of date.
+              key: ValueKey((tracker.id, tracker.unit, habit.kind)),
               tracker: tracker,
               habit: habit,
               usualAmount: _usualAmount(tracker),
               onChanged: setHabit,
             ),
-          ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 10),
           Picker<DayMetric>(
             label: 'Compare by',
             value: choice.outcome,
             options: {for (final m in linkOutcomes) m: healthLabel(m)},
+            glyphs: {for (final m in linkOutcomes) m: glyphOfMetric(m)},
             onChanged: (m) => save(LinkChoice(habit: habit, outcome: m)),
           ),
-          const SizedBox(height: 20),
-          if (habit == null)
-            const Text('Choose a habit to see the comparison.')
-          else
-            _Result(
-              findLink(
-                habit,
-                choice.outcome,
-                days,
-                trackers,
-                clock: (m) =>
-                    formatTime(context, DateTime.utc(2000, 1, 1, 0, m)),
-              ),
-            ),
+          const SizedBox(height: 10),
+          PlainCard(
+            padding: const EdgeInsets.all(16),
+            child: habit == null
+                ? const Text('Choose a habit to see the comparison.')
+                : _Result(
+                    findLink(
+                      habit,
+                      choice.outcome,
+                      days,
+                      trackers,
+                      clock: (m) =>
+                          formatTime(context, DateTime.utc(2000, 1, 1, 0, m)),
+                    ),
+                  ),
+          ),
         ],
       ],
     );
@@ -196,8 +248,7 @@ class _HabitDetails extends StatefulWidget {
 class _HabitDetailsState extends State<_HabitDetails> {
   late final _amount = TextEditingController(
     text: widget.habit.kind == HabitKind.atLeast
-        // No thousands separator, which the field would refuse.
-        ? formatNumber(widget.habit.number!).replaceAll(',', '')
+        ? plainNumber(widget.habit.number!)
         : '',
   );
   String? _error;
@@ -217,9 +268,11 @@ class _HabitDetailsState extends State<_HabitDetails> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const SizedBox(height: 10),
         if (kinds.length > 1)
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               for (final k in kinds)
                 ChoiceChip(
@@ -246,6 +299,7 @@ class _HabitDetailsState extends State<_HabitDetails> {
         if (h.kind == HabitKind.rated)
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               for (final n in const [2, 3, 4, 5])
                 ChoiceChip(
@@ -260,8 +314,11 @@ class _HabitDetailsState extends State<_HabitDetails> {
           const SizedBox(height: 8),
           TextField(
             controller: _amount,
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            inputFormatters: [LengthLimitingTextInputFormatter(10)],
+            keyboardType: decimalPad,
+            inputFormatters: [
+              decimalInput,
+              LengthLimitingTextInputFormatter(10),
+            ],
             decoration: InputDecoration(
               labelText: 'At least, over the whole day',
               suffixText: t.unit,
@@ -269,7 +326,7 @@ class _HabitDetailsState extends State<_HabitDetails> {
               errorMaxLines: 3,
             ),
             onChanged: (typed) {
-              final n = parseNumber(typed);
+              final n = parseNumber(typed, was: h.number);
               final ok = n != null && n > 0;
               setState(
                 () =>
@@ -279,7 +336,8 @@ class _HabitDetailsState extends State<_HabitDetails> {
             },
           ),
         ],
-        if (h.kind == HabitKind.after)
+        if (h.kind == HabitKind.after) ...[
+          const SizedBox(height: 4),
           ActionChip(
             avatar: const Icon(Icons.schedule, size: 18),
             label: Text('After ${_clock(context, h.number!.toInt())}'),
@@ -296,6 +354,7 @@ class _HabitDetailsState extends State<_HabitDetails> {
               );
             },
           ),
+        ],
       ],
     );
   }
@@ -311,15 +370,14 @@ class _Result extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final p = Palette.of(context);
     final averages = [r.withHabit.average, r.withoutHabit.average];
     final most = averages.nonNulls.fold(0.0, (a, b) => b > a ? b : a);
-    Widget side(LinkSide s, Color colour) => LabelledBar(
+    Widget side(LinkSide s) => LabelledBar(
       name: s.name,
-      below: s.count == 1 ? '1 day' : '${s.count} days',
+      below: countOf(s.count, 'day'),
       value: s.average == null ? '–' : formatMetric(r.outcome, s.average!),
       fraction: s.average == null || most <= 0 ? null : s.average! / most,
-      colour: colour,
+      colour: Palette.of(context)[glyphOfMetric(r.outcome).hue].deep,
     );
     final dayStart = formatTime(
       context,
@@ -332,16 +390,27 @@ class _Result extends StatelessWidget {
         const SizedBox(height: 8),
         // Averages next to each other would look like an answer.
         if (r.state != LinkState.notComparable) ...[
-          side(r.withHabit, p.apricot),
-          side(r.withoutHabit, p.violet),
+          side(r.withHabit),
+          side(r.withoutHabit),
           const SizedBox(height: 8),
         ],
         Text(r.detail),
         const SizedBox(height: 6),
         if (r.isCompared) ...[
-          const Text('${LinkResult.caution}.'),
-          const SizedBox(height: 6),
+          Text(
+            '${LinkResult.caution}.',
+            style: text.titleMedium?.copyWith(fontSize: 16),
+          ),
+          const SizedBox(height: 14),
+          // Without a comparison there is nothing to explain yet.
+          SizedBox(
+            width: double.infinity,
+            child: ExplainButton(() => topicFromLink(r)),
+          ),
         ],
+        const SizedBox(height: 14),
+        const Divider(),
+        const SizedBox(height: 12),
         Text(
           'From the last ${LinkResult.nights} days. ${LinkResult.rule} Nights '
           'without a match and days you logged nothing are left out.\n\n'
@@ -350,8 +419,6 @@ class _Result extends StatelessWidget {
           'the first sleep after it.',
           style: text.bodySmall,
         ),
-        // Without a comparison there is nothing to explain yet.
-        if (r.isCompared) ExplainButton(() => topicFromLink(r)),
       ],
     );
   }

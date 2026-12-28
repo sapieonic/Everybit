@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:drift/drift.dart' show DatabaseConnection;
-import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/home_screen_store.dart';
@@ -16,12 +14,14 @@ import 'package:everybit/platform/background.dart' show OpenData;
 import 'package:everybit/platform/home_screen.dart';
 import 'package:everybit/ui/home_screen_link.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/tab_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
+import 'widget_helpers.dart';
 
 /// A home screen that remembers what it was told to show.
 class FakeHomeScreen implements HomeScreen {
@@ -423,15 +423,7 @@ void main() {
 
     Future<void> start(WidgetTester tester) async {
       now = noon;
-      repo = Repository(
-        EverybitDatabase(
-          DatabaseConnection(
-            NativeDatabase.memory(),
-            closeStreamsSynchronously: true,
-          ),
-        ),
-        now: () => now,
-      );
+      repo = widgetRepo(now: () => now);
       await repo.addStarters();
       screen = FakeHomeScreen();
       await tester.pumpWidget(
@@ -498,7 +490,7 @@ void main() {
       await tester.tap(find.text('Close'));
       await tester.pumpAndSettle();
       expect(find.text('Add to today'), findsNothing);
-      expect(find.text('Nothing logged yet today'), findsOneWidget);
+      expect(find.text('things logged today'), findsOneWidget);
       expect(await repo.entriesOn(today), isEmpty);
     });
 
@@ -507,7 +499,7 @@ void main() {
       for (final calendar in [false, true]) {
         await tester.tap(find.byTooltip('Previous day'));
         await tester.pumpAndSettle();
-        await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+        await tester.tap(find.byType(AddButton));
         await tester.pumpAndSettle();
         expect(find.text('Add to yesterday'), findsOneWidget);
         if (calendar) {
@@ -528,9 +520,25 @@ void main() {
       expect(await repo.entriesOn(today.addDays(-1)), isEmpty);
     });
 
+    testWidgets('a tap shows today, also from a week or a month', (
+      tester,
+    ) async {
+      await start(tester);
+      for (final view in ['Week', 'Month']) {
+        await tester.tap(find.text(view));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byTooltip('Previous ${view.toLowerCase()}'));
+        await tester.pumpAndSettle();
+        await open(tester, HomeScreenTarget.today);
+        expect(find.text('things logged today'), findsOneWidget);
+      }
+    });
+
     testWidgets('Add keeps a half-typed entry for another day', (tester) async {
       await start(tester);
       await tester.tap(find.byTooltip('Previous day'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Meals'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Meals'));
       await tester.pumpAndSettle();
@@ -559,9 +567,9 @@ void main() {
       await tester.pumpAndSettle();
       await open(tester, HomeScreenTarget.add);
       await open(tester, HomeScreenTarget.today);
-      expect(find.text('Nothing logged yet today'), findsOneWidget);
+      expect(find.text('things logged today'), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+      await tester.tap(find.byType(AddButton));
       await tester.pumpAndSettle();
       await tester.tap(find.text('New tracker'));
       await tester.pumpAndSettle();

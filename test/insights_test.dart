@@ -539,7 +539,7 @@ void main() {
       );
       expect(
         fewer.averageText,
-        'Average 2 glass on days you logged it (67 of 90)',
+        'Average 2 glasses on days you logged it (67 of 90)',
       );
       expect(
         explain(less),

@@ -9,6 +9,7 @@ import 'common.dart';
 import 'health_providers.dart';
 import 'health_words.dart';
 import 'theme.dart';
+import 'tracker_icon.dart';
 
 /// Chooses which Fitbit data to add, before Android asks in its own screen.
 class ConnectScreen extends ConsumerStatefulWidget {
@@ -118,65 +119,70 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   }
 
   Widget _choices(HealthAccess access) {
-    final text = Theme.of(context).textTheme;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+      padding: const EdgeInsets.fromLTRB(sides, 4, sides, 20),
       children: [
-        Text(
-          'Choose what Fitbit data to add. Everybit only reads it and never '
-          'changes it. Skip it and your own trackers still work.',
-          style: text.bodyMedium,
-        ),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton(
-            style: TextButton.styleFrom(padding: EdgeInsets.zero),
-            onPressed: () => context.push('/health-privacy'),
-            child: const Text('What happens to my data?'),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Choose what Fitbit data to add. Everybit only reads it and '
+                'never changes it. Skip it and your own trackers still work.',
+              ),
+              TextButton(
+                style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                onPressed: () => context.push('/health-privacy'),
+                child: const Text('What happens to my data?'),
+              ),
+            ],
           ),
         ),
         const SizedBox(height: 4),
         const GoogleHealthSteps(),
         if (_refused) ...[
-          const SizedBox(height: 16),
+          const SizedBox(height: TileGrid.gap),
           _Refused(onOpen: _openSettings),
         ],
-        for (final MapEntry(key: title, value: kinds)
-            in kindGroups.entries) ...[
-          const SizedBox(height: 20),
-          Semantics(header: true, child: Text(title, style: text.titleMedium)),
-          for (final k in kinds)
-            if (access.supported.contains(k))
-              _choice(
-                title: k.label,
-                detail: whatIsRead(k),
-                value: !_unwanted.contains(k),
-                onChanged: (on) =>
-                    setState(() => on ? _unwanted.remove(k) : _unwanted.add(k)),
-              ),
-        ],
+        for (final MapEntry(key: title, value: kinds) in kindGroups.entries)
+          if (kinds.any(access.supported.contains)) ...[
+            SectionTitle(title),
+            RowsCard(
+              rows: [
+                for (final k in kinds)
+                  if (access.supported.contains(k))
+                    _choice(
+                      glyph: glyphOfKind(k),
+                      title: k.label,
+                      detail: whatIsRead(k),
+                      value: !_unwanted.contains(k),
+                      onChanged: (on) => setState(
+                        () => on ? _unwanted.remove(k) : _unwanted.add(k),
+                      ),
+                    ),
+              ],
+            ),
+          ],
         if (access.history != HistoryAccess.unavailable) ...[
-          const SizedBox(height: 20),
-          Semantics(
-            header: true,
-            child: Text('Further back', style: text.titleMedium),
-          ),
+          const SectionTitle('Further back'),
           if (access.history == HistoryAccess.on)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Text(
-                'Everybit may already read data older than 30 days.',
-                style: text.bodySmall,
-              ),
+            const PlainCard(
+              child: Text('Everybit may already read data older than 30 days.'),
             )
           else
-            _choice(
-              title: 'Data older than 30 days',
-              detail:
-                  'Up to a year, if it is there. Android asks for this '
-                  'separately.',
-              value: _history,
-              onChanged: (on) => setState(() => _history = on),
+            RowsCard(
+              rows: [
+                _choice(
+                  glyph: Glyph.event,
+                  title: 'Data older than 30 days',
+                  detail:
+                      'Up to a year, if it is there. Android asks for this '
+                      'separately.',
+                  value: _history,
+                  onChanged: (on) => setState(() => _history = on),
+                ),
+              ],
             ),
         ],
       ],
@@ -184,12 +190,14 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   }
 
   Widget _choice({
+    required Glyph glyph,
     required String title,
     required String detail,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) => CheckboxListTile(
-    contentPadding: EdgeInsets.zero,
+    contentPadding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+    secondary: TrackerIcon.glyph(glyph, size: 40),
     title: Text(title),
     subtitle: Text(detail, style: Theme.of(context).textTheme.bodySmall),
     value: value,
@@ -218,16 +226,15 @@ class GoogleHealthSteps extends StatelessWidget {
         ],
       ),
     );
-    return Container(
+    final p = Palette.of(context);
+    return PlainCard(
+      color: p.tint,
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Palette.of(context).sun,
-        borderRadius: BorderRadius.circular(16),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Semantics(
+            container: true,
             header: true,
             child: Text(
               'First, let Google Health share',
@@ -237,11 +244,11 @@ class GoogleHealthSteps extends StatelessWidget {
           step(1, 'Open Google Health, the app that used to be called Fitbit.'),
           step(2, 'Go to Connections, then Partner apps.'),
           step(3, 'Let it write to Health Connect.'),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             'You only do this once. New data then arrives about every 15 '
             'minutes.',
-            style: text.bodySmall,
+            style: text.bodySmall?.copyWith(color: p.softOnTint),
           ),
         ],
       ),
@@ -256,21 +263,24 @@ class _Refused extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     liveRegion: true,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          'Nothing was allowed, so nothing is read. That’s fine: your own '
-          'trackers work without it.\n\nIf you did want to connect and Android '
-          'doesn’t ask again, allow Everybit in Health Connect, then come back '
-          'and tap Continue.',
-        ),
-        const SizedBox(height: 10),
-        OutlinedButton(
-          onPressed: onOpen,
-          child: const Text('Open Health Connect'),
-        ),
-      ],
+    child: PlainCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text(
+            'Nothing was allowed, so nothing is read. That’s fine: your own '
+            'trackers work without it.\n\nIf you did want to connect and '
+            'Android doesn’t ask again, allow Everybit in Health Connect, '
+            'then come back and tap Continue.',
+          ),
+          const SizedBox(height: 14),
+          OutlinedButton(
+            onPressed: onOpen,
+            child: const Text('Open Health Connect'),
+          ),
+        ],
+      ),
     ),
   );
 }
@@ -289,15 +299,23 @@ class _Note extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 24, 20, 20),
+    padding: const EdgeInsets.fromLTRB(sides, 4, sides, 20),
     children: [
-      Text(title, style: Theme.of(context).textTheme.headlineSmall),
-      const SizedBox(height: 12),
-      Text(body),
-      if (action != null) ...[
-        const SizedBox(height: 24),
-        FilledButton(onPressed: onAction, child: Text(action!)),
-      ],
+      PlainCard(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, style: Theme.of(context).textTheme.headlineSmall),
+            const SizedBox(height: 10),
+            Text(body),
+            if (action != null) ...[
+              const SizedBox(height: 20),
+              FilledButton(onPressed: onAction, child: Text(action!)),
+            ],
+          ],
+        ),
+      ),
     ],
   );
 }

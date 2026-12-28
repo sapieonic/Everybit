@@ -9,13 +9,15 @@ class ExplainButton extends StatelessWidget {
   final ExplainTopic Function() topic;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: 4),
-    child: TextButton.icon(
-      style: TextButton.styleFrom(padding: EdgeInsets.zero),
-      onPressed: () => context.push('/explain', extra: topic()),
-      icon: const Icon(Icons.auto_awesome_outlined),
-      label: const Text('Explain'),
+  Widget build(BuildContext context) => FilledButton.tonalIcon(
+    style: FilledButton.styleFrom(
+      minimumSize: const Size(0, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+      iconColor: Theme.of(context).colorScheme.primary,
+      iconSize: 20,
     ),
+    onPressed: () => context.push('/explain', extra: topic()),
+    icon: const Icon(Icons.auto_awesome_rounded),
+    label: const Text('Explain'),
   );
 }

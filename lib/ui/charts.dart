@@ -32,6 +32,7 @@ class Hypnogram extends StatelessWidget {
     final p = Palette.of(context);
     final rows = _rowsOf(night);
     return Semantics(
+      container: true,
       label:
           'Sleep stages from ${formatTime(context, night.start)} to '
           '${formatTime(context, night.wokeAt())}. '
@@ -176,8 +177,7 @@ class NameAndValue extends StatelessWidget {
   );
 }
 
-/// A name and a value above a thin bar. The bar is left out without a
-/// [fraction].
+/// A name and a value above a bar. The bar is left out without a [fraction].
 class LabelledBar extends StatelessWidget {
   const LabelledBar({
     super.key,
@@ -214,16 +214,14 @@ class LabelledBar extends StatelessWidget {
             ),
             if (fraction case final f?) ...[
               const SizedBox(height: 5),
-              FractionallySizedBox(
-                widthFactor: f.isFinite ? f.clamp(0, 1).toDouble() : 0,
-                child: Container(
-                  height: 8,
-                  decoration: BoxDecoration(
-                    color: colour,
-                    borderRadius: const BorderRadius.horizontal(
-                      right: Radius.circular(4),
-                    ),
-                  ),
+              // The value says the same in words.
+              ExcludeSemantics(
+                child: LinearProgressIndicator(
+                  value: f.isFinite ? f.clamp(0, 1).toDouble() : 0,
+                  minHeight: 12,
+                  color: colour,
+                  backgroundColor: Palette.of(context).track,
+                  borderRadius: BorderRadius.circular(6),
                 ),
               ),
             ],
@@ -269,22 +267,27 @@ class LabelledBar extends StatelessWidget {
 
 /// One metric day by day. The line stops where a day is missing.
 class TrendChart extends StatelessWidget {
-  const TrendChart(this.trend, {super.key});
+  const TrendChart(this.trend, {super.key, required this.hue, this.normal});
   final Trend trend;
+  final Hue hue;
+
+  /// A band behind the line.
+  final NormalRange? normal;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final p = Palette.of(context);
     final small = theme.textTheme.bodySmall!;
-    final hot = theme.colorScheme.primary;
+    final line = p[hue].deep;
     final m = trend.metric;
     final values = trend.values;
     final known = values.nonNulls;
+    final onChart = [...known, ?normal?.low, ?normal?.high];
     final now = trend.days.last.day.date;
 
     // Fewer lines when the numbers beside them are large.
-    final parts = MediaQuery.textScalerOf(context).scale(10) > 13 ? 2 : 4;
+    final parts = largeText(context) ? 2 : 4;
     final axis = switch (m) {
       TrackerTrend(isYesNo: true) => (low: 0.0, high: 1.0, step: 1.0),
       TrackerTrend(:final tracker) when tracker.type == TrackerType.rating => (
@@ -293,7 +296,7 @@ class TrendChart extends StatelessWidget {
         step: 1.0,
       ),
       HealthTrend(:final metric) => axisFor(
-        known,
+        onChart,
         minutes: metric.unit == 'min',
         parts: parts,
       ),
@@ -318,6 +321,7 @@ class TrendChart extends StatelessWidget {
     String day(int i) => formatDate(trend.days[i].day.date, now: now);
 
     return Semantics(
+      container: true,
       label:
           '${m.label} from ${day(0)} to ${day(values.length - 1)}. '
           '${trend.averageText}. Lowest ${m.format(known.reduce(min))}, '
@@ -358,6 +362,16 @@ class TrendChart extends StatelessWidget {
                     ),
                   ),
                 ),
+                rangeAnnotations: RangeAnnotations(
+                  horizontalRangeAnnotations: [
+                    if (normal case final n?)
+                      HorizontalRangeAnnotation(
+                        y1: n.low,
+                        y2: n.high,
+                        color: p[hue].pale,
+                      ),
+                  ],
+                ),
                 extraLinesData: ExtraLinesData(
                   extraLinesOnTop: false,
                   horizontalLines: [
@@ -375,27 +389,27 @@ class TrendChart extends StatelessWidget {
                     for (final _ in spots)
                       TouchedSpotIndicatorData(
                         FlLine(color: p.edge, strokeWidth: 1),
-                        FlDotData(
-                          getDotPainter: (_, _, _, _) => _dot(hot, theme),
-                        ),
+                        FlDotData(getDotPainter: (_, _, _, _) => _dot(line, p)),
                       ),
                   ],
                   touchTooltipData: LineTouchTooltipData(
                     fitInsideHorizontally: true,
                     fitInsideVertically: true,
                     maxContentWidth: 200,
-                    getTooltipColor: (_) => p.sun,
+                    getTooltipColor: (_) => p.tint,
                     getTooltipItems: (spots) => [
                       for (final s in spots)
                         LineTooltipItem(
                           '${day(s.x.round())}\n',
-                          small,
+                          small.copyWith(color: p.softOnTint),
                           children: [
                             TextSpan(
                               text: m.isYesNo
                                   ? (s.y == 1 ? 'Yes' : 'No')
                                   : m.format(s.y),
-                              style: theme.textTheme.titleMedium,
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: theme.colorScheme.onSurface,
+                              ),
                             ),
                           ],
                         ),
@@ -408,9 +422,9 @@ class TrendChart extends StatelessWidget {
                       for (final (i, v) in values.indexed)
                         v == null ? FlSpot.nullSpot : FlSpot(i.toDouble(), v),
                     ],
-                    color: hot,
+                    color: line,
                     // Between a yes and a no there is nothing to join.
-                    barWidth: m.isYesNo ? 0 : 2,
+                    barWidth: m.isYesNo ? 0 : 2.5,
                     isStrokeCapRound: true,
                     isStrokeJoinRound: true,
                     dotData: FlDotData(
@@ -421,7 +435,7 @@ class TrendChart extends StatelessWidget {
                             i == last ||
                             alone(i);
                       },
-                      getDotPainter: (s, _, _, _) => _dot(hot, theme),
+                      getDotPainter: (s, _, _, _) => _dot(line, p),
                     ),
                   ),
                 ],
@@ -444,34 +458,65 @@ class TrendChart extends StatelessWidget {
     );
   }
 
-  static FlDotPainter _dot(Color colour, ThemeData theme) => FlDotCirclePainter(
-    radius: 4,
+  static FlDotPainter _dot(Color colour, Palette p) => FlDotCirclePainter(
+    radius: 4.5,
     color: colour,
     strokeWidth: 2,
-    strokeColor: theme.colorScheme.surface,
+    strokeColor: p.card,
   );
 }
 
-/// The dashed line of the average, next to its text.
-class AverageKey extends StatelessWidget {
-  const AverageKey(this.text, {super.key, this.dashed = true});
+/// A line of text about a chart, with [mark] as its key.
+class ChartKey extends StatelessWidget {
+  const ChartKey(this.text, {super.key, this.mark, this.isMain = false});
   final String text;
-  final bool dashed;
+  final Widget? mark;
 
-  @override
-  Widget build(BuildContext context) => Row(
+  /// Whether the text stands out from what is around it.
+  final bool isMain;
+
+  static const _width = 20.0;
+
+  /// The dashed line of the average.
+  static Widget dashes(Color colour) => Row(
+    mainAxisAlignment: MainAxisAlignment.spaceBetween,
     children: [
-      if (dashed) ...[
-        for (var i = 0; i < 2; i++)
-          Container(
-            width: 6,
-            height: 1.5,
-            margin: const EdgeInsets.only(right: 4),
-            color: Palette.of(context).soft,
-          ),
-        const SizedBox(width: 4),
-      ],
-      Expanded(child: Text(text)),
+      for (var i = 0; i < 2; i++)
+        Container(width: 8, height: 1.5, color: colour),
     ],
   );
+
+  /// The band of what is normal for you.
+  static Widget band(Color colour) => Container(
+    height: 12,
+    decoration: BoxDecoration(
+      color: colour,
+      borderRadius: BorderRadius.circular(3),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final style = isMain
+        ? text.titleMedium!.copyWith(fontSize: 16)
+        : text.bodySmall!;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (mark != null) ...[
+          SizedBox(
+            width: _width,
+            // As high as the first line of the text.
+            height:
+                MediaQuery.textScalerOf(context).scale(style.fontSize!) *
+                style.height!,
+            child: Center(child: mark),
+          ),
+          const SizedBox(width: 8),
+        ],
+        Expanded(child: Text(this.text, style: style)),
+      ],
+    );
+  }
 }

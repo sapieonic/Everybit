@@ -43,7 +43,7 @@
             android:minWidth="48dp"
             android:paddingHorizontal="9dp"
             android:text="@string/widget_add"
-            android:textColor="@color/widget_on_hot"
+            android:textColor="@color/widget_on_main"
             android:textSize="15sp"/>
     </LinearLayout>
 
@@ -142,7 +142,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/widget_soft"
+                android:textColor="@color/widget_soft_on_tint"
                 android:textSize="12sp"
                 android:text="@string/widget_preview_water_usual"/>
         </LinearLayout>
@@ -172,7 +172,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:textColor="@color/widget_soft"
+                android:textColor="@color/widget_soft_on_tint"
                 android:textSize="12sp"
                 android:text="@string/widget_preview_coffee_usual"/>
         </LinearLayout>

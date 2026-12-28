@@ -102,6 +102,7 @@ Future<void> fill(Repository r) async {
     const TrackerDraft(
       name: 'Ate out',
       type: TrackerType.yesNo,
+      icon: 'pizza_from_a_newer_app',
       showOnToday: false,
     ),
   );
@@ -195,13 +196,13 @@ void main() {
     expect(await a.select(a.entries).get(), isNotEmpty);
   });
 
-  test('says it is version 3, so that 0.2.0 refuses it', () async {
-    // 0.2.0 would restore it, and lose the dose of every earlier day.
+  test('says it is version 4, so that 0.2.1 refuses it', () async {
+    // 0.2.1 would restore it, and lose the icons you picked.
     final file = await BackupService(
       source,
       cost: quick,
     ).export(password, at: madeAt);
-    expect((await BackupCodec.unlock(file, password))['data_version'], 3);
+    expect((await BackupCodec.unlock(file, password))['data_version'], 4);
   });
 
   test('Fitbit data stays when you restore', () async {
@@ -340,6 +341,18 @@ void main() {
         throwsA(isA<DamagedBackup>()),
       );
     }
+    // Version 0.2.1 wrote no icons.
+    final v3 = await service.open(
+      await with_((m) {
+        m['data_version'] = 3;
+        for (final t in m['trackers'] as List) {
+          (t as Map).remove('icon');
+        }
+      }),
+      password,
+    );
+    expect(v3.trackers, isNotEmpty);
+    expect(v3.trackers.every((t) => t.icon == null), isTrue);
     await expectLater(
       service.open(await with_((m) => m['data_version'] = 99), password),
       throwsA(isA<NewerBackup>()),

@@ -1,24 +1,20 @@
 import 'dart:async';
-import 'dart:io';
 
-import 'package:drift/drift.dart' show DatabaseConnection;
-import 'package:drift/native.dart';
 import 'package:everybit/app.dart';
-import 'package:everybit/data/database.dart';
 import 'package:everybit/data/health_store.dart';
-import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/health_connection.dart';
 import 'package:everybit/platform/health_source.dart';
 import 'package:everybit/ui/health_privacy.dart';
 import 'package:everybit/ui/health_providers.dart';
 import 'package:everybit/ui/providers.dart';
-import 'package:flutter/services.dart';
+import 'package:everybit/ui/tab_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'health_helpers.dart';
+import 'widget_helpers.dart';
 
 void main() {
   late HealthStore store;
@@ -26,15 +22,7 @@ void main() {
   // In whatever time zone the test machine has.
   var now = DateTime(2026, 12, 26, 15, 40);
 
-  setUpAll(() async {
-    final font = FontLoader('Lexend')
-      ..addFont(
-        File('assets/fonts/Lexend.ttf')
-            .readAsBytes()
-            .then((b) => ByteData.sublistView(b)),
-      );
-    await font.load();
-  });
+  setUpAll(loadFont);
   setUp(() {
     now = DateTime(2026, 12, 26, 15, 40);
     source = FakeHealthSource(() => now);
@@ -57,15 +45,7 @@ void main() {
         ? Brightness.dark
         : Brightness.light;
     addTearDown(tester.platformDispatcher.clearAllTestValues);
-    final repo = Repository(
-      EverybitDatabase(
-        DatabaseConnection(
-          NativeDatabase.memory(),
-          closeStreamsSynchronously: true,
-        ),
-      ),
-      now: () => now,
-    );
+    final repo = widgetRepo(now: () => now);
     store = HealthStore(repo.db);
     if (connected) {
       final a = await source.access();
@@ -112,7 +92,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Finder filled(String text) => find.widgetWithText(FilledButton, text);
   Finder tick(String text) => find.widgetWithText(CheckboxListTile, text);
 
   /// The value beside [label] on the Data screen.
@@ -166,7 +145,7 @@ void main() {
     expect(find.textContaining('Partner apps'), findsOneWidget);
     await tap(tester, tick('Weight'));
     await tap(tester, tick('Data older than 30 days'));
-    await tap(tester, filled('Continue to Health Connect'));
+    await tap(tester, button('Continue to Health Connect'));
     expect(
       source.asked.single,
       {...HealthKind.values}..remove(HealthKind.weight),
@@ -174,8 +153,9 @@ void main() {
     expect(source.askedHistory, 1);
     // Back on Data, with the first numbers.
     await expectRow(tester, 'Last synced', 'Today, 15:40');
-    // Values line up on the right, with the same margin as the names.
-    expect(tester.getTopRight(find.text('Today, 15:40')).dx, 340);
+    // Values line up on the right, as far from the card's side as the names.
+    expect(tester.getTopRight(find.text('Today, 15:40')).dx, 330);
+    expect(tester.getTopLeft(find.text('Last synced')).dx, 30);
     await expectRow(tester, 'Steps', 'Today, 10:05');
     await expectRow(tester, 'Weight', 'Off');
     await expectRow(tester, 'Sleep', 'Nothing yet');
@@ -195,7 +175,7 @@ void main() {
     }
     expect(
       tester
-          .widget<FilledButton>(filled('Continue to Health Connect'))
+          .widget<FilledButton>(button('Continue to Health Connect'))
           .onPressed,
       isNull,
     );
@@ -208,7 +188,7 @@ void main() {
     source.answer = (_) => {};
     await start(tester);
     await tap(tester, find.text('Connect'));
-    await tap(tester, filled('Continue to Health Connect'));
+    await tap(tester, button('Continue to Health Connect'));
     expect(await store.connection(), isNull);
     expect(source.askedHistory, 0);
     await show(tester, find.textContaining('Nothing was allowed'));
@@ -217,7 +197,7 @@ void main() {
     // Allowed there. Continue doesn't need to ask again.
     source.granted = {...HealthKind.values};
     source.asked.clear();
-    await tap(tester, filled('Continue to Health Connect'));
+    await tap(tester, button('Continue to Health Connect'));
     expect(await store.connection(), isNotNull);
   });
 
@@ -227,7 +207,7 @@ void main() {
     source.availability = HealthAvailability.needsInstall;
     await start(tester);
     await tap(tester, find.text('Connect'));
-    await tap(tester, filled('Get Health Connect'));
+    await tap(tester, button('Get Health Connect'));
     expect(source.installs, 1);
     source.availability = HealthAvailability.ready;
     // Off to the store and back.
@@ -242,7 +222,7 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(s);
     }
     await tester.pumpAndSettle();
-    expect(filled('Continue to Health Connect'), findsOneWidget);
+    expect(button('Continue to Health Connect'), findsOneWidget);
   });
 
   testWidgets('a phone without Health Connect gets no dead button', (
@@ -272,14 +252,14 @@ void main() {
     final gate = Completer<void>();
     source.before = (_) => gate.future;
     source.put(walk('a'));
-    await show(tester, filled('Sync now'));
-    await tester.tap(filled('Sync now'));
+    await show(tester, button('Sync now'));
+    await tester.tap(button('Sync now'));
     await tester.pump(const Duration(milliseconds: 100));
     // It says so, and everything else still works.
-    expect(tester.widget<FilledButton>(filled('Sync now')).onPressed, isNull);
+    expect(tester.widget<FilledButton>(button('Sync now')).onPressed, isNull);
     await tester.tap(find.text('Today'));
     await tester.pump(const Duration(milliseconds: 500));
-    expect(filled('Add').hitTestable(), findsOneWidget);
+    expect(find.byType(AddButton).hitTestable(), findsOneWidget);
     gate.complete();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Data'));
@@ -291,7 +271,7 @@ void main() {
     source.put(walk('a'));
     await start(tester, connected: true);
     source.granted = {...HealthKind.values}..remove(HealthKind.steps);
-    await tap(tester, filled('Sync now'));
+    await tap(tester, button('Sync now'));
     await expectRow(tester, 'Steps', 'Off, last reading today, 10:05');
     await tap(tester, find.text('Open Health Connect'));
     expect(source.settingsOpened, 1);
@@ -308,12 +288,12 @@ void main() {
     source.before = (_) async =>
         throw const HealthSourceException(HealthTrouble.tooMany);
     now = now.add(const Duration(hours: 1));
-    await tap(tester, filled('Sync now'));
+    await tap(tester, button('Sync now'));
     await expectRow(tester, 'Last synced', 'Today, 15:40');
     expect(find.textContaining('about 15 minutes'), findsOneWidget);
     await expectRow(tester, 'Steps', 'Today, 10:05');
     source.before = null;
-    await tap(tester, filled('Sync now'));
+    await tap(tester, button('Sync now'));
     await expectRow(tester, 'Last synced', 'Today, 16:40');
     expect(find.textContaining('about 15 minutes'), findsNothing);
   });
@@ -353,12 +333,15 @@ void main() {
     source.allowHistory = false;
     await tap(tester, find.text('Add older data'));
     expect(find.textContaining('wasn’t allowed'), findsOneWidget);
+    // The message covers the button for a moment.
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
     await expectRow(tester, 'Weight', 'Nothing yet');
     source.allowHistory = true;
     await tap(tester, find.text('Add older data'));
     expect(source.askedHistory, 2);
     await expectRow(tester, 'Weight', 'Thu 1 Oct, 08:00');
-    await show(tester, filled('Sync now'));
+    await show(tester, button('Sync now'));
     expect(find.text('Add older data'), findsNothing);
   });
 
@@ -416,23 +399,23 @@ void main() {
       if (call.startsWith('read')) await gate.future;
     };
     source.history = HistoryAccess.on;
-    await show(tester, filled('Sync now'));
-    await tester.tap(filled('Sync now'));
+    await show(tester, button('Sync now'));
+    await tester.tap(button('Sync now'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 50));
     }
     // What is new is in. Only older days are left.
     source.put(walk('a'));
     expect(
-      tester.widget<FilledButton>(filled('Sync now')).onPressed,
+      tester.widget<FilledButton>(button('Sync now')).onPressed,
       isNotNull,
     );
     // The progress bar pushed it down.
-    await tester.ensureVisible(filled('Sync now'));
+    await tester.ensureVisible(button('Sync now'));
     await tester.pump();
-    await tester.tap(filled('Sync now'));
+    await tester.tap(button('Sync now'));
     await tester.pump(const Duration(milliseconds: 50));
-    expect(tester.widget<FilledButton>(filled('Sync now')).onPressed, isNull);
+    expect(tester.widget<FilledButton>(button('Sync now')).onPressed, isNull);
     gate.complete();
     await tester.pumpAndSettle();
     await expectRow(tester, 'Steps', 'Today, 10:05');
@@ -449,12 +432,12 @@ void main() {
     await tap(tester, find.text('Use another app’s data'));
     expect(find.text('This phone’s step counter'), findsOneWidget);
     await tap(tester, find.text('Google Fit'));
-    await tap(tester, filled('Use this app'));
+    await tap(tester, button('Use this app'));
     expect((await store.connection())!.app, 'com.google.android.apps.fitness');
     await expectRow(tester, 'Steps', 'Yesterday, 10:05');
     // Advice about Google Health would be wrong now.
     await show(tester, find.text('From Google Fit'));
-    await show(tester, filled('Sync now'));
+    await show(tester, button('Sync now'));
     expect(find.textContaining('Google Health and pull down'), findsNothing);
   });
 
@@ -468,7 +451,7 @@ void main() {
     await tap(tester, find.text('This phone’s step counter'));
     source.before = (_) async =>
         throw const HealthSourceException(HealthTrouble.failed);
-    await tap(tester, filled('Use this app'));
+    await tap(tester, button('Use this app'));
     expect(find.textContaining('Nothing was changed.'), findsOneWidget);
     await tap(tester, find.text('Cancel'));
     expect((await store.connection())!.app, googleHealthApp);
@@ -494,14 +477,14 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     await show(tester, tick('Data older than 30 days'));
-    await tap(tester, filled('Continue to Health Connect'));
+    await tap(tester, button('Continue to Health Connect'));
     source.granted = {...HealthKind.values}..remove(HealthKind.variability);
-    await tap(tester, filled('Sync now'));
+    await tap(tester, button('Sync now'));
     await tap(tester, find.text('Use another app’s data'));
     await tap(tester, find.text('This phone’s step counter'));
-    await tap(tester, filled('Use this app'));
+    await tap(tester, button('Use this app'));
     await expectRow(tester, 'Heart rate variability', 'Off');
-    await show(tester, filled('Sync now'));
+    await show(tester, button('Sync now'));
   });
 }
 

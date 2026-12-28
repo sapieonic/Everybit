@@ -1,21 +1,14 @@
-import 'package:drift/drift.dart' show DatabaseConnection;
-import 'package:drift/native.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/open_database.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/main.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'widget_helpers.dart';
+
 void main() {
   Future<Repository> working() async {
-    final repo = Repository(
-      EverybitDatabase(
-        DatabaseConnection(
-          NativeDatabase.memory(),
-          closeStreamsSynchronously: true,
-        ),
-      ),
-    );
+    final repo = widgetRepo();
     await repo.addStarters();
     return repo;
   }

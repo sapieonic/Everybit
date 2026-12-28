@@ -121,10 +121,10 @@ void main() {
           '21 days in the 21 days before. That is about the same.',
     ]);
     answers('How often did I have coffee this week?', [
-      'You logged 14 cup in all for “Coffee” in the last 7 full days, on 7 '
+      'You logged 14 cups in all for “Coffee” in the last 7 full days, on 7 '
           'days.',
       'On an average day with “Coffee” in the last 7 full days, you logged 2 '
-          'cup (7 days logged). In the 21 days before, it was 2 cup (7 days '
+          'cups (7 days logged). In the 21 days before, it was 2 cups (7 days '
           'logged). That is about the same.',
       coffees,
     ]);

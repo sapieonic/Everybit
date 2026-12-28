@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'domain/day.dart';
 import 'domain/explain.dart';
 import 'ui/add_screen.dart';
+import 'ui/common.dart' show PageWidth;
 import 'ui/connect_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
@@ -16,8 +17,11 @@ import 'ui/home_screen_link.dart';
 import 'ui/medicine_form.dart';
 import 'ui/medicine_providers.dart';
 import 'ui/medicines_screen.dart';
+import 'ui/phone_week.dart';
+import 'ui/providers.dart';
 import 'ui/score_screen.dart';
 import 'ui/sleep_screen.dart';
+import 'ui/tab_bar.dart';
 import 'ui/theme.dart';
 import 'ui/today_screen.dart';
 import 'ui/tracker_form.dart';
@@ -31,12 +35,14 @@ class EverybitApp extends ConsumerStatefulWidget {
   ConsumerState<EverybitApp> createState() => _EverybitAppState();
 }
 
-class _EverybitAppState extends ConsumerState<EverybitApp> {
+class _EverybitAppState extends ConsumerState<EverybitApp>
+    with WidgetsBindingObserver {
   late final GoRouter _router = _buildRouter();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Fitbit data follows in the background. No screen waits for it.
     ref.read(healthSyncProvider);
     followReminders(ref, () {
@@ -51,8 +57,13 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
     });
   }
 
+  /// The first day of the week goes by the country set on the phone.
+  @override
+  void didChangeLocales(List<Locale>? locales) => setState(() {});
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _router.dispose();
     super.dispose();
   }
@@ -64,6 +75,9 @@ class _EverybitAppState extends ConsumerState<EverybitApp> {
     theme: everybitTheme(Brightness.light),
     darkTheme: everybitTheme(Brightness.dark),
     routerConfig: _router,
+    localizationsDelegates: [
+      PhoneWeek(WidgetsBinding.instance.platformDispatcher.locale.countryCode),
+    ],
     builder: (context, child) {
       final dark = Theme.of(context).brightness == Brightness.dark;
       final icons = dark ? Brightness.light : Brightness.dark;
@@ -99,105 +113,86 @@ GoRouter _buildRouter() => GoRouter(
           ),
       ],
     ),
-    GoRoute(path: '/add', builder: (_, _) => const AddScreen()),
-    GoRoute(
-      path: '/log/:tracker',
-      builder: (_, s) => EntryScreen.add(
+    _page('/add', (_) => const AddScreen()),
+    _page(
+      '/log/:tracker',
+      (s) => EntryScreen.add(
         trackerId: s.pathParameters['tracker']!,
         at: s.extra as Moment?,
       ),
     ),
-    GoRoute(
-      path: '/entry/:id',
-      builder: (_, s) => EntryScreen.edit(entryId: s.pathParameters['id']!),
+    _page(
+      '/entry/:id',
+      (s) => EntryScreen.edit(entryId: s.pathParameters['id']!),
     ),
-    GoRoute(
-      path: '/sleep/:day',
-      builder: (_, s) =>
-          SleepScreen(day: LocalDay.parse(s.pathParameters['day']!)),
+    _page(
+      '/sleep/:day',
+      (s) => SleepScreen(day: LocalDay.parse(s.pathParameters['day']!)),
     ),
-    GoRoute(path: '/score', builder: (_, _) => const ScoreScreen()),
-    GoRoute(path: '/tracker', builder: (_, _) => const TrackerForm()),
-    GoRoute(
-      path: '/tracker/:id',
-      builder: (_, s) => TrackerForm(trackerId: s.pathParameters['id']),
+    _page('/score', (_) => const ScoreScreen()),
+    _page('/tracker', (_) => const TrackerForm()),
+    _page(
+      '/tracker/:id',
+      (s) => TrackerForm(trackerId: s.pathParameters['id']),
     ),
-    GoRoute(
-      path: '/explain',
-      builder: (_, s) => ExplainScreen(topic: s.extra as ExplainTopic?),
-    ),
-    GoRoute(path: '/connect', builder: (_, _) => const ConnectScreen()),
-    GoRoute(
-      path: '/health-privacy',
-      builder: (_, _) => const HealthPrivacyScreen(),
-    ),
-    GoRoute(path: '/medicines', builder: (_, _) => const MedicinesScreen()),
-    GoRoute(path: '/medicine', builder: (_, _) => const MedicineForm()),
-    GoRoute(
-      path: '/medicine/:id',
-      builder: (_, s) => MedicineForm(medicineId: s.pathParameters['id']),
+    _page('/explain', (s) => ExplainScreen(topic: s.extra as ExplainTopic?)),
+    _page('/connect', (_) => const ConnectScreen()),
+    _page('/health-privacy', (_) => const HealthPrivacyScreen()),
+    _page('/medicines', (_) => const MedicinesScreen()),
+    _page('/medicine', (_) => const MedicineForm()),
+    _page(
+      '/medicine/:id',
+      (s) => MedicineForm(medicineId: s.pathParameters['id']),
     ),
   ],
 );
 
-class _Home extends StatelessWidget {
+GoRoute _page(String path, Widget Function(GoRouterState) screen) => GoRoute(
+  path: path,
+  builder: (_, s) => PageWidth(child: screen(s)),
+);
+
+class _Home extends ConsumerWidget {
   const _Home(this.shell);
   final StatefulNavigationShell shell;
 
   @override
-  Widget build(BuildContext context) {
-    // Held by the scaffold, so that messages with Undo sit above the button
-    // and never cover it.
-    final button = switch (shell.currentIndex) {
-      0 => ('Add', '/add'),
-      2 => ('New tracker', '/tracker'),
-      _ => null,
-    };
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(todayPageProvider);
+    final onToday = shell.currentIndex == 0;
     return PopScope(
-      // Back goes to Today first, and only then leaves the app.
-      canPop: shell.currentIndex == 0,
+      // Back goes to Today first, then to where you opened the day from or to a
+      // single day, and only then leaves the app.
+      canPop: onToday && !ref.read(todayPageProvider.notifier).canGoBack,
       onPopInvokedWithResult: (popped, _) {
-        if (!popped) shell.goBranch(0);
+        if (popped) return;
+        if (onToday) {
+          ref.read(todayPageProvider.notifier).goBack();
+        } else {
+          shell.goBranch(0);
+        }
       },
       child: Scaffold(
-        body: SafeArea(child: shell),
-        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+        body: SafeArea(child: PageWidth(child: shell)),
+        // Held by the scaffold, so that messages with Undo sit above the
+        // button and never cover it.
+        floatingActionButtonLocation: const InTabBar(),
         floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
-        floatingActionButton: button == null
-            ? null
-            : Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                child: SizedBox(
-                  width: double.infinity,
-                  child: FilledButton(
-                    onPressed: () => context.push(button.$2),
-                    child: Text(button.$1),
-                  ),
-                ),
-              ),
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: shell.currentIndex,
-          onDestinationSelected: (i) =>
-              shell.goBranch(i, initialLocation: i == shell.currentIndex),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.today_outlined),
-              selectedIcon: Icon(Icons.today),
-              label: 'Today',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.show_chart),
-              label: 'Trends',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.checklist),
-              label: 'Trackers',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.lock_outline),
-              selectedIcon: Icon(Icons.lock),
-              label: 'Data',
-            ),
+        floatingActionButton: AddButton(onPressed: () => context.push('/add')),
+        bottomNavigationBar: TabBarWithGap(
+          selected: shell.currentIndex,
+          onSelected: (i) {
+            // Tapping Today again goes on to the week, the month, and back.
+            if (i == 0 && onToday) {
+              ref.read(todayPageProvider.notifier).showNext();
+            }
+            shell.goBranch(i, initialLocation: i == shell.currentIndex);
+          },
+          tabs: const [
+            (Icons.today_outlined, Icons.today, 'Today'),
+            (Icons.insights_rounded, Icons.insights_rounded, 'Trends'),
+            (Icons.checklist_rounded, Icons.checklist_rounded, 'Trackers'),
+            (Icons.lock_outline_rounded, Icons.lock_rounded, 'Data'),
           ],
         ),
       ),

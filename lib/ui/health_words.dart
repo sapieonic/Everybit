@@ -1,5 +1,6 @@
 import '../data/health_sync.dart';
 import '../domain/health.dart';
+import 'tracker_icon.dart';
 
 /// The kinds in the groups shown when you choose what to connect.
 const kindGroups = {
@@ -23,6 +24,44 @@ const kindGroups = {
   ],
   'Body': [HealthKind.weight, HealthKind.bodyFat],
 };
+
+/// The icon and the colour of a kind of data, the same on every screen.
+Glyph glyphOfKind(HealthKind kind) => switch (kind) {
+  HealthKind.steps || HealthKind.distance => Glyph.walk,
+  HealthKind.floors => Glyph.stairs,
+  HealthKind.calories => Glyph.energy,
+  HealthKind.exercise || HealthKind.vo2max => Glyph.run,
+  HealthKind.sleep => Glyph.sleep,
+  HealthKind.heartRate ||
+  HealthKind.restingHeartRate ||
+  HealthKind.variability => Glyph.heart,
+  HealthKind.breathing => Glyph.breath,
+  HealthKind.skinTemperature => Glyph.temperature,
+  HealthKind.weight || HealthKind.bodyFat => Glyph.weight,
+};
+
+/// The same for the number of a day.
+Glyph glyphOfMetric(DayMetric metric) => glyphOfKind(switch (metric) {
+  DayMetric.steps => HealthKind.steps,
+  DayMetric.distance => HealthKind.distance,
+  DayMetric.floors => HealthKind.floors,
+  DayMetric.calories => HealthKind.calories,
+  DayMetric.exerciseMinutes => HealthKind.exercise,
+  DayMetric.asleepMinutes ||
+  DayMetric.inBedMinutes ||
+  DayMetric.deepMinutes ||
+  DayMetric.remMinutes ||
+  DayMetric.lightMinutes ||
+  DayMetric.awakeMinutes => HealthKind.sleep,
+  DayMetric.averageHeartRate => HealthKind.heartRate,
+  DayMetric.restingHeartRate => HealthKind.restingHeartRate,
+  DayMetric.variability => HealthKind.variability,
+  DayMetric.breathing => HealthKind.breathing,
+  DayMetric.skinTemperature => HealthKind.skinTemperature,
+  DayMetric.vo2max => HealthKind.vo2max,
+  DayMetric.weight => HealthKind.weight,
+  DayMetric.bodyFat => HealthKind.bodyFat,
+});
 
 /// What exactly is read, in a few words.
 String whatIsRead(HealthKind kind) => switch (kind) {

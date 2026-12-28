@@ -1,33 +1,85 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Colours from the plan's mockups that Material has no slot for.
+/// The colours that say which tracker something belongs to. They never carry a
+/// meaning alone: an icon and a name are always beside them.
+enum Hue {
+  sky,
+  cocoa,
+  honey,
+  leaf,
+  rose,
+  plum,
+  coral,
+  lagoon,
+  iris,
+
+  /// For hidden trackers only.
+  stone,
+}
+
+/// One [Hue] in light or dark.
+class HueColours {
+  const HueColours({
+    required this.block,
+    required this.strong,
+    required this.deep,
+    required this.on,
+    required this.pale,
+  });
+
+  /// The background of a tile, a card or an icon.
+  final Color block;
+
+  /// How far a goal is reached, on [block].
+  final Color strong;
+
+  /// Bars, dots and lines, on [block] or on a card.
+  final Color deep;
+
+  /// Text and icons on [block], [strong] and [pale].
+  final Color on;
+
+  /// The lowest step of the calendar.
+  final Color pale;
+}
+
+/// Everybit's own colours, on top of Material's.
+///
+/// Green, the main colour, is for what you can press and for what is chosen.
 class Palette extends ThemeExtension<Palette> {
   const Palette({
+    required this.card,
     required this.soft,
-    required this.sun,
+    required this.tint,
+    required this.softOnTint,
     required this.line,
+    required this.track,
     required this.edge,
-    required this.violet,
-    required this.apricot,
     required this.stageAwake,
     required this.stageRem,
     required this.stageLight,
     required this.stageDeep,
+    required this.hues,
   });
 
-  /// Quieter text.
+  /// Lists, fields and everything else that lies on the page.
+  final Color card;
+
+  /// Quieter text, on the page and on [card].
   final Color soft;
 
-  /// The apricot behind chips and messages.
-  final Color sun;
+  /// A quiet green behind things that deserve a look, such as medicines.
+  final Color tint;
+
+  /// Quieter text on [tint].
+  final Color softOnTint;
   final Color line;
+
+  /// The empty part of a bar, an arc or a switch.
+  final Color track;
 
   /// Outlines of fields and choices, dark enough to find them.
   final Color edge;
-
-  /// Used with [apricot] and the main colour for dots on the day line.
-  final Color violet;
-  final Color apricot;
 
   /// Sleep stages, always next to their names. Picked so that neighbours stay
   /// apart for colour-blind eyes too.
@@ -36,30 +88,182 @@ class Palette extends ThemeExtension<Palette> {
   final Color stageLight;
   final Color stageDeep;
 
+  final Map<Hue, HueColours> hues;
+  HueColours operator [](Hue hue) => hues[hue]!;
+
   static const light = Palette(
-    soft: Color(0xFF6D4A57),
-    sun: Color(0xFFFFE1CF),
-    line: Color(0xFFECD5CC),
-    edge: Color(0xFFAE8580),
-    violet: Color(0xFF4A55B8),
-    apricot: Color(0xFFDB7434),
+    card: Color(0xFFFFFFFF),
+    soft: Color(0xFF4A5C53),
+    tint: Color(0xFFCFE4D8),
+    softOnTint: Color(0xFF3B4D44),
+    line: Color(0xFFD8E3DC),
+    track: Color(0xFFDCE7E0),
+    edge: Color(0xFF75897F),
     stageAwake: Color(0xFFCF1846),
     stageRem: Color(0xFFDB7434),
     stageLight: Color(0xFF7C88F0),
-    stageDeep: Color(0xFF4A55B8),
+    stageDeep: Color(0xFF4544B4),
+    hues: _lightHues,
   );
   static const dark = Palette(
-    soft: Color(0xFFD3AEB0),
-    sun: Color(0xFF4A1F2B),
-    line: Color(0xFF4D2C38),
-    edge: Color(0xFF8A5F6C),
-    violet: Color(0xFF98A2FF),
-    apricot: Color(0xFFE09A74),
+    card: Color(0xFF1A2520),
+    soft: Color(0xFFA9BBB1),
+    tint: Color(0xFF27443A),
+    softOnTint: Color(0xFFA9BBB1),
+    line: Color(0xFF2C3A33),
+    track: Color(0xFF2B3932),
+    edge: Color(0xFF72867B),
     stageAwake: Color(0xFFEE5277),
     stageRem: Color(0xFFD4872A),
-    stageLight: Color(0xFF8590EE),
-    stageDeep: Color(0xFF545ED0),
+    stageLight: Color(0xFFA3ABF5),
+    stageDeep: Color(0xFF6C76E8),
+    hues: _darkHues,
   );
+
+  static const _lightHues = {
+    Hue.sky: HueColours(
+      block: Color(0xFF8EBCD4),
+      strong: Color(0xFF60A4C5),
+      deep: Color(0xFF006690),
+      on: Color(0xFF002B3C),
+      pale: Color(0xFFCCE1EC),
+    ),
+    Hue.cocoa: HueColours(
+      block: Color(0xFFD6A576),
+      strong: Color(0xFFC48747),
+      deep: Color(0xFF532300),
+      on: Color(0xFF392004),
+      pale: Color(0xFFEDD7C1),
+    ),
+    Hue.honey: HueColours(
+      block: Color(0xFFEFCF65),
+      strong: Color(0xFFD8B225),
+      deep: Color(0xFF765C12),
+      on: Color(0xFF302500),
+      pale: Color(0xFFF8E9BA),
+    ),
+    Hue.leaf: HueColours(
+      block: Color(0xFFBEE5AC),
+      strong: Color(0xFF9BCD84),
+      deep: Color(0xFF105C13),
+      on: Color(0xFF1A2C10),
+      pale: Color(0xFFE2F3DA),
+    ),
+    Hue.rose: HueColours(
+      block: Color(0xFFF195AC),
+      strong: Color(0xFFDF7290),
+      deep: Color(0xFF8A2552),
+      on: Color(0xFF3C1A23),
+      pale: Color(0xFFF9CFDA),
+    ),
+    Hue.plum: HueColours(
+      block: Color(0xFFE9C3F2),
+      strong: Color(0xFFD4A2E0),
+      deep: Color(0xFF623D85),
+      on: Color(0xFF321D37),
+      pale: Color(0xFFF5E4F9),
+    ),
+    Hue.coral: HueColours(
+      block: Color(0xFFFBB09C),
+      strong: Color(0xFFEA8E76),
+      deep: Color(0xFFA32812),
+      on: Color(0xFF3D1C13),
+      pale: Color(0xFFFDDBD2),
+    ),
+    Hue.lagoon: HueColours(
+      block: Color(0xFFA2E6D6),
+      strong: Color(0xFF6FCFBB),
+      deep: Color(0xFF1F6E5A),
+      on: Color(0xFF002E26),
+      pale: Color(0xFFD5F4ED),
+    ),
+    Hue.iris: HueColours(
+      block: Color(0xFFA3A9F6),
+      strong: Color(0xFF878CE8),
+      deep: Color(0xFF4544B4),
+      on: Color(0xFF212341),
+      pale: Color(0xFFD6D8FB),
+    ),
+    Hue.stone: HueColours(
+      block: Color(0xFFBFC8C3),
+      strong: Color(0xFFA3AFA9),
+      deep: Color(0xFF5A6A62),
+      on: Color(0xFF1D2A24),
+      pale: Color(0xFFEBEEEC),
+    ),
+  };
+  static const _darkHues = {
+    Hue.sky: HueColours(
+      block: Color(0xFF3B5C76),
+      strong: Color(0xFF457193),
+      deep: Color(0xFF9DDDFF),
+      on: Color(0xFFE8F4FD),
+      pale: Color(0xFF2C434F),
+    ),
+    Hue.cocoa: HueColours(
+      block: Color(0xFF4B2C04),
+      strong: Color(0xFF643C07),
+      deep: Color(0xFFC68E5E),
+      on: Color(0xFFFAF0E5),
+      pale: Color(0xFF352911),
+    ),
+    Hue.honey: HueColours(
+      block: Color(0xFF6D5101),
+      strong: Color(0xFF856400),
+      deep: Color(0xFFF4C948),
+      on: Color(0xFFF7F1E5),
+      pale: Color(0xFF483D0F),
+    ),
+    Hue.leaf: HueColours(
+      block: Color(0xFF436142),
+      strong: Color(0xFF50774F),
+      deep: Color(0xFFB1F39E),
+      on: Color(0xFFEBF5EA),
+      pale: Color(0xFF314633),
+    ),
+    Hue.rose: HueColours(
+      block: Color(0xFF580D31),
+      strong: Color(0xFF721B43),
+      deep: Color(0xFFD881A3),
+      on: Color(0xFFFDEDF2),
+      pale: Color(0xFF3C1829),
+    ),
+    Hue.plum: HueColours(
+      block: Color(0xFF4D1D63),
+      strong: Color(0xFF632C7D),
+      deep: Color(0xFFD1A4F3),
+      on: Color(0xFFF6EEFB),
+      pale: Color(0xFF362145),
+    ),
+    Hue.coral: HueColours(
+      block: Color(0xFF693429),
+      strong: Color(0xFF854335),
+      deep: Color(0xFFFEA58A),
+      on: Color(0xFFFEEEEA),
+      pale: Color(0xFF452D25),
+    ),
+    Hue.lagoon: HueColours(
+      block: Color(0xFF00524D),
+      strong: Color(0xFF056861),
+      deep: Color(0xFF66D7BE),
+      on: Color(0xFFE5F6F4),
+      pale: Color(0xFF0C3E39),
+    ),
+    Hue.iris: HueColours(
+      block: Color(0xFF464A96),
+      strong: Color(0xFF575CB5),
+      deep: Color(0xFFA9A7F7),
+      on: Color(0xFFEFF1FE),
+      pale: Color(0xFF323961),
+    ),
+    Hue.stone: HueColours(
+      block: Color(0xFF3B4741),
+      strong: Color(0xFF52605A),
+      deep: Color(0xFFA9BBB1),
+      on: Color(0xFFEEF4F0),
+      pale: Color(0xFF2C3731),
+    ),
+  };
 
   static Palette of(BuildContext context) =>
       Theme.of(context).extension<Palette>()!;
@@ -73,34 +277,34 @@ class Palette extends ThemeExtension<Palette> {
 ThemeData everybitTheme(Brightness brightness) {
   final light = brightness == Brightness.light;
   final p = light ? Palette.light : Palette.dark;
-  final ink = light ? const Color(0xFF2B0F1C) : const Color(0xFFFFE9DE);
-  // A shade darker than the icon's, so that it can be read on [Palette.sun].
-  final hot = light ? const Color(0xFFC91744) : const Color(0xFFFF7D96);
-  final onHot = light ? Colors.white : const Color(0xFF2B0F1C);
-  final page = light ? Colors.white : const Color(0xFF241119);
-  final raised = light ? const Color(0xFFFFF6F1) : const Color(0xFF331923);
+  final ink = light ? const Color(0xFF14231C) : const Color(0xFFE8F1EB);
+  final main = light ? const Color(0xFF1B5E49) : const Color(0xFF8FD3B6);
+  final onMain = light ? Colors.white : const Color(0xFF07251A);
+  final ground = light ? const Color(0xFFEDF3EF) : const Color(0xFF0F1713);
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: const Color(0xFFCF1846),
+        seedColor: const Color(0xFF1B5E49),
         brightness: brightness,
       ).copyWith(
-        primary: hot,
-        onPrimary: onHot,
-        surface: page,
+        primary: main,
+        onPrimary: onMain,
+        surface: ground,
         onSurface: ink,
         onSurfaceVariant: p.soft,
+        outline: p.edge,
         outlineVariant: p.line,
-        secondaryContainer: p.sun,
+        secondaryContainer: p.tint,
         onSecondaryContainer: ink,
-        surfaceContainerLow: page,
-        surfaceContainer: page,
-        surfaceContainerHigh: raised,
-        surfaceContainerHighest: p.sun,
+        // Bottom sheets, then menus and dialogs, then switches.
+        surfaceContainerLow: ground,
+        surfaceContainer: p.card,
+        surfaceContainerHigh: p.card,
+        surfaceContainerHighest: p.track,
       );
   final base = ThemeData(
     colorScheme: scheme,
     fontFamily: 'Lexend',
-    scaffoldBackgroundColor: page,
+    scaffoldBackgroundColor: ground,
     extensions: [p],
   );
   TextStyle weight(TextStyle? s, FontWeight w) =>
@@ -132,39 +336,73 @@ ThemeData everybitTheme(Brightness brightness) {
   final button = weight(t.titleMedium, FontWeight.w600).copyWith(fontSize: 16);
   return base.copyWith(
     textTheme: t.copyWith(
+      // The one large number of a screen.
+      displaySmall: weight(
+        t.displaySmall,
+        FontWeight.w700,
+      ).copyWith(fontSize: 36, height: 1.22, letterSpacing: -1.6),
+      headlineMedium: weight(
+        t.headlineMedium,
+        FontWeight.w600,
+      ).copyWith(fontSize: 28, height: 1.28, letterSpacing: -.8),
       headlineSmall: weight(
         t.headlineSmall,
         FontWeight.w600,
-      ).copyWith(height: 1.2, letterSpacing: -.3),
-      titleLarge: weight(t.titleLarge, FontWeight.w600),
-      titleMedium: weight(t.titleMedium, FontWeight.w600),
-      bodySmall: t.bodySmall?.copyWith(fontSize: 13, color: p.soft),
+      ).copyWith(fontSize: 22, height: 1.27, letterSpacing: -.5),
+      titleLarge: weight(
+        t.titleLarge,
+        FontWeight.w600,
+      ).copyWith(fontSize: 22, letterSpacing: -.5),
+      titleMedium: weight(
+        t.titleMedium,
+        FontWeight.w600,
+      ).copyWith(fontSize: 17, height: 1.3, letterSpacing: -.2),
+      bodyLarge: weight(
+        t.bodyLarge,
+        FontWeight.w500,
+      ).copyWith(fontSize: 17, height: 1.3, letterSpacing: -.2),
+      bodyMedium: t.bodyMedium?.copyWith(
+        fontSize: 16,
+        height: 1.35,
+        letterSpacing: 0,
+      ),
+      bodySmall: t.bodySmall?.copyWith(
+        fontSize: 14,
+        height: 1.3,
+        letterSpacing: 0,
+        color: p.soft,
+      ),
     ),
     appBarTheme: AppBarTheme(
-      backgroundColor: page,
+      backgroundColor: ground,
       scrolledUnderElevation: 0,
       titleTextStyle: weight(
         t.titleLarge,
         FontWeight.w600,
-      ).copyWith(color: ink, fontSize: 20),
+      ).copyWith(color: ink, fontSize: 24, letterSpacing: -.6),
     ),
     dividerTheme: DividerThemeData(color: p.line, space: 1),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(64, 52),
+        minimumSize: const Size(64, 56),
         shape: pill,
         textStyle: button,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        minimumSize: const Size(64, 52),
+        minimumSize: const Size(64, 56),
         shape: pill,
-        side: BorderSide(color: hot, width: 2),
+        side: BorderSide(color: main, width: 1.5),
         textStyle: button,
       ),
     ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(textStyle: button),
+    ),
     inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: p.card,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
@@ -172,18 +410,30 @@ ThemeData everybitTheme(Brightness brightness) {
       ),
     ),
     chipTheme: base.chipTheme.copyWith(
-      selectedColor: hot,
-      backgroundColor: page,
-      side: BorderSide(color: p.edge, width: 1.5),
+      selectedColor: main,
+      backgroundColor: p.card,
+      side: BorderSide(color: p.line),
       shape: pill,
       showCheckmark: false,
-      secondaryLabelStyle: TextStyle(color: onHot),
+      // With one line of text, 48 high.
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 13),
+      labelStyle: weight(t.labelLarge, FontWeight.w500).copyWith(
+        fontSize: 16,
+        height: 1.3,
+        letterSpacing: 0,
+        color: WidgetStateColor.resolveWith(
+          (s) => s.contains(WidgetState.selected) ? onMain : ink,
+        ),
+      ),
     ),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: page,
-      indicatorColor: p.sun,
-      surfaceTintColor: Colors.transparent,
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: ground,
+      dragHandleColor: p.edge,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
+      ),
     ),
+    listTileTheme: ListTileThemeData(iconColor: ink, textColor: ink),
     snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
   );
 }

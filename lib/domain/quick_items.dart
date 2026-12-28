@@ -63,16 +63,21 @@ List<QuickItem> quickItems(List<Tracker> trackers, List<Usual> usuals) {
   ];
 }
 
-/// Whether the usuals of [old] still mean the same after it gets another type
-/// or unit. 750 ml must not turn into 750 L, but a 1 without a unit may well
-/// become 1 cup.
-bool usualsStillFit(Tracker old, TrackerType type, String? unit) =>
-    type == old.type &&
-    (old.unit == null ||
-        old.unit!.toLowerCase() == (unit ?? '').trim().toLowerCase());
-
 /// Long words cut to one line's worth, for messages and names of usuals.
 String shorten(String words) {
   final line = words.trim().replaceAll(RegExp(r'\s+'), ' ').characters;
   return line.length <= 40 ? '$line' : '${line.take(40).string.trimRight()}…';
 }
+
+/// A value in one line, for messages. Also what a usual is called that you gave
+/// no name of its own.
+String shortValue(Tracker t, double? number, String? words) =>
+    shorten(formatValue(t, number, words));
+
+/// Whether [u] is only named after its value, so that its name has to change
+/// along with it.
+bool isNamedAfterValue(Tracker t, Usual u) =>
+    u.label == shortValue(t, u.number, u.words) ||
+    // Up to 0.2.1 it was "2 cup".
+    t.type == TrackerType.amount &&
+        u.label == '${formatNumber(u.number!)} ${t.unit}';

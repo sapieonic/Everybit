@@ -10,6 +10,7 @@ import 'metrics.dart';
 import 'noise.dart';
 import 'summary.dart';
 import 'tracker_type.dart';
+import 'units.dart';
 import 'trends.dart';
 
 /// Something Explain can talk about: a daily number, a tracker or a tag.
@@ -204,7 +205,7 @@ class StatementBook {
   }) => Statement(
     subject: subject,
     period: '$day',
-    text: did == null ? '$missing $when.' : '${_capital(when)} $did.',
+    text: did == null ? '$missing $when.' : '${capital(when)} $did.',
     isMissing: did == null,
     dates: [
       if (when == 'yesterday') (label: 'Yesterday', value: fullDate(day, day)),
@@ -223,7 +224,7 @@ class StatementBook {
           TrackerType.yesNo =>
             'your answer for “${t.name}” was ${s.anyYes! ? 'yes' : 'no'}',
           TrackerType.words =>
-            'you logged “${t.name}” ${_count(s.count, 'time')}',
+            'you logged “${t.name}” ${countOf(s.count, 'time')}',
         };
 
   // Two stretches of days ------------------------------------------------------
@@ -271,7 +272,7 @@ class StatementBook {
           text: text,
           isMissing: missing,
           dates: [
-            (label: _capital(when.substring(7)), value: _dates(first, last)),
+            (label: capital(when.substring(7)), value: _dates(first, last)),
           ],
         );
     if (trend == null || trend.isYesNo) {
@@ -405,7 +406,7 @@ class StatementBook {
     final gap = m.describeChange(a, b);
     final change = _judge(c, gap != null, b > a);
     return say(
-      '$first ${_capital(s.inThen)}, it was ${m.format(a, b)} '
+      '$first ${capital(s.inThen)}, it was ${m.format(a, b)} '
       '(${w.count(then)}). '
       '${switch (change) {
         Change.tooEarly => _tooEarly,
@@ -607,6 +608,8 @@ class StatementBook {
   }
 
   Statement? _total(Tracker t, Subject s, int length) {
+    // Weights don't add up.
+    if (isReading(t.unit)) return null;
     final (first, last) = _whole(length, fullDays: true);
     final own = [for (var i = first; i <= last; i++) ?days[i].trackers[t.id]];
     if (own.isEmpty) return null;
@@ -616,7 +619,7 @@ class StatementBook {
       period: '${_period(length)}/total',
       text:
           'You logged ${formatAmount(sum, t.unit)} in all for “${t.name}” in '
-          'the last $length full days, on ${_count(own.length, 'day')}.',
+          'the last $length full days, on ${countOf(own.length, 'day')}.',
       dates: [(label: 'Last $length full days', value: _dates(first, last))],
     );
   }
@@ -695,7 +698,7 @@ class StatementBook {
       subject: TrackerSubject(t).id,
       period: '$day/words',
       text:
-          '${_capital(_when(day, today))} you wrote for “${t.name}”: '
+          '${capital(_when(day, today))} you wrote for “${t.name}”: '
           '${words.join(', ').replaceAll('\n', ' ')}.',
     );
   }
@@ -740,8 +743,8 @@ class _Words {
       : 'day';
 
   String count(Group g) => _health == null
-      ? '${_count(g.count, 'day')} logged'
-      : '${_count(g.count, _isNight ? 'night' : 'day')} recorded';
+      ? '${countOf(g.count, 'day')} logged'
+      : '${countOf(g.count, _isNight ? 'night' : 'day')} recorded';
 
   String did(double v, [double? beside]) => switch (m) {
     HealthTrend(:final metric) => StatementBook._did(metric, v, beside),
@@ -764,7 +767,3 @@ typedef _Stretch = ({
   String inNow,
   List<ExplainFact> dates,
 });
-
-String _capital(String s) => s[0].toUpperCase() + s.substring(1);
-
-String _count(int n, String thing) => n == 1 ? '1 $thing' : '$n ${thing}s';

@@ -47,7 +47,8 @@ class BackupService {
   /// 1: trackers, entries and usuals.
   /// 2: also medicines, explanations and preferences.
   /// 3: each schedule has its own dose.
-  static const _dataVersion = 3;
+  /// 4: a tracker can have an icon.
+  static const _dataVersion = 4;
 
   Future<Uint8List> export(String password, {required DateTime at}) async {
     final data = await _db.transaction(
@@ -223,6 +224,7 @@ class BackupService {
     'hidden': t.hidden,
     'sort_order': t.sortOrder,
     'created_at': _ms(t.createdAt),
+    'icon': t.icon,
   };
 
   static Tracker _trackerIn(Map<String, Object?> m) => Tracker(
@@ -239,6 +241,7 @@ class BackupService {
     hidden: m['hidden'] as bool,
     sortOrder: m['sort_order'] as int,
     createdAt: _time(m['created_at']),
+    icon: m['icon'] as String?,
   );
 
   static Map<String, Object?> _entryOut(Entry e) => {

@@ -123,6 +123,15 @@ class $TrackersTable extends Trackers with TableInfo<$TrackersTable, Tracker> {
         type: DriftSqlType.int,
         requiredDuringInsert: true,
       ).withConverter<DateTime>($TrackersTable.$convertercreatedAt);
+  static const VerificationMeta _iconMeta = const VerificationMeta('icon');
+  @override
+  late final GeneratedColumn<String> icon = GeneratedColumn<String>(
+    'icon',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -136,6 +145,7 @@ class $TrackersTable extends Trackers with TableInfo<$TrackersTable, Tracker> {
     hidden,
     sortOrder,
     createdAt,
+    icon,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -206,6 +216,12 @@ class $TrackersTable extends Trackers with TableInfo<$TrackersTable, Tracker> {
     } else if (isInserting) {
       context.missing(_sortOrderMeta);
     }
+    if (data.containsKey('icon')) {
+      context.handle(
+        _iconMeta,
+        icon.isAcceptableOrUnknown(data['icon']!, _iconMeta),
+      );
+    }
     return context;
   }
 
@@ -265,6 +281,10 @@ class $TrackersTable extends Trackers with TableInfo<$TrackersTable, Tracker> {
           data['${effectivePrefix}created_at'],
         )!,
       ),
+      icon: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}icon'],
+      ),
     );
   }
 
@@ -295,6 +315,9 @@ class Tracker extends DataClass implements Insertable<Tracker> {
   final bool hidden;
   final int sortOrder;
   final DateTime createdAt;
+
+  /// The code of an icon you picked. Empty means the one that suits the name.
+  final String? icon;
   const Tracker({
     required this.id,
     required this.name,
@@ -307,6 +330,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     required this.hidden,
     required this.sortOrder,
     required this.createdAt,
+    this.icon,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -338,6 +362,9 @@ class Tracker extends DataClass implements Insertable<Tracker> {
         $TrackersTable.$convertercreatedAt.toSql(createdAt),
       );
     }
+    if (!nullToAbsent || icon != null) {
+      map['icon'] = Variable<String>(icon);
+    }
     return map;
   }
 
@@ -360,6 +387,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
       hidden: Value(hidden),
       sortOrder: Value(sortOrder),
       createdAt: Value(createdAt),
+      icon: icon == null && nullToAbsent ? const Value.absent() : Value(icon),
     );
   }
 
@@ -380,6 +408,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
       hidden: serializer.fromJson<bool>(json['hidden']),
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      icon: serializer.fromJson<String?>(json['icon']),
     );
   }
   @override
@@ -397,6 +426,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
       'hidden': serializer.toJson<bool>(hidden),
       'sortOrder': serializer.toJson<int>(sortOrder),
       'createdAt': serializer.toJson<DateTime>(createdAt),
+      'icon': serializer.toJson<String?>(icon),
     };
   }
 
@@ -412,6 +442,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     bool? hidden,
     int? sortOrder,
     DateTime? createdAt,
+    Value<String?> icon = const Value.absent(),
   }) => Tracker(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -424,6 +455,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     hidden: hidden ?? this.hidden,
     sortOrder: sortOrder ?? this.sortOrder,
     createdAt: createdAt ?? this.createdAt,
+    icon: icon.present ? icon.value : this.icon,
   );
   Tracker copyWithCompanion(TrackersCompanion data) {
     return Tracker(
@@ -442,6 +474,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
       hidden: data.hidden.present ? data.hidden.value : this.hidden,
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      icon: data.icon.present ? data.icon.value : this.icon,
     );
   }
 
@@ -458,7 +491,8 @@ class Tracker extends DataClass implements Insertable<Tracker> {
           ..write('showOnToday: $showOnToday, ')
           ..write('hidden: $hidden, ')
           ..write('sortOrder: $sortOrder, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('icon: $icon')
           ..write(')'))
         .toString();
   }
@@ -476,6 +510,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     hidden,
     sortOrder,
     createdAt,
+    icon,
   );
   @override
   bool operator ==(Object other) =>
@@ -491,7 +526,8 @@ class Tracker extends DataClass implements Insertable<Tracker> {
           other.showOnToday == this.showOnToday &&
           other.hidden == this.hidden &&
           other.sortOrder == this.sortOrder &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.icon == this.icon);
 }
 
 class TrackersCompanion extends UpdateCompanion<Tracker> {
@@ -506,6 +542,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
   final Value<bool> hidden;
   final Value<int> sortOrder;
   final Value<DateTime> createdAt;
+  final Value<String?> icon;
   final Value<int> rowid;
   const TrackersCompanion({
     this.id = const Value.absent(),
@@ -519,6 +556,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     this.hidden = const Value.absent(),
     this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.icon = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TrackersCompanion.insert({
@@ -533,6 +571,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     this.hidden = const Value.absent(),
     required int sortOrder,
     required DateTime createdAt,
+    this.icon = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -551,6 +590,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     Expression<bool>? hidden,
     Expression<int>? sortOrder,
     Expression<int>? createdAt,
+    Expression<String>? icon,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -565,6 +605,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
       if (hidden != null) 'hidden': hidden,
       if (sortOrder != null) 'sort_order': sortOrder,
       if (createdAt != null) 'created_at': createdAt,
+      if (icon != null) 'icon': icon,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -581,6 +622,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     Value<bool>? hidden,
     Value<int>? sortOrder,
     Value<DateTime>? createdAt,
+    Value<String?>? icon,
     Value<int>? rowid,
   }) {
     return TrackersCompanion(
@@ -595,6 +637,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
       hidden: hidden ?? this.hidden,
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
+      icon: icon ?? this.icon,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -641,6 +684,9 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
         $TrackersTable.$convertercreatedAt.toSql(createdAt.value),
       );
     }
+    if (icon.present) {
+      map['icon'] = Variable<String>(icon.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -661,6 +707,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
           ..write('hidden: $hidden, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
+          ..write('icon: $icon, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -2395,7 +2442,7 @@ class HealthRecord extends DataClass implements Insertable<HealthRecord> {
   final int offsetMinutes;
 
   /// The first calendar day this counts towards. A night counts towards the
-  /// day you wake up.
+  /// day you wake up, with every part of it. See DaySleep.daysOf in domain/sleep.dart.
   final LocalDay day;
 
   /// The value of a record that has just one.
@@ -4893,6 +4940,7 @@ typedef $$TrackersTableCreateCompanionBuilder = TrackersCompanion Function({
   Value<bool> hidden,
   required int sortOrder,
   required DateTime createdAt,
+  Value<String?> icon,
   Value<int> rowid,
 });
 typedef $$TrackersTableUpdateCompanionBuilder = TrackersCompanion Function({
@@ -4907,6 +4955,7 @@ typedef $$TrackersTableUpdateCompanionBuilder = TrackersCompanion Function({
   Value<bool> hidden,
   Value<int> sortOrder,
   Value<DateTime> createdAt,
+  Value<String?> icon,
   Value<int> rowid,
 });
 
@@ -5019,6 +5068,11 @@ class $$TrackersTableFilterComposer
         column: $table.createdAt,
         builder: (column) => ColumnWithTypeConverterFilters(column),
       );
+
+  ColumnFilters<String> get icon => $composableBuilder(
+    column: $table.icon,
+    builder: (column) => ColumnFilters(column),
+  );
 
   Expression<bool> entriesRefs(
     Expression<bool> Function($$EntriesTableFilterComposer f) f,
@@ -5134,6 +5188,11 @@ class $$TrackersTableOrderingComposer
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get icon => $composableBuilder(
+    column: $table.icon,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TrackersTableAnnotationComposer
@@ -5181,6 +5240,9 @@ class $$TrackersTableAnnotationComposer
 
   GeneratedColumnWithTypeConverter<DateTime, int> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get icon =>
+      $composableBuilder(column: $table.icon, builder: (column) => column);
 
   Expression<T> entriesRefs<T extends Object>(
     Expression<T> Function($$EntriesTableAnnotationComposer a) f,
@@ -5272,6 +5334,7 @@ class $$TrackersTableTableManager
                 Value<bool> hidden = const Value.absent(),
                 Value<int> sortOrder = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
+                Value<String?> icon = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TrackersCompanion(
                 id: id,
@@ -5285,6 +5348,7 @@ class $$TrackersTableTableManager
                 hidden: hidden,
                 sortOrder: sortOrder,
                 createdAt: createdAt,
+                icon: icon,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5300,6 +5364,7 @@ class $$TrackersTableTableManager
                 Value<bool> hidden = const Value.absent(),
                 required int sortOrder,
                 required DateTime createdAt,
+                Value<String?> icon = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TrackersCompanion.insert(
                 id: id,
@@ -5313,6 +5378,7 @@ class $$TrackersTableTableManager
                 hidden: hidden,
                 sortOrder: sortOrder,
                 createdAt: createdAt,
+                icon: icon,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0

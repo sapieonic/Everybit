@@ -112,25 +112,22 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
     ];
     final text = Theme.of(context).textTheme;
     final idle = state is ExplainIdle;
-    const gap = SizedBox(height: 28);
     return Scaffold(
       appBar: AppBar(title: const Text('Explain')),
       body: SafeArea(
         child: ListView(
           controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          padding: const EdgeInsets.fromLTRB(sides, 4, sides, 24),
           children: [
-            if (idle)
-              const Text(
-                'Ask about your daily numbers, or what a word means. Everybit '
-                'writes the answers itself, from what you logged and what your '
-                'Fitbit measured.',
-              )
-            else
-              ..._result(context, state),
-            gap,
-            _Heading(idle ? 'Ask something' : 'Ask something else'),
-            const SizedBox(height: 12),
+            if (!idle) ..._result(context, state),
+            SectionTitle(
+              idle ? 'Ask something' : 'Ask something else',
+              detail: idle
+                  ? 'Ask about your daily numbers, or what a word means. '
+                        'Everybit writes the answers itself, from what you '
+                        'logged and what your Fitbit measured.'
+                  : null,
+            ),
             TextField(
               controller: _question,
               minLines: 1,
@@ -140,7 +137,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
               textInputAction: TextInputAction.send,
               onSubmitted: _ask,
               decoration: InputDecoration(
-                labelText: 'Your question',
+                labelText: 'Question',
                 counterText: '',
                 suffixIcon: IconButton(
                   tooltip: 'Ask',
@@ -149,36 +146,42 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
-            Text(_aboutAi, style: text.bodySmall),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             for (final s in _suggestions)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Tile(title: s, onTap: () => _ask(s)),
               ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(4, 6, 4, 0),
+              child: _AboutAi(),
+            ),
             if (earlier.isNotEmpty) ...[
-              const SizedBox(height: 20),
-              const _Heading('Earlier answers'),
-              for (final x in _allAnswers ? earlier : earlier.take(_fewAnswers))
-                ListTile(
-                  key: ValueKey(x.id),
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(x.question),
-                  subtitle: Text(
-                    formatDate(
-                      x.createdAt.toLocal(),
-                      now: ref.read(nowProvider)(),
+              const SectionTitle('Earlier answers'),
+              RowsCard(
+                rows: [
+                  for (final x
+                      in _allAnswers ? earlier : earlier.take(_fewAnswers))
+                    ListTile(
+                      key: ValueKey(x.id),
+                      contentPadding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
+                      title: Text(x.question),
+                      subtitle: Text(
+                        formatDate(
+                          x.createdAt.toLocal(),
+                          now: ref.read(nowProvider)(),
+                        ),
+                        style: text.bodySmall,
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Delete this answer',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => _delete(x),
+                      ),
+                      onTap: () => _show((e) => e.open(x)),
                     ),
-                    style: text.bodySmall,
-                  ),
-                  trailing: IconButton(
-                    tooltip: 'Delete this answer',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _delete(x),
-                  ),
-                  onTap: () => _show((e) => e.open(x)),
-                ),
+                ],
+              ),
               if (!_allAnswers && earlier.length > _fewAnswers)
                 Align(
                   alignment: AlignmentDirectional.centerStart,
@@ -193,15 +196,6 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
       ),
     );
   }
-
-  /// Says exactly what the code does (`mayAskAi`, `topicPrompt`), no more.
-  static const _aboutAi =
-      'If Everybit can’t tell which number you mean, it can ask the AI on this '
-      'phone, if there is one. The AI gets your question and a list of names '
-      'such as Steps and Water, and can only choose from that list. It isn’t '
-      'asked when Everybit finds a word from the name of a medicine, a tag or '
-      'a tracker of your own in the question, also with one typing slip, or a '
-      'word it knows about medicine or illness.';
 
   List<Widget> _result(BuildContext context, ExplainState state) {
     final text = Theme.of(context).textTheme;
@@ -229,13 +223,27 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
       _ => true,
     };
     return [
-      Text(
-        state is ExplainReplied && !state.isTyped ? 'Explained' : 'You asked',
-        style: text.bodySmall,
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              state is ExplainReplied && !state.isTyped
+                  ? 'Explained'
+                  : 'You asked',
+              style: text.bodySmall,
+            ),
+            const SizedBox(height: 4),
+            Semantics(
+              container: true,
+              header: true,
+              child: Text(question, style: text.headlineSmall),
+            ),
+          ],
+        ),
       ),
-      const SizedBox(height: 4),
-      Semantics(header: true, child: Text(question, style: text.headlineSmall)),
-      const SizedBox(height: 16),
+      const SizedBox(height: 14),
       // Read aloud when it changes.
       Semantics(
         liveRegion: true,
@@ -246,60 +254,71 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
         ),
       ),
       if (showsHelp) ...[
-        const SizedBox(height: 10),
-        const _Line(
-          Icons.emergency_outlined,
-          'In an emergency, don’t wait for an app. Call your local emergency '
-          'number.',
+        const SizedBox(height: 12),
+        const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 4),
+          child: _Line(
+            Icons.emergency_outlined,
+            'In an emergency, don’t wait for an app. Call your local emergency '
+            'number.',
+          ),
         ),
       ],
       if (facts.isNotEmpty) ...[
-        const SizedBox(height: 24),
-        _Heading(state is ExplainDoses ? 'The numbers' : 'What it looked at'),
-        const SizedBox(height: 4),
-        for (final f in facts) _FactRow(f),
+        SectionTitle(
+          state is ExplainDoses ? 'The numbers' : 'What it looked at',
+        ),
+        RowsCard(rows: [for (final f in facts) _FactRow(f)]),
       ],
     ];
   }
 
-  List<Widget> _outcome(BuildContext context, ExplainState state) =>
-      switch (state) {
-        ExplainIdle() => const [],
-        ExplainUnread(:final question) => [
-          const Text(
-            'Your saved data could not be read just now, so there is no '
-            'answer. Nothing was changed. Your question is still in the field '
-            'below.',
+  List<Widget> _outcome(
+    BuildContext context,
+    ExplainState state,
+  ) => switch (state) {
+    ExplainIdle() => const [],
+    ExplainUnread(:final question) => [
+      _Answer([
+        const Text(
+          'Your saved data could not be read just now, so there is no '
+          'answer. Nothing was changed. Your question is still in the field '
+          'below.',
+        ),
+        _action('Try again', () => _ask(question)),
+      ]),
+    ],
+    ExplainReplied(:final reply) => _reply(context, reply),
+    ExplainDoses(:final facts) => [
+      _Answer([
+        Text(
+          facts.isEmpty
+              ? 'There are no medicines in Everybit yet.'
+              : 'Here is what you marked. A dose that is not marked may '
+                    'still have been taken.',
+        ),
+        _action('Open Medicines', () => context.push('/medicines')),
+      ]),
+    ],
+    ExplainOpened(:final saved) => [
+      _Answer([
+        ..._sentences(context, saved.answer),
+        if (decodeFacts(saved.facts).contains(chosenByAi)) _byAi,
+        if (decodeFacts(saved.facts).any((f) => f.label == askedOn))
+          const _Line(
+            Icons.history,
+            'As it was on that day. This isn’t medical advice.',
+          )
+        else
+          const _Line(
+            Icons.info_outline,
+            'The AI on your phone wrote this for an earlier version of '
+            'Everybit. It can be wrong, and isn’t medical advice.',
           ),
-          _action('Try again', () => _ask(question)),
-        ],
-        ExplainReplied(:final reply) => _reply(context, reply),
-        ExplainDoses(:final facts) => [
-          Text(
-            facts.isEmpty
-                ? 'There are no medicines in Everybit yet.'
-                : 'Here is what you marked. A dose that is not marked may '
-                      'still have been taken.',
-          ),
-          _action('Open Medicines', () => context.push('/medicines')),
-        ],
-        ExplainOpened(:final saved) => [
-          ..._sentences(context, saved.answer),
-          if (decodeFacts(saved.facts).contains(chosenByAi)) _byAi,
-          if (decodeFacts(saved.facts).any((f) => f.label == askedOn))
-            const _Line(
-              Icons.history,
-              'As it was on that day. This isn’t medical advice.',
-            )
-          else
-            const _Line(
-              Icons.info_outline,
-              'The AI on your phone wrote this for an earlier version of '
-              'Everybit. It can be wrong, and isn’t medical advice.',
-            ),
-        ],
-        ExplainChoose() => _choose(context, state),
-      };
+      ]),
+    ],
+    ExplainChoose() => _choose(context, state),
+  };
 
   List<Widget> _sentences(BuildContext context, String answer) => [
     for (final s in answer.split('\n'))
@@ -353,49 +372,56 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
         ];
       case Meant(:final meaning):
         return [
-          Text(meaning.term, style: text.titleMedium),
-          const SizedBox(height: 6),
-          Text(meaning.text, style: text.bodyLarge?.copyWith(height: 1.5)),
-          const SizedBox(height: 14),
-          const _Line(
-            Icons.menu_book_outlined,
-            'What it means in general, not about your numbers',
-          ),
+          _Answer([
+            Text(meaning.term, style: text.titleMedium),
+            const SizedBox(height: 6),
+            Text(meaning.text, style: text.bodyLarge?.copyWith(height: 1.5)),
+            const SizedBox(height: 14),
+            const _Line(
+              Icons.menu_book_outlined,
+              'What it means in general, not about your numbers',
+            ),
+          ]),
         ];
       case NotCovered(:final why, :final isInTrends):
         const trends = ' Trends shows every day of the last 90.';
         final also = isInTrends ? trends : '';
         return [
-          Text(switch (why) {
-            Uncovered.time =>
-              'Explain has nothing about that time. It knows any one day or '
-                  'night of the last 90 days, this week, this week next to '
-                  'last week, and the last 14, 28 or 90 days.$also',
-            Uncovered.search =>
-              'Explain can’t look for the highest, lowest or best day, a time '
-                  'of day, or days above or below a number.$also',
-            Uncovered.doses =>
-              'Explain can’t count doses for that time. It can for today, '
-                  'yesterday, the last 7 days and the last 28 days.',
-            Uncovered.oxygen =>
-              'Google doesn’t share blood oxygen, so Everybit has none. '
-                  'Google Health may show it.',
-          }),
-          if (why == Uncovered.doses)
-            _action('Open Medicines', () => context.push('/medicines'))
-          else if (isInTrends)
-            _action('Open Trends', () => context.go('/trends')),
+          _Answer([
+            Text(switch (why) {
+              Uncovered.time =>
+                'Explain has nothing about that time. It knows any one day or '
+                    'night of the last 90 days, this week, this week next to '
+                    'last week, and the last 14, 28 or 90 days.$also',
+              Uncovered.search =>
+                'Explain can’t look for the highest, lowest or best day, a time '
+                    'of day, or days above or below a number.$also',
+              Uncovered.doses =>
+                'Explain can’t count doses for that time. It can for today, '
+                    'yesterday, the last 7 days and the last 28 days.',
+              Uncovered.oxygen =>
+                'Google doesn’t share blood oxygen, so Everybit has none. '
+                    'Google Health may show it.',
+            }),
+            if (why == Uncovered.doses)
+              _action('Open Medicines', () => context.push('/medicines'))
+            else if (isInTrends)
+              _action('Open Trends', () => context.go('/trends')),
+          ]),
         ];
       case NothingYet():
         return const [
-          Text(
-            'Nothing is recorded in the last four weeks to answer this with. '
-            'Log a few days first, then ask again.',
-          ),
+          _Answer([
+            Text(
+              'Nothing is recorded in the last four weeks to answer this '
+              'with. Log a few days first, then ask again.',
+            ),
+          ]),
         ];
       case Said(:final topic, :final caveat, chosenByAi: final byAi):
         final any = topic.statements.isNotEmpty;
         final below = any ? ' Here is what was recorded.' : '';
+        final cannot = caveat == Caveat.judgement ? null : caveat;
         return [
           if (caveat == Caveat.judgement) ...[
             _Notice(
@@ -405,26 +431,30 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
                   'Whether something is good, normal or enough for you is a '
                   'question for a doctor.$below',
             ),
-            const SizedBox(height: 16),
-          ] else if (caveat != null) ...[
-            Text(switch (caveat) {
-              Caveat.cause => 'Everybit can’t say why.$below',
-              _ =>
-                'Explain can’t compare that. It only compares something '
-                    'you logged in the last 90 days with your sleep and heart '
-                    'numbers of the night after.$below',
-            }),
-            const SizedBox(height: 16),
+            if (any) const SizedBox(height: TileGrid.gap),
           ],
-          if (any) ...[
-            ..._sentences(context, topic.text),
-            if (byAi) _byAi,
-            const _Line(
-              Icons.info_outline,
-              'Written by Everybit from daily numbers. This isn’t medical '
-              'advice.',
-            ),
-          ],
+          if (any || cannot != null)
+            _Answer([
+              if (cannot != null) ...[
+                Text(switch (cannot) {
+                  Caveat.cause => 'Everybit can’t say why.$below',
+                  _ =>
+                    'Explain can’t compare that. It only compares something '
+                        'you logged in the last 90 days with your sleep and '
+                        'heart numbers of the night after.$below',
+                }),
+                if (any) const SizedBox(height: 14),
+              ],
+              if (any) ...[
+                ..._sentences(context, topic.text),
+                if (byAi) _byAi,
+                const _Line(
+                  Icons.info_outline,
+                  'Written by Everybit from daily numbers. This isn’t medical '
+                  'advice.',
+                ),
+              ],
+            ]),
         ];
       case Unclear():
         return const []; // Shown as ExplainChoose.
@@ -447,7 +477,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
     final problem = state.problem, progress = state.progress;
     void ask() => _show((e) => e.askAi());
     return [
-      ...switch (state.ai) {
+      _Answer(switch (state.ai) {
         Helper.none => [
           Text(
             '${_problem(problem)}Everybit can’t tell which number you mean. '
@@ -520,10 +550,8 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
           const Text('The AI on this phone is ready.'),
           _action('Let it choose the topic', ask),
         ],
-      },
-      const SizedBox(height: 20),
-      const _Heading('Choose a topic'),
-      const SizedBox(height: 10),
+      }),
+      const SectionTitle('Choose a topic'),
       for (final s in state.unclear.topics)
         Padding(
           padding: const EdgeInsets.only(bottom: 8),
@@ -555,14 +583,21 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
   };
 }
 
-class _Heading extends StatelessWidget {
-  const _Heading(this.text);
-  final String text;
+/// An answer in words, on a card.
+class _Answer extends StatelessWidget {
+  const _Answer(this.children);
+  final List<Widget> children;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    header: true,
-    child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: PlainCard(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: children,
+      ),
+    ),
   );
 }
 
@@ -573,12 +608,8 @@ class _FactRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MergeSemantics(
-    child: Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: Palette.of(context).line)),
-      ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -619,22 +650,21 @@ class _Notice extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => SizedBox(
     width: double.infinity,
-    padding: const EdgeInsets.all(16),
-    decoration: BoxDecoration(
-      color: Palette.of(context).sun,
-      borderRadius: BorderRadius.circular(16),
-    ),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon),
-        const SizedBox(height: 8),
-        Text(title, style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 6),
-        Text(text),
-      ],
+    child: PlainCard(
+      color: Palette.of(context).tint,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: Theme.of(context).colorScheme.primary),
+          const SizedBox(height: 8),
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Text(text),
+        ],
+      ),
     ),
   );
 }
@@ -671,4 +701,44 @@ class _Progress extends StatelessWidget {
       ],
     );
   }
+}
+
+/// What the AI on the phone is asked, in short, and in full after a tap. Says
+/// exactly what the code does (`mayAskAi`, `topicPrompt`), no more.
+class _AboutAi extends StatefulWidget {
+  const _AboutAi();
+
+  @override
+  State<_AboutAi> createState() => _AboutAiState();
+}
+
+class _AboutAiState extends State<_AboutAi> {
+  bool _full = false;
+
+  static const _short =
+      'Everybit writes every answer itself. If it can’t tell which number you '
+      'mean, it can ask the AI on this phone, if there is one, to pick the '
+      'topic.';
+  static const _more =
+      'The AI gets your question and a list of names such as Steps and Water, '
+      'and can only choose from that list. It isn’t asked when Everybit finds '
+      'a word from the name of a medicine, a tag or a tracker of your own in '
+      'the question, also with one typing slip, or a word it knows about '
+      'medicine or illness.';
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      _Line(Icons.phone_android_rounded, _full ? '$_short\n\n$_more' : _short),
+      if (!_full)
+        Padding(
+          padding: const EdgeInsets.only(left: 14),
+          child: TextButton(
+            onPressed: () => setState(() => _full = true),
+            child: const Text('What the AI gets'),
+          ),
+        ),
+    ],
+  );
 }

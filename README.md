@@ -5,7 +5,7 @@ One private place to track whatever you choose about your health. Android first,
 The full plan is in [plan/index.html](plan/index.html). All of its steps are built:
 
 - **Trackers and quick log**, with usuals, undo and a home screen widget.
-- **Fitbit data** through Health Connect: Today on one line, Sleep, Trends, and your own score.
+- **Fitbit data** through Health Connect: your night and your day on one arc, Sleep, Trends, and your own score.
 - **Medicines** with reminders. The app keeps a record. It never suggests a dose.
 - **Explain**, which says in plain sentences what your numbers show. Everybit writes every sentence itself, so it works on every phone. If it can't tell which number a typed question is about, it can ask the AI on the phone, if there is one. The AI gets that question and a list of topic names, and can only choose from that list. It isn't asked when Everybit finds a word from the name of a medicine, a tag or a tracker of your own in the question, also with one typing slip, or a word it knows about medicine or illness.
 - **A backup file** locked with your password. It holds everything you enter yourself, but not the copy of your Fitbit data. The questions you asked Explain and its answers are in it too, with the Fitbit numbers those answers mention. You can delete an answer in Explain.
@@ -15,8 +15,14 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 - The plan let the AI put a trend into words. Everybit writes every sentence itself, and the AI may only choose the topic, because it could get numbers wrong. See Explain above.
 - There is one score of your own, for sleep and recovery together, instead of two.
 - The first trackers are Water, Coffee, Meals and Mood. The plan drew Meal, Drink, Mood, Stomach and Note. You can add any of those yourself.
-- Only trackers that record words have tags.
-- Today's headline counts what you logged. It doesn't say what is still missing, such as "dinner to log".
+- You add tags to trackers that record words. Entries keep theirs when the type changes.
+- A tracker's type and unit can change after you have logged something. The app shows what your entries turn into and asks first, except when it only names the unit ("1" becomes "1 cup") or spells it another way. No entry loses anything: what the new type has no room for goes to its note. A usual has no note, so the app names the ones that lose words. A change that doesn't fit every entry, such as a "No" that should be an amount, is refused. `lib/domain/retype.dart` holds the rules. The form opens from Trackers, or with the button at the top right where you log something.
+- Amounts of a day add up, except readings such as a weight in kg or a pulse in bpm: there the latest one counts (`isReading` in `lib/domain/units.dart`, which holds all that the app knows about units).
+- A tracker's icon follows its name until you pick one yourself. The icons and the names they suit are in `lib/ui/tracker_icon.dart`.
+- The look is its own: green, with one colour for each tracker. The colours are in `lib/ui/theme.dart`, and `lib/ui/tracker_icon.dart` says which icon gets which. The plan's pictures show the first look.
+- Today opens with an arc from falling asleep to midnight, or to 04:00 when something happened after midnight, with what you logged on it. Without a Fitbit it starts at 04:00. It doesn't say what is still missing, such as "dinner to log".
+- The round plus on a tile logs the usual amount of that tracker with one tap, with Undo. A tap beside it opens the form.
+- "Taken" for a medicine shows on Today only when exactly one dose is open: due, or due within the hour. With two open, a tap would have to guess which one you mean, so the tile opens Medicines, where each dose has its own buttons.
 - Sleep looks like every other screen. The plan drew it dark.
 - Exercise shows as minutes a day. The kind of workout and its distance are stored, but not shown.
 - The reminder to back up is a tile on Today, not a notification.
@@ -27,7 +33,7 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 Your entries live only inside the app. Removing the app removes them.
 
 1. **Back up first**, from the Data tab, and keep the file somewhere other than the phone.
-2. **Keep the signing key.** Android updates an app only if the new version is signed with the same key. The key is `android/everybit-release.jks`, with its passwords in `android/key.properties`. Neither is in git. Keep a copy of both somewhere safe. Without them, you can only remove the app and restore from a backup.
+2. **Keep the signing key.** Android updates an app only if the new version is signed with the same key. The key is `android/everybit-release.jks`, with its passwords in `android/key.properties`. Neither is in git. Keep a copy of both somewhere safe. Without them, you can only remove the app and restore from a backup. A backup restores into the same version or a newer one, but not always into an older one.
 3. **Raise the number after `+`** in the `version` line of `pubspec.yaml` for each new version.
 4. **Update with `adb install -r`**, never `flutter install` or `flutter run --release`. `flutter install` always removes the app first, and `flutter run --release` does so when it can't update it. Your entries go with it.
 
@@ -63,6 +69,8 @@ Always use the `--split-per-abi` files. Android treats the combined file as an o
 flutter test
 ```
 
+GitHub runs them all for every pull request and every push to `main`, with the format and `flutter analyze` (`.github/workflows/tests.yml`). It doesn't build the app, as the signing key isn't there. When you move to another Flutter version, change it in that file too.
+
 ## How it fits together
 
 | Folder | Job |
@@ -71,12 +79,13 @@ flutter test
 | `lib/data` | The encrypted database, and every change the app can make to it. |
 | `lib/backup` | The locked backup file, and restoring it. |
 | `lib/platform` | The only code that touches the phone's key storage, file screen, home screen, notifications, AI and Health Connect. An iPhone version starts here. |
-| `android/app/src/main/kotlin` | Draws the home screen widget, and passes its taps on to `lib/platform/home_screen.dart`. |
+| `android/app/src/main/kotlin` | What only Android can do: the home screen widget, the alarms behind reminders, the AI on the phone, and the way into Health Connect's settings. `lib/platform` is the Dart side of each. |
 | `lib/ui` | Screens. |
 
 - A day runs from 04:00 to 04:00 (`dayStartHour` in `lib/domain/day.dart`). Each entry stores its day, so changing this later needs a migration of old entries.
+- Today also shows a week or a month: tap Today again, or the switch on top. `lib/domain/period.dart` holds every sum and sentence there, and `test/period_test.dart` checks them. A day without an entry is left out of an average and never counted as 0. Today isn't over, so what still grows counts up to yesterday, with today on a line of its own. Only the number of things you logged includes today. An unfinished week or month is set next to as many days at the start of the one before, and called higher or lower only by the test that Trends uses. With fewer than 28 days in the two together, that test asks for a larger gap (`lib/domain/noise.dart`). A day in the past is judged by the goal you have now, as older goals aren't kept. The first day of the week goes by the phone's country (`lib/ui/phone_week.dart`).
 - Trends reads one summary for each day (`lib/domain/daily.dart`), never single readings. A habit on one day is compared with the night you wake up from on the next (`lib/domain/links.dart`). It speaks of a change or a link only when the gap is clearly bigger than chance would make it, and counts days next to each other as alike (`lib/domain/noise.dart`). For a link it needs 10 days on each side, and compares a night only with nights from the same two weeks, weekdays with weekdays and weekends with weekends. `test/false_claims_test.dart` measures how often that goes wrong; run it after any change to these rules.
-- Your own score and what you pick on Trends are kept in the Preferences table as JSON, so they are in the backup. Text that can't be read falls back to the first settings.
+- Your own score, what you pick on Trends and what colours the month are kept in the Preferences table, so they are in the backup. Text that can't be read falls back to the first settings.
 - After changing the tables, raise `schemaVersion` in `lib/data/database.dart`, add an upgrade step, and run `dart run build_runner build`. Then save a snapshot with `dart run drift_dev schema dump lib/data/database.dart drift_schemas/`, and write the test's copies of all versions with `dart run drift_dev schema generate drift_schemas/ test/generated_migrations/`, so that `test/migration_test.dart` upgrades from every older version.
 - The home screen widget is drawn while the app is closed, so what it shows can't stay in the encrypted database. It sits in the app's private storage in plain text: the names of up to four usuals, one day's totals and the last sync time, and for a short while the last tap. Never notes, tags or the words of an entry, though a usual saved without a name of its own is named after its words. It is deleted when you remove the last widget.
 - A new kind of data you enter by hand must also be added to `lib/backup/backup_service.dart`, or backups will leave it out.

@@ -9,6 +9,7 @@ import 'metrics.dart';
 import 'noise.dart';
 import 'summary.dart';
 import 'tracker_type.dart';
+import 'units.dart';
 
 /// Something with one value a day that can be drawn over time.
 sealed class TrendMetric {
@@ -101,9 +102,10 @@ class TrackerTrend extends TrendMetric {
           decimalsForAmounts(
             [v, ?beside],
             // From 1,000 ml up, it is shown in litres.
-            inLitres:
-                max(v, beside ?? 0) >= 999.5 &&
-                tracker.unit?.trim().toLowerCase() == 'ml',
+            inLitres: inLitres(
+              tracker.unit,
+              max(v, beside ?? 0).roundToDouble(),
+            ),
           ),
         );
 
@@ -201,7 +203,7 @@ class YesNoComparison {
   }
 
   /// How far the share of days with an answer may move.
-  static const _sameShare = .25;
+  static const sameShare = .25;
 
   bool get _isFair {
     if (!saysNo) return true;
@@ -209,7 +211,7 @@ class YesNoComparison {
     final moved =
         share(answered.after, all.after) - share(answered.before, all.before);
     return _change(answered) == _change(all) &&
-        (moved.abs() <= _sameShare || _isClear(all));
+        (moved.abs() <= sameShare || _isClear(all));
   }
 
   late final bool isClear = _isClear(fair) && _isFair;
@@ -486,12 +488,15 @@ class NormalRange {
     LocalDay day,
     List<DailySummary> days,
     DayMetric metric,
-  ) {
-    final values = [
-      for (final d in days)
-        if (d.day.compareTo(day) < 0 && day.daysSince(d.day) <= lookBack)
-          ?d.health[metric],
-    ]..sort();
+  ) => of([
+    for (final d in days)
+      if (d.day.compareTo(day) < 0 && day.daysSince(d.day) <= lookBack)
+        ?d.health[metric],
+  ]);
+
+  /// From the values of four weeks, or null with fewer than [minimumDays].
+  static NormalRange? of(Iterable<double> all) {
+    final values = [...all]..sort();
     if (values.length < minimumDays) return null;
     double at(double part) {
       final x = part * (values.length - 1);
