@@ -907,7 +907,9 @@ void main() {
     for (var seed = 0; seed < 12; seed++) {
       final random = Random(seed);
       await db.close();
-      now = DateTime(2026, 3, 1, 6, seed);
+      // Never at the very moment that a dose is due. No real clock stops there,
+      // and a dose that just began would then be both due and still to come.
+      now = DateTime(2026, 3, 1, 6, seed, 30);
       db = EverybitDatabase(NativeDatabase.memory());
       store = MedicineStore(db, now: () => now);
       phone = FakePhone(wall);
