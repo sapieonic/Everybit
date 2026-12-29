@@ -6,6 +6,7 @@ import '../data/repository.dart';
 import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
+import '../domain/typed_amount.dart';
 import 'common.dart';
 import 'form_errors.dart';
 import 'providers.dart';
@@ -68,7 +69,7 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
         TrackerType.amount =>
           parseNumber(_value.text, was: old?.number) ??
               (throw InvalidValue(
-                'Enter an amount with up to two decimals, such as 1500 or 1.5.',
+                amountProblem(_value.text),
                 field: InputField.value,
               )),
         _ => _choice,
@@ -181,7 +182,6 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
         controller: _value,
         focusNode: _errors.focusOf(InputField.value),
         keyboardType: amount ? decimalPad : null,
-        inputFormatters: [if (amount) decimalInput],
         minLines: amount ? null : 1,
         maxLines: amount ? 1 : 4,
         textCapitalization: TextCapitalization.sentences,

@@ -8,6 +8,7 @@ import '../domain/reading_names.dart';
 import '../domain/retype.dart' show convert;
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
+import '../domain/typed_amount.dart';
 import '../domain/units.dart';
 import 'common.dart';
 import 'form_errors.dart';
@@ -106,18 +107,10 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     super.dispose();
   }
 
-  double? _number(
-    TextEditingController c,
-    InputField field,
-    String what,
-    double? was,
-  ) {
+  double? _number(TextEditingController c, InputField field, double? was) {
     if (c.text.trim().isEmpty) return null;
     return parseNumber(c.text, was: was) ??
-        (throw InvalidValue(
-          'Check the $what. Use a number with up to two decimals, such as 1500 or 1.5.',
-          field: field,
-        ));
+        (throw InvalidValue(amountProblem(c.text), field: field));
   }
 
   Glyph get _suggested => Glyph.forName(_name.text) ?? Glyph.ofType(_type);
@@ -130,11 +123,11 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
       type: _type,
       unit: isAmount && unit.isNotEmpty ? unit : null,
       usualAmount: isAmount
-          ? _number(_usual, InputField.usual, 'usual amount', _old?.usualAmount)
+          ? _number(_usual, InputField.usual, _old?.usualAmount)
           : null,
       goalKind: isAmount ? _goalKind : null,
       goalValue: isAmount && _goalKind != null
-          ? _number(_goal, InputField.goal, 'daily goal', _old?.goalValue)
+          ? _number(_goal, InputField.goal, _old?.goalValue)
           : null,
       showOnToday: _show,
       icon: _icon,
@@ -331,7 +324,6 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     controller: controller,
     autofocus: autofocus,
     keyboardType: isNumber ? decimalPad : null,
-    inputFormatters: [if (isNumber) decimalInput],
     textInputAction: action,
     textCapitalization: capitals,
     onChanged: (_) => _errors.clear(field),

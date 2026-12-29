@@ -369,7 +369,11 @@ void main() {
     expect(find.textContaining('You already have a tracker'), findsNothing);
     await tester.enterText(field('Usual amount'), '1,500');
     await tap(tester, button('Save tracker'));
-    expect(find.textContaining('Check the usual amount'), findsOneWidget);
+    expect(find.textContaining('up to two decimals'), findsOneWidget);
+    // Nothing is held back, or 120/80 would be saved as 12080.
+    await tester.enterText(field('Usual amount'), '120/80');
+    await tap(tester, button('Save tracker'));
+    expect(find.textContaining('Only one number fits here'), findsOneWidget);
   });
 
   testWidgets('only the chosen type has a tick', (tester) async {

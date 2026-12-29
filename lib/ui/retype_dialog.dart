@@ -343,7 +343,6 @@ class _UnitDialogState extends State<_UnitDialog> {
                   controller: _many,
                   autofocus: true,
                   keyboardType: decimalPad,
-                  inputFormatters: [decimalInput],
                   onChanged: (_) => setState(() => _wrong = false),
                   onSubmitted: (_) => _done(),
                   decoration: InputDecoration(

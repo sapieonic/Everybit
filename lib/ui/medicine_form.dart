@@ -8,6 +8,7 @@ import '../domain/day.dart';
 import '../domain/doses.dart';
 import '../domain/medicine.dart';
 import 'common.dart';
+import 'form_draft.dart';
 import 'medicine_providers.dart';
 import 'medicines_screen.dart';
 import 'providers.dart';
@@ -21,7 +22,7 @@ class MedicineForm extends ConsumerStatefulWidget {
   ConsumerState<MedicineForm> createState() => _MedicineFormState();
 }
 
-class _MedicineFormState extends ConsumerState<MedicineForm> {
+class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   final _name = TextEditingController();
   final _dose = TextEditingController();
   List<ClockTime> _times = const [];
@@ -41,14 +42,65 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
     _remind,
   );
 
+  /// Whether this was filled in from a draft.
+  bool _restored = false;
+
   @override
   void initState() {
     super.initState();
     _start = _state;
-    if (widget.medicineId != null) _load();
+    _load();
+  }
+
+  @override
+  String get draftPath => widget.medicineId == null
+      ? '/medicine'
+      : '/medicine/${widget.medicineId}';
+
+  @override
+  String get draftTitle =>
+      _name.text.trim().isEmpty ? 'New medicine' : shorten(_name.text);
+
+  @override
+  Map<String, Object?>? get draft => !_ready || _busy || _state == _start
+      ? null
+      : {
+          'name': _name.text,
+          'dose': _dose.text,
+          'times': [for (final t in _times) '$t'],
+          'weekdays': [..._weekdays],
+          'remind': _remind,
+        };
+
+  Future<void> _restore() async {
+    final draft = await takeDraft();
+    if (draft == null || !mounted) return;
+    setState(() {
+      _name.text = draft['name']! as String;
+      _dose.text = draft['dose']! as String;
+      _times = [
+        for (final t in draft['times']! as List) ClockTime.parse(t as String),
+      ];
+      _weekdays = {...(draft['weekdays']! as List).cast<int>()};
+      _remind = draft['remind']! as bool;
+      _restored = true;
+    });
+  }
+
+  Future<void> _startOver() async {
+    setState(() {
+      _restored = false;
+      _name.clear();
+      _dose.clear();
+      _times = const [];
+      _weekdays = MedicineDraft.everyDay;
+      _remind = true;
+    });
+    await _load();
   }
 
   Future<void> _load() async {
+    if (widget.medicineId == null) return _restore();
     final store = ref.read(medicineStoreProvider);
     final found = (await store.medicines()).where(
       (m) => m.id == widget.medicineId,
@@ -69,6 +121,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
       _ready = true;
     });
     _start = _state;
+    await _restore();
   }
 
   @override
@@ -156,12 +209,10 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
   Future<void> _pickTime(ClockTime? old) async {
     final messenger = ScaffoldMessenger.of(context);
     final now = ref.read(nowProvider)();
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: old?.hour ?? now.hour,
-        minute: old?.minute ?? 0,
-      ),
+    final picked = await pickTime(
+      context,
+      hour: old?.hour ?? now.hour,
+      minute: old?.minute ?? 0,
     );
     if (picked == null || !mounted) return;
     final time = ClockTime(picked.hour, picked.minute);
@@ -213,6 +264,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
             : ListView(
                 padding: const EdgeInsets.fromLTRB(sides, 12, sides, 20),
                 children: [
+                  if (_restored) DraftNotice(onStartOver: _startOver),
                   TextField(
                     controller: _name,
                     autofocus: _old == null,

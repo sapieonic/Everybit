@@ -20,29 +20,6 @@ void main() {
       (await repo.addEntry(t, at: at(2026, 12, 26, hour), number: n)).$1;
   const weight = TrackerDraft(name: 'Weight', type: TrackerType.amount);
 
-  /// Deletes an entry the way that lets you get it back for a while.
-  Future<void> deleteForNow(Tracker t, Entry e) async {
-    await repo.deleteEntry(e);
-    await repo.db
-        .into(repo.db.deletedEntries)
-        .insertOnConflictUpdate(
-          DeletedEntry(
-            id: e.id,
-            trackerId: e.trackerId,
-            at: e.at,
-            offsetMinutes: e.offsetMinutes,
-            day: e.day,
-            number: e.number,
-            tags: e.tags,
-            createdAt: e.createdAt,
-            updatedAt: e.updatedAt,
-            type: t.type,
-            unit: t.unit,
-            deletedAt: e.updatedAt,
-          ),
-        );
-  }
-
   Future<List<Object>> everything() async => [
     ...fields(await repo.trackers()),
     ...fields(await repo.entriesOn(day)),
@@ -201,7 +178,7 @@ void main() {
       final other = await repo.createTracker(weight);
       await log(other, 72);
       await log(chai, 250);
-      await deleteForNow(chai, await log(chai, 300));
+      await repo.deleteEntry(await log(chai, 300));
       await repo.addUsual(chai, label: 'Bottle', number: 750);
       // Only one that is deleted already.
       await expectLater(repo.deleteForGood(chai), refused(null));
@@ -224,12 +201,16 @@ void main() {
       await repo.clearOutTrackers();
       expect(await repo.trackers(), hasLength(1), reason: 'has an entry');
 
-      await deleteForNow(chai, e);
+      await repo.deleteEntry(e);
       await repo.clearOutTrackers();
       expect(await repo.trackers(), hasLength(1), reason: 'it can come back');
 
-      await repo.db.delete(repo.db.deletedEntries).go();
-      await repo.clearOutTrackers();
+      // Two days later it can't any more.
+      final later = Repository(
+        repo.db,
+        now: () => DateTime.utc(2026, 12, 28, 12),
+      );
+      await later.clearOutTrackers();
       expect(await repo.trackers(), isEmpty);
     });
 
@@ -244,7 +225,7 @@ void main() {
       () async {
         final chai = await repo.createTracker(water);
         await repo.addUsual(chai, label: 'Bottle', number: 750);
-        await deleteForNow(chai, await log(chai, 250));
+        await repo.deleteEntry(await log(chai, 250));
         final (:kept, :undo) = await repo.deleteTracker(chai);
         expect(kept, isFalse);
         expect((await repo.trackers()).single.hidden, isTrue);
@@ -259,7 +240,7 @@ void main() {
       final old = await repo.createTracker(water);
       final undo = await repo.replaceTracker(old, water);
       final fresh = (await repo.trackers()).singleWhere((t) => !t.hidden);
-      await deleteForNow(fresh, await log(fresh, 250));
+      await repo.deleteEntry(await log(fresh, 250));
       await undo.undo();
       expect((await repo.tracker(old.id))!.hidden, isFalse);
     });

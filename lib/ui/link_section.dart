@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -315,10 +314,6 @@ class _HabitDetailsState extends State<_HabitDetails> {
           TextField(
             controller: _amount,
             keyboardType: decimalPad,
-            inputFormatters: [
-              decimalInput,
-              LengthLimitingTextInputFormatter(10),
-            ],
             decoration: InputDecoration(
               labelText: 'At least, over the whole day',
               suffixText: t.unit,
@@ -327,7 +322,8 @@ class _HabitDetailsState extends State<_HabitDetails> {
             ),
             onChanged: (typed) {
               final n = parseNumber(typed, was: h.number);
-              final ok = n != null && n > 0;
+              // As much as an entry can be.
+              final ok = n != null && n > 0 && n <= 1e9;
               setState(
                 () =>
                     _error = ok ? null : 'Enter an amount, such as 250 or 1.5.',
@@ -344,9 +340,10 @@ class _HabitDetailsState extends State<_HabitDetails> {
             tooltip: 'Change the time',
             onPressed: () async {
               final now = h.number!.toInt();
-              final picked = await showTimePicker(
-                context: context,
-                initialTime: TimeOfDay(hour: now ~/ 60, minute: now % 60),
+              final picked = await pickTime(
+                context,
+                hour: now ~/ 60,
+                minute: now % 60,
               );
               if (picked == null) return;
               widget.onChanged(
