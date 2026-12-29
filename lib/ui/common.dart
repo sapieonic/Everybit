@@ -46,6 +46,10 @@ String dayNameAndDate(LocalDay day, LocalDay today) {
   return name == date ? date : '$name, $date';
 }
 
+/// "1 entry" or "1,250 entries".
+String counted(int n, String one, String many) =>
+    '${NumberFormat('#,##0', 'en').format(n)} ${n == 1 ? one : many}';
+
 /// Added to a message when the entry is not for the current day.
 String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
   'Today' => '',

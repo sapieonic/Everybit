@@ -81,7 +81,7 @@ Future<bool> deleteTrackerForGood(
 }
 
 /// "1 entry", "3 entries".
-String _entries(int n) => n == 1 ? '1 entry' : '$n entries';
+String _entries(int n) => counted(n, 'entry', 'entries');
 
 enum _Answer { backUp, delete }
 

@@ -11,9 +11,6 @@ import 'health_section.dart';
 import 'medicine_providers.dart';
 import 'providers.dart';
 
-String _count(int n, String one, String many) =>
-    '${NumberFormat('#,##0', 'en').format(n)} ${n == 1 ? one : many}';
-
 class DataScreen extends ConsumerStatefulWidget {
   const DataScreen({super.key});
 
@@ -94,8 +91,8 @@ class _DataScreenState extends ConsumerState<DataScreen> {
     await service.restore(backup);
     showMessage(
       messenger,
-      'Restored ${_count(backup.entries.length, 'entry', 'entries')}'
-      '${backup.medicines.isEmpty ? '' : ' and ${_count(backup.medicines.length, 'medicine', 'medicines')}'}',
+      'Restored ${counted(backup.entries.length, 'entry', 'entries')}'
+      '${backup.medicines.isEmpty ? '' : ' and ${counted(backup.medicines.length, 'medicine', 'medicines')}'}',
     );
     if (backup.medicines.any((m) => m.remind && !m.stopped)) {
       await askToShowReminders(phone);
@@ -222,8 +219,8 @@ class _RestoreQuestion extends StatelessWidget {
     final made = backup.madeAt.toLocal();
     final when = '${formatDate(made)}, ${formatTime(context, made)}';
     String counts(int trackers, int entries) =>
-        '${_count(trackers, 'tracker', 'trackers')} and '
-        '${_count(entries, 'entry', 'entries')}';
+        '${counted(trackers, 'tracker', 'trackers')} and '
+        '${counted(entries, 'entry', 'entries')}';
     // An older backup may have no medicines, and then yours would go.
     final medicines = now.medicines == 0 && backup.medicines.isEmpty
         ? ''

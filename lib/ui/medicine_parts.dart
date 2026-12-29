@@ -44,7 +44,8 @@ String describeDose(
 }
 
 /// "every day at 09:00, until Fri 1 Jan". With the [answers] of the current day,
-/// as a dose you took early is not the next one.
+/// as a dose you took early is not the next one. [tonight] is the part of [rule]
+/// that is left for its first day.
 String _describeRule(
   BuildContext context,
   Medicine m,
@@ -52,6 +53,7 @@ String _describeRule(
   DateTime now, {
   required bool finished,
   required List<Dose> answers,
+  Schedule? tonight,
 }) {
   if (rule.whenNeeded) return 'when needed';
   final days = switch (rule.everyDays) {
@@ -63,18 +65,36 @@ String _describeRule(
   if (m.stopped) return how;
   final last = rule.lastDay;
   if (finished) return '$how, until ${formatDate(last!.date, now: now)}';
-  final next = nextDose([rule], answers, now);
+  final next = nextDose([?tonight, rule], answers, now);
   final first = next == null
       ? null
       : calendarDay(dueWall(next.day, next.due), now);
   return [
     how,
-    if (first != null && rule.firstDay.compareTo(LocalDay.ofWall(now)) > 0)
+    if (first != null &&
+        tonight == null &&
+        rule.firstDay.compareTo(LocalDay.ofWall(now)) > 0)
       'from $first'
     else if (first != null && rule.everyDays != null)
       'next $first',
     if (last != null) 'until ${calendarDay(last.wallAt(12, 0), now)}',
   ].join(', ');
+}
+
+/// What is left of [rule] on [today], for one that you added or started again
+/// after the first time of the day. Null when there is no such part.
+Schedule? _restOf(Schedule rule, Iterable<Schedule> rules, LocalDay today) {
+  if (timesOn(today, [rule.copyWith(firstDay: today)]).isEmpty) return null;
+  return rules
+      .where(
+        (s) =>
+            s.firstDay == today &&
+            s.lastDay == today &&
+            s.times.isNotEmpty &&
+            s.dose == rule.dose &&
+            rule.times.toSet().containsAll(s.times),
+      )
+      .firstOrNull;
 }
 
 /// Your medicines in groups, with how you take each. A tap opens the form.
@@ -108,7 +128,7 @@ class MedicineList extends ConsumerWidget {
             _row(
               context,
               m,
-              currentSchedule(rules),
+              rules,
               now,
               finished: done,
               answers: [
@@ -140,11 +160,12 @@ class MedicineList extends ConsumerWidget {
   Widget _row(
     BuildContext context,
     Medicine m,
-    Schedule? rule,
+    Iterable<Schedule> rules,
     DateTime now, {
     required bool finished,
     required List<Dose> answers,
   }) {
+    final rule = currentSchedule(rules);
     final over = m.stopped || finished;
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
@@ -161,6 +182,7 @@ class MedicineList extends ConsumerWidget {
               now,
               finished: finished,
               answers: answers,
+              tonight: _restOf(rule, rules, LocalDay.ofWall(now)),
             ),
           if (!over && !m.remind && rule?.whenNeeded != true) 'no reminder',
         ].join(', '),
@@ -249,15 +271,18 @@ class _NeededRowState extends ConsumerState<_NeededRow> {
     final isToday = widget.day == today;
     final dose = neededDoseOn(widget.day, widget.schedules);
     final rule = currentSchedule(widget.schedules);
+    // Both fit beside each other on a usual phone.
+    const size = Size(0, 48);
+    const inside = EdgeInsets.symmetric(horizontal: 12);
     final buttons = [
       if (isToday)
         FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+          style: FilledButton.styleFrom(minimumSize: size, padding: inside),
           onPressed: _logNow,
           child: Text('Log one now', semanticsLabel: 'Log one $name now'),
         ),
       OutlinedButton(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+        style: OutlinedButton.styleFrom(minimumSize: size, padding: inside),
         onPressed: _logThen,
         child: isToday
             ? Text('Another time', semanticsLabel: '$name, at another time')

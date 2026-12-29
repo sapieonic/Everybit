@@ -20,6 +20,7 @@ import 'package:everybit/ui/theme.dart';
 import 'package:everybit/ui/tracker_icon.dart';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -861,6 +862,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.textContaining('Enter an amount'), findsOneWidget);
       expect(find.text('Water, 1.5 L or more'), findsOneWidget);
+    });
+
+    testWidgets('what the amount means is not cut or covered by large text', (
+      tester,
+    ) async {
+      await open(tester, size: const Size(320, 6000), textScale: 2);
+      await choose(tester, 'Habit', 'Water');
+      await tap(tester, find.text('An amount'));
+      final label = find.text('At least, over the whole day');
+      final words = tester.renderObject<RenderParagraph>(
+        find.descendant(of: label, matching: find.byType(RichText)),
+      );
+      expect(words.didExceedMaxLines, isFalse);
+      final above = tester.getRect(
+        find.widgetWithText(ChoiceChip, 'After a time'),
+      );
+      expect(tester.getRect(label).top, greaterThanOrEqualTo(above.bottom));
     });
 
     testWidgets('a new unit reaches the amount, exactly', (tester) async {

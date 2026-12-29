@@ -30,7 +30,7 @@ class HealthPrivacyScreen extends StatelessWidget {
     );
     const gap = SizedBox(height: TileGrid.gap);
     return Scaffold(
-      appBar: AppBar(title: const Text('Your health data')),
+      appBar: AppBar(title: const FittedTitle('Your health data')),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(sides, 4, sides, 24),

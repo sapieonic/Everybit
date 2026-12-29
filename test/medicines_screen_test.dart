@@ -608,6 +608,10 @@ void main() {
       expect(find.text('500 mg, when needed'), findsOneWidget);
       expect(find.text('None logged yet'), findsOneWidget);
       expect(find.text('Nothing due today'), findsOneWidget);
+      for (final b in ['Log one now', 'Another time']) {
+        final height = tester.getSize(find.text(b)).height;
+        expect(height, lessThan(30), reason: '$b, on one line');
+      }
 
       // A shaky double tap is one dose.
       await tester.ensureVisible(button('Log one now'));
@@ -920,6 +924,28 @@ void main() {
     await edit(tester, 'Vitmain D');
     expect(find.text('Delete'), findsNothing);
     expect(find.textContaining('can only be stopped'), findsOneWidget);
+  });
+
+  testWidgets('one with a dose left today doesn’t say that it starts later', (
+    tester,
+  ) async {
+    await start(tester);
+    await add('Iron', ['09:00', '21:00'], on: now);
+    await store.create(
+      MedicineDraft(
+        name: 'Zinc',
+        dose: '1 tablet',
+        times: const [ClockTime(9, 0), ClockTime(21, 0)],
+        everyOther: today,
+      ),
+    );
+    await openMedicines(tester);
+    expect(find.text('0 of 2 taken today'), findsOneWidget);
+    expect(find.text('1 tablet, every day at 09:00 and 21:00'), findsOneWidget);
+    expect(
+      find.text('1 tablet, every other day at 09:00 and 21:00, next today'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('one for the morning, added later in the day, says when it '

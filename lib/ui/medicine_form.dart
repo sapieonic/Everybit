@@ -163,7 +163,16 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
     );
     final marked = (await store.marked(widget.medicineId!)).all;
     if (!mounted) return;
-    if (found.isEmpty) return context.pop();
+    if (found.isEmpty) {
+      // Today would go on offering what can't be opened.
+      await takeDraft();
+      if (!mounted) return;
+      showMessage(
+        ScaffoldMessenger.of(context),
+        'This medicine is no longer here.',
+      );
+      return context.pop();
+    }
     setState(() {
       final m = _old = found.single;
       final rule = currentSchedule(rules);
