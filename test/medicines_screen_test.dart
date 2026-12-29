@@ -743,6 +743,49 @@ void main() {
     expect(phone.alarms, isNotEmpty);
   });
 
+  testWidgets('changed to every other day, today’s dose is the first', (
+    tester,
+  ) async {
+    await start(tester, before: () => add('Iron', ['09:00']));
+    await store.answer(
+      (await store.medicines()).single.id,
+      today,
+      const ClockTime(9, 0),
+      DoseStatus.taken,
+    );
+    await openMedicines(tester);
+    await edit(tester, 'Iron');
+    await tap(tester, find.text('Every other day'));
+    // Not tomorrow, right after the one you took today.
+    expect(
+      find.text('That is Sat 26 Dec, Mon 28 Dec, Wed 30 Dec and so on.'),
+      findsOneWidget,
+    );
+    await tap(tester, button('Save medicine'));
+    expect(
+      find.text('1 tablet, every other day at 09:00, next Mon 28 Dec'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a dose taken early is not called the next one', (tester) async {
+    await start(
+      tester,
+      before: () => store.create(
+        MedicineDraft(
+          name: 'Iron',
+          dose: '1 tablet',
+          times: const [ClockTime(16, 30)],
+          everyOther: today,
+        ),
+      ),
+    );
+    await openMedicines(tester);
+    expect(find.textContaining('at 16:30, next today'), findsOneWidget);
+    await tap(tester, button('Taken'));
+    expect(find.textContaining('at 16:30, next Mon 28 Dec'), findsOneWidget);
+  });
+
   testWidgets('a dose that was mistyped is put right, if you say so', (
     tester,
   ) async {
@@ -1489,6 +1532,34 @@ void main() {
       await tap(tester, find.widgetWithText(ListTile, 'Iron'));
       await scroll();
       expect(find.text('Stop this medicine'), findsOneWidget);
+    });
+
+    testWidgets('nor does the question about a long dose, ${brightness.name}', (
+      tester,
+    ) async {
+      const dose =
+          '2 tablets of 500 mg in a large glass of cold water at a meal';
+      await start(
+        tester,
+        size: const Size(320, 568),
+        textScale: 2,
+        brightness: brightness,
+        before: () => store.create(
+          MedicineDraft(
+            name: 'Metformin',
+            dose: dose,
+            times: const [ClockTime(8, 0)],
+            taken: {const ClockTime(8, 0)},
+          ),
+        ),
+      );
+      await tap(tester, onToday);
+      await edit(tester, 'Metformin');
+      await tester.enterText(field('Dose'), '1 tablet');
+      await tap(tester, button('Save medicine'));
+      expect(find.text('You marked a dose while it said $dose.'), findsOne);
+      await tap(tester, find.text('Yes, it was always 1 tablet'));
+      expect(find.textContaining('now say 1 tablet too'), findsOneWidget);
     });
 
     testWidgets('nor do the ways to take a medicine, ${brightness.name}', (

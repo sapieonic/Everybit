@@ -49,6 +49,9 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   /// Stopped by you, or past its last day.
   bool _over = false;
 
+  /// Whether today has a dose of it already, also one you took.
+  bool _hasToday = false;
+
   /// How many of its doses you marked.
   int _marked = 0;
 
@@ -165,6 +168,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
       final m = _old = found.single;
       final rule = currentSchedule(rules);
       _over = m.stopped || isFinished(m, rules, ref.read(todayProvider));
+      _hasToday = timesOn(ref.read(todayProvider), rules).isNotEmpty;
       _marked = marked;
       _name.text = m.name;
       _dose.text = m.dose;
@@ -193,11 +197,14 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   /// The clock on the wall, now.
   DateTime get _wall => Moment.fromLocal(ref.read(nowProvider)()).wall;
 
-  /// What every other day counts from. Unless you say so, that is today, if one
-  /// of its times is still to come.
+  /// What every other day counts from. Unless you say so, that is today, if it
+  /// has a dose already or one of the times is still to come. Tomorrow would
+  /// otherwise be a second day in a row.
   LocalDay _countingFrom(LocalDay today) =>
       _countFrom ??
-      (_times.isEmpty || _times.any((t) => dueWall(today, t).isAfter(_wall))
+      (_hasToday ||
+              _times.isEmpty ||
+              _times.any((t) => dueWall(today, t).isAfter(_wall))
           ? today
           : today.addDays(1));
 
@@ -316,7 +323,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
               ),
             );
         return SimpleDialog(
-          title: Text('Was $old wrong from the start?'),
+          title: Text('Was ${shorten(old)} wrong from the start?'),
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
