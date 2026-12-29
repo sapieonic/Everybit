@@ -262,6 +262,21 @@ void main() {
       expect((await repo.entriesOn(today)).single.number, 2);
     });
 
+    testWidgets('that is saved already never runs into the 0', (tester) async {
+      await start(
+        tester,
+        before: () async {
+          await repo.createTracker(
+            const TrackerDraft(name: 'Juice', type: TrackerType.amount),
+          );
+          await repo.db.customStatement(
+            "UPDATE trackers SET unit = '250 ml' WHERE name = 'Juice'",
+          );
+        },
+      );
+      expect(tile(tester, 'Juice'), '0 × 250 ml');
+    });
+
     testWidgets('keeps a usual amount that is in ml already', (tester) async {
       await start(
         tester,

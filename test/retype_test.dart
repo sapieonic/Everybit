@@ -35,6 +35,8 @@ void main() {
       (amount, 'ml', words, n(1500, 'x'), w('1500 ml', 'x')),
       (amount, 'steps', words, n(8500), w('8500 steps')),
       (amount, 'L', words, n(.004), w('0.004 L')),
+      // Up to 0.3.2 that could be a unit. "2 250 ml" would read as 2250.
+      (amount, '250 ml', words, n(2), w('2 × 250 ml')),
       (amount, 'cup', yesNo, n(2), n(1, '2 cups')),
       (amount, null, rating, n(4), n(4)),
       (amount, 'cup', rating, n(3), n(3, '3 cups')),

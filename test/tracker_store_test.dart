@@ -1,7 +1,9 @@
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/home_screen_store.dart';
+import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/summary.dart';
 import 'package:everybit/domain/tracker_type.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -171,6 +173,51 @@ void main() {
       expect(await everything(), before);
     },
   );
+
+  test('a usual amount or goal that was meant in ml already isn’t '
+      'multiplied', () async {
+    final juice = await repo.createTracker(
+      const TrackerDraft(name: 'Juice', type: TrackerType.amount),
+    );
+    await repo.db.customStatement(
+      "UPDATE trackers SET unit = '250 ml', usual_amount = 250, "
+      "goal_kind = 'at_least', goal_value = 2000",
+    );
+    final old = (await repo.tracker(juice.id))!;
+    for (final (unit, factor, usual, goal) in [
+      ('ml', 250.0, 250.0, 2000.0),
+      ('L', .25, .25, 2.0),
+      // Only the unit was wrong.
+      ('cup', 1.0, 250.0, 2000.0),
+    ]) {
+      final undo = await repo.updateTracker(
+        old,
+        TrackerDraft(
+          name: 'Juice',
+          type: TrackerType.amount,
+          unit: unit,
+          usualAmount: 250,
+          goalKind: GoalKind.atLeast,
+          goalValue: 2000,
+        ),
+        factor: factor,
+      );
+      final now = (await repo.tracker(old.id))!;
+      expect((now.usualAmount, now.goalValue), (usual, goal), reason: unit);
+      await undo.undo();
+    }
+  });
+
+  test('the last of two entries at the same minute is the latest, also after '
+      'the other was brought back', () async {
+    final t = await repo.createTracker(weight);
+    final first = await log(t, 72);
+    await log(t, 71.5);
+    await (await repo.deleteEntry(first)).undo();
+    expect((await repo.watchLastEntry(t.id).first)!.number, 71.5);
+    final trends = await InsightsStore(repo.db).watchEntries(day, day).first;
+    expect(DaySummary(t, trends).total, 71.5);
+  });
 
   group('deleting for good', () {
     test('takes everything of that tracker, and Undo brings it back', () async {

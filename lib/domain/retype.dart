@@ -69,7 +69,7 @@ SavedValue? carryOver(
 /// A value in words, without rounding it or turning 1500 ml into 1.5 L, so that
 /// it can still be read back.
 String _exactly(Tracker t, SavedValue v) => t.type == TrackerType.amount
-    ? '${plainNumber(v.number!)} ${unitFor(v.number!, t.unit ?? '')}'.trim()
+    ? '${plainNumber(v.number!)} ${unitAfter(v.number!, t.unit ?? '')}'.trim()
     : formatValue(t, v.number, v.words);
 
 /// The number that words such as "2 cups of tea" start with, in [unit] when
