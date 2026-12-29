@@ -35,6 +35,8 @@ mixin KeepsDraft<W extends ConsumerStatefulWidget> on ConsumerState<W> {
     final store = ref.read(draftStoreProvider);
     _life = AppLifecycleListener(
       onHide: () {
+        // Saved or left a moment ago, it is only still sliding away.
+        if (!(ModalRoute.of(context)?.isActive ?? true)) return;
         final fields = draft;
         if (fields == null) return;
         store.keep((
