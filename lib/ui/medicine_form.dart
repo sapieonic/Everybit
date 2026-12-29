@@ -9,6 +9,7 @@ import '../domain/doses.dart';
 import '../domain/medicine.dart';
 import '../domain/tracker_type.dart' show InputField;
 import 'common.dart';
+import 'form_draft.dart';
 import 'form_errors.dart';
 import 'medicine_parts.dart';
 import 'medicine_providers.dart';
@@ -24,7 +25,7 @@ class MedicineForm extends ConsumerStatefulWidget {
   ConsumerState<MedicineForm> createState() => _MedicineFormState();
 }
 
-class _MedicineFormState extends ConsumerState<MedicineForm> {
+class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   final _errors = FormErrors();
   final _name = TextEditingController();
   final _dose = TextEditingController();
@@ -66,14 +67,90 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
     _taken.join(' '),
   );
 
+  /// Whether this was filled in from a draft.
+  bool _restored = false;
+
   @override
   void initState() {
     super.initState();
     _start = _state;
-    if (widget.medicineId != null) _load();
+    _load();
+  }
+
+  @override
+  String get draftPath => widget.medicineId == null
+      ? '/medicine'
+      : '/medicine/${widget.medicineId}';
+
+  @override
+  String get draftTitle =>
+      _name.text.trim().isEmpty ? 'New medicine' : shorten(_name.text);
+
+  @override
+  Map<String, Object?>? get draft => !_ready || _busy || _state == _start
+      ? null
+      : {
+          'name': _name.text,
+          'dose': _dose.text,
+          'times': [for (final t in _times) '$t'],
+          'whenNeeded': _whenNeeded,
+          'weekdays': [..._weekdays],
+          'everyOther': _everyOther,
+          'countFrom': _countFrom?.toString(),
+          'lastDay': _lastDay?.toString(),
+          'remind': _remind,
+          'taken': [
+            for (final (day, t) in _taken) ['$day', '$t'],
+          ],
+        };
+
+  Future<void> _restore() async {
+    final draft = await takeDraft();
+    if (draft == null || !mounted) return;
+    LocalDay? day(String field) => switch (draft[field]) {
+      final String d => LocalDay.parse(d),
+      _ => null,
+    };
+    setState(() {
+      _name.text = draft['name']! as String;
+      _dose.text = draft['dose']! as String;
+      _times = [
+        for (final t in draft['times']! as List) ClockTime.parse(t as String),
+      ];
+      _whenNeeded = draft['whenNeeded']! as bool;
+      _weekdays = {...(draft['weekdays']! as List).cast<int>()};
+      _everyOther = draft['everyOther']! as bool;
+      _countFrom = day('countFrom');
+      _lastDay = day('lastDay');
+      _remind = draft['remind']! as bool;
+      _taken = {
+        for (final [day as String, t as String] in draft['taken']! as List)
+          (LocalDay.parse(day), ClockTime.parse(t)),
+      };
+      _restored = true;
+    });
+  }
+
+  Future<void> _startOver() async {
+    _errors.clear();
+    setState(() {
+      _restored = false;
+      _name.clear();
+      _dose.clear();
+      _times = const [];
+      _whenNeeded = false;
+      _weekdays = MedicineDraft.everyDay;
+      _everyOther = false;
+      _countFrom = null;
+      _lastDay = null;
+      _remind = true;
+      _taken = const {};
+    });
+    await _load();
   }
 
   Future<void> _load() async {
+    if (widget.medicineId == null) return _restore();
     final store = ref.read(medicineStoreProvider);
     final found = (await store.medicines()).where(
       (m) => m.id == widget.medicineId,
@@ -102,6 +179,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
       _ready = true;
     });
     _start = _state;
+    await _restore();
   }
 
   @override
@@ -330,12 +408,10 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
   Future<void> _pickTime(ClockTime? old) async {
     _closeKeyboard();
     final now = ref.read(nowProvider)();
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: old?.hour ?? now.hour,
-        minute: old?.minute ?? 0,
-      ),
+    final picked = await pickTime(
+      context,
+      hour: old?.hour ?? now.hour,
+      minute: old?.minute ?? 0,
     );
     if (picked == null || !mounted) return;
     final time = ClockTime(picked.hour, picked.minute);
@@ -357,9 +433,13 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
     final today = ref.read(todayProvider);
     DateTime plain(LocalDay d) =>
         DateTime(d.date.year, d.date.month, d.date.day);
+    // One that has passed since you chose it is no longer on the calendar.
+    final last = _lastDay;
     final picked = await showDatePicker(
       context: context,
-      initialDate: plain(_lastDay ?? today.addDays(6)),
+      initialDate: plain(
+        last == null || last.compareTo(today) < 0 ? today.addDays(6) : last,
+      ),
       firstDate: plain(today),
       lastDate: plain(today.addDays(3 * 366)),
       currentDate: plain(today),
@@ -416,6 +496,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
                 builder: (context, _) => Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (_restored) DraftNotice(onStartOver: _startOver),
                     ..._nameAndDose(),
                     ..._timesPart(context),
                     if (!_whenNeeded) ...[

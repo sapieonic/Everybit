@@ -84,6 +84,12 @@ class Moment {
   /// shift it again.
   DateTime get wall => utc.add(offset);
   LocalDay get day => LocalDay.ofWall(wall);
+
+  @override
+  bool operator ==(Object other) =>
+      other is Moment && other.utc == utc && other.offset == offset;
+  @override
+  int get hashCode => Object.hash(utc, offset);
 }
 
 /// Some days in a row, both ends included.
