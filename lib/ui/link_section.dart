@@ -158,7 +158,7 @@ class LinkSection extends ConsumerWidget {
                 ? null
                 : '#:${habit!.tag}',
             options: {
-              for (final t in habits) 't:${t.id}': t.name,
+              for (final t in habits) 't:${t.id}': nameInHistory(t),
               for (final tag in tags) '#:$tag': 'Tagged “$tag”',
             },
             glyphs: {

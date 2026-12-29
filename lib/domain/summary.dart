@@ -128,3 +128,7 @@ double? parseNumber(String text, {double? was, int decimals = 2}) {
   if (!fits.hasMatch(t)) return null;
   return double.tryParse(t.replaceAll(',', '.'));
 }
+
+/// The name in lists that go back in time. There can be a new tracker with the
+/// name of a deleted one.
+String nameInHistory(Tracker t) => t.hidden ? '${t.name} (deleted)' : t.name;

@@ -151,6 +151,14 @@ class PeriodSummary {
   }) : trackers = [
          for (final t in trackers)
            if (t.showOnToday && !t.hidden) t,
+         // A deleted one stays with the days on which you used it.
+         for (final t in trackers)
+           if (t.showOnToday &&
+               t.hidden &&
+               entries.any(
+                 (e) => e.trackerId == t.id && period.contains(e.day),
+               ))
+             t,
        ],
        _all = summarizeDays(
          from: period.previous.first,
@@ -212,7 +220,7 @@ class PeriodSummary {
     };
   }
 
-  /// How many things you logged on [day], hidden trackers included, as on
+  /// How many things you logged on [day], deleted trackers included, as on
   /// Today.
   int loggedOn(LocalDay day) {
     final i = day.daysSince(period.first);
@@ -817,7 +825,7 @@ class AverageFigure extends Figure {
     if (tracker case final t?) {
       return _isAmount && _isComplete && isCounted(t.unit)
           ? '${metric.format(_now.values.fold(0.0, (a, b) => a + b))} in all'
-          : _onDays(_now.count, _possible, _counted.length);
+          : _onDays(_now.count, _possible, _counted.length, t);
     }
     final thing = health == DayMetric.asleepMinutes ? 'night' : 'day';
     return _isComplete
@@ -858,7 +866,7 @@ sealed class _TrackerFigure extends Figure {
   @override
   String get id => TrackerTrend(tracker).id;
   @override
-  String get name => tracker.name;
+  String get name => nameInHistory(tracker);
 
   /// How many of these days you had the tracker on.
   int _knownIn(List<DailySummary> days) => _of._known(tracker, days);
@@ -935,7 +943,8 @@ class WordsFigure extends _TrackerFigure {
   @override
   (String, String?) get _big => ('${_sum(_counted)}', 'logged');
   @override
-  String get _days => _onDays(_answers(_counted), _known, _counted.length);
+  String get _days =>
+      _onDays(_answers(_counted), _known, _counted.length, tracker);
   @override
   String? get _before => _isFair(_knownIn) ? '${_sum(_then)}' : null;
 
@@ -1136,9 +1145,11 @@ extension on PeriodSummary {
 }
 
 /// "On 4 of 7 days". The days before you had a tracker aren't among the
-/// [known] ones, and then it says why there are fewer than [all].
-String _onDays(int n, int known, int all) =>
-    '${known < all ? 'New: on' : 'On'} $n of ${countOf(known, 'day')}';
+/// [known] ones, and then it says why there are fewer than [all]. Neither are
+/// those after you deleted it, which its name says already.
+String _onDays(int n, int known, int all, Tracker t) =>
+    '${known < all && !t.hidden ? 'New: on' : 'On'} $n of '
+    '${countOf(known, 'day')}';
 
 /// "7:05" for 7 hours and 5 minutes.
 String shortMinutes(double minutes) {

@@ -446,15 +446,16 @@ void main() {
       expect((await repo.entriesOn(day)).single.number, .75);
     });
 
-    test('Undo never makes two trackers of one name, nor shows a hidden '
-        'one', () async {
+    test('Undo never makes two trackers of one name, nor brings back '
+        'a deleted one', () async {
       final w = await repo.createTracker(water);
+      await repo.addEntry(w, at: at(2026, 12, 26, 9), number: 250);
       const renamed = TrackerDraft(name: 'Tea', type: TrackerType.amount);
       final undo = await repo.updateTracker(w, renamed);
       await repo.createTracker(water);
       await expectLater(undo.undo(), throwsA(isA<InvalidValue>()));
       final tea = (await repo.trackers()).firstWhere((t) => t.name == 'Tea');
-      await repo.setHidden(tea, true);
+      await repo.deleteTracker(tea);
       await undo.undo();
       final old = (await repo.trackers()).firstWhere((t) => t.id == w.id);
       expect((old.name, old.hidden), ('Water', true));
@@ -499,23 +500,147 @@ void main() {
       expect(await saved(), asked);
     });
 
-    test('hiding keeps entries and frees the name', () async {
+    test('deleting keeps the entries and frees the name', () async {
       final w = await repo.createTracker(water);
       await repo.addEntry(w, at: at(2026, 12, 26, 9), number: 250);
       await expectLater(
         repo.createTracker(water),
         throwsA(isA<InvalidValue>()),
       );
-      final hidden = await repo.setHidden(w, true);
+      final (:kept, :undo) = await repo.deleteTracker(w);
+      expect(kept, isTrue);
       expect(await repo.entriesOn(day), hasLength(1));
-      await hidden.undo();
-      expect((await repo.trackers()).single.hidden, isFalse);
-      await repo.setHidden(w, true);
+      expect((await only()).hidden, isTrue);
+      await undo.undo();
+      expect(await only(), w);
+
+      await repo.deleteTracker(w);
+      final back = await repo.bringBackTracker(w);
+      expect(await only(), w);
+      await back.undo();
+      expect((await only()).hidden, isTrue);
       await repo.createTracker(water);
-      await expectLater(repo.setHidden(w, false), throwsA(isA<InvalidValue>()));
+      await expectLater(repo.bringBackTracker(w), throwsA(isA<InvalidValue>()));
     });
 
-    test('starters are added once, even if all are hidden later', () async {
+    test('one without entries goes altogether, and comes back with its '
+        'usuals', () async {
+      final w = await repo.createTracker(water);
+      await repo.addUsual(w, label: 'Bottle', number: 750);
+      final (:kept, :undo) = await repo.deleteTracker(w);
+      expect(kept, isFalse);
+      expect(await repo.trackers(), isEmpty);
+      expect(await repo.usuals(), isEmpty);
+      // A screen that is still open can't log to it.
+      await expectLater(
+        repo.addEntry(w, at: at(2026, 12, 26, 9), number: 250),
+        throwsA(isA<InvalidValue>()),
+      );
+      await undo.undo();
+      expect(await only(), w);
+      expect((await repo.usuals()).single.label, 'Bottle');
+      // Not when the name is taken by now.
+      final again = await repo.deleteTracker(w);
+      await repo.createTracker(water);
+      await expectLater(again.undo.undo(), throwsA(isA<InvalidValue>()));
+      expect(await repo.trackers(), hasLength(1));
+    });
+
+    test('a new one can take the place of one that can’t change', () async {
+      // The order of the two goes by when they were made.
+      final repo = memoryRepo(now: ticking());
+      final chai = await repo.createTracker(
+        const TrackerDraft(name: 'Chai', type: TrackerType.yesNo),
+      );
+      await repo.createTracker(water);
+      await repo.addEntry(chai, at: at(2026, 12, 26, 9), number: 0);
+      const cups = TrackerDraft(
+        name: 'Chai',
+        type: TrackerType.amount,
+        unit: 'cup',
+      );
+      Future<List<(String, TrackerType, bool)>> all() async => [
+        for (final t in await repo.trackers()) (t.name, t.type, t.hidden),
+      ];
+      final before = await all();
+      var undo = await repo.replaceTracker(chai, cups);
+      expect(await all(), [
+        ('Chai', TrackerType.yesNo, true),
+        ('Chai', TrackerType.amount, false),
+        ('Water', TrackerType.amount, false),
+      ]);
+      expect((await repo.entriesOn(day)).single.trackerId, chai.id);
+      await undo.undo();
+      expect(await all(), before);
+
+      undo = await repo.replaceTracker(chai, cups);
+      final fresh = (await repo.trackers())[1];
+      await repo.addEntry(fresh, at: at(2026, 12, 26, 10), number: 1);
+      await expectLater(undo.undo(), throwsA(isA<InvalidValue>()));
+      expect(await repo.entriesOn(day), hasLength(2));
+    });
+
+    test('a deleted one can still change, next to a new one of the same '
+        'name', () async {
+      final old = await repo.createTracker(water);
+      await repo.addEntry(old, at: at(2026, 12, 26, 9), number: 250);
+      await repo.deleteTracker(old);
+      final deleted = await only();
+      await repo.createTracker(water);
+      const litres = TrackerDraft(
+        name: 'Water',
+        type: TrackerType.amount,
+        unit: 'L',
+      );
+      final undo = await repo.updateTracker(deleted, litres, factor: .001);
+      expect((await repo.entriesOn(day)).single.number, .25);
+      await undo.undo();
+      expect((await repo.entriesOn(day)).single.number, 250);
+      // It can't become a second one in use.
+      await expectLater(
+        repo.replaceTracker(deleted, litres),
+        throwsA(isA<InvalidValue>()),
+      );
+      expect(await repo.trackers(), hasLength(2));
+    });
+
+    test('a unit is more than a number', () async {
+      TrackerDraft chai(String unit) =>
+          TrackerDraft(name: 'Chai', type: TrackerType.amount, unit: unit);
+      for (final unit in ['1', ' 2.5 ', '1/2', '½']) {
+        await expectLater(
+          repo.createTracker(chai(unit)),
+          throwsA(isA<InvalidValue>()),
+          reason: unit,
+        );
+      }
+      final t = await repo.createTracker(chai('cup'));
+      await expectLater(
+        repo.updateTracker(t, chai('1')),
+        throwsA(isA<InvalidValue>()),
+      );
+      for (final unit in ['%', '°C', '₹', 'x10', '']) {
+        await repo.updateTracker(await only(), chai(unit));
+      }
+    });
+
+    test('a usual named after its value follows a unit that was only '
+        'wrong', () async {
+      final w = await repo.createTracker(water);
+      await repo.addUsual(w, label: '2 ml', number: 2);
+      await repo.updateTracker(
+        w,
+        const TrackerDraft(
+          name: 'Water',
+          type: TrackerType.amount,
+          unit: 'cup',
+        ),
+      );
+      final u = (await repo.usuals()).single;
+      expect((u.label, u.number), ('2 cups', 2));
+    });
+
+    test('starters are added once, even if all are deleted later', () async {
       await repo.addStarters();
       final first = await repo.trackers();
       expect(first.map((t) => t.name), ['Water', 'Coffee', 'Meals', 'Mood']);

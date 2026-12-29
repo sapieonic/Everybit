@@ -41,6 +41,11 @@ const _spellings = {
 bool isKnownUnit(String word) =>
     _spellings.values.any((s) => s.contains(word.toLowerCase()));
 
+/// Whether a unit says nothing, such as the "1" of an amount that ended up in
+/// the field for the unit.
+bool isOnlyNumber(String unit) =>
+    RegExp(r'^[\p{N}\s.,/+-]+$', unicode: true).hasMatch(unit);
+
 /// Units of the same kind, each in terms of the smallest.
 const _kinds = [
   {'ml': 1.0, 'l': 1000.0},

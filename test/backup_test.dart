@@ -121,7 +121,7 @@ Future<void> fill(Repository r) async {
   await r.addEntry(out, at: at(2026, 12, 25, 20), number: 0);
   await r.addEntry(mood, at: at(2026, 12, 25, 21), number: 4);
   await r.addUsual(meals, label: 'Breakfast', words: 'poha, tea');
-  await r.setHidden(mood, true);
+  await r.deleteTracker(mood);
 }
 
 void main() {

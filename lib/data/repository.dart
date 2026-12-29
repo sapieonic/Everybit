@@ -8,6 +8,7 @@ import '../domain/links.dart';
 import '../domain/quick_items.dart' show isNamedAfterValue, shortValue;
 import '../domain/retype.dart';
 import '../domain/tracker_type.dart';
+import '../domain/units.dart';
 import 'database.dart';
 import 'insights_store.dart';
 
@@ -79,6 +80,10 @@ class Repository {
     final last = await (db.selectOnly(
       db.trackers,
     )..addColumns([maxOrder])).map((r) => r.read(maxOrder)).getSingle();
+    return _insert(d, (last ?? -1) + 1);
+  });
+
+  Future<Tracker> _insert(TrackerDraft d, int sortOrder) async {
     final tracker = Tracker(
       id: newId(),
       name: d.name,
@@ -89,13 +94,34 @@ class Repository {
       goalValue: d.goalValue,
       showOnToday: d.showOnToday,
       hidden: false,
-      sortOrder: (last ?? -1) + 1,
+      sortOrder: sortOrder,
       createdAt: _stamp(),
       icon: d.icon,
     );
     await db.into(db.trackers).insert(tracker);
     return tracker;
-  });
+  }
+
+  /// For changes that what [old] holds can't follow: deletes it, and puts a new
+  /// tracker in its place. The entries of [old] stay as they are.
+  Future<Undoable> replaceTracker(Tracker old, TrackerDraft draft) =>
+      db.transaction(() async {
+        await _checkUnchanged(old);
+        final d = await _checked(draft, old: old);
+        await _checkNameFree(d.name, old.id);
+        await _setHidden(old.id, true);
+        final fresh = await _insert(d, old.sortOrder);
+        return Undoable(
+          () => db.transaction(() async {
+            if ((await entriesOf(fresh.id)).isNotEmpty) {
+              throw InvalidValue('You have logged something since then.');
+            }
+            await _erase(fresh.id);
+            await _checkNameFree(old.name, old.id);
+            await _setHidden(old.id, old.hidden);
+          }),
+        );
+      });
 
   /// Saves changes to a tracker. When its type or unit changes, everything
   /// already logged moves along as [carryOver] says, all or nothing.
@@ -123,7 +149,8 @@ class Repository {
     final stamp = _stamp();
 
     final entries = rewritten ? await entriesOf(old.id) : const <Entry>[];
-    final usuals = rewritten ? await _usualsOf(old.id) : const <Usual>[];
+    // Even when the numbers stay, one named "2 ml" gets another name.
+    final usuals = restated ? await _usualsOf(old.id) : const <Usual>[];
     await _putBackAll([
       for (final e in entries)
         switch (carryOver(old, changed, (
@@ -241,7 +268,8 @@ class Repository {
   /// before its unit changed. A "250" for ml must not be saved as 250 cups.
   Future<void> _checkUnchanged(Tracker t) async {
     final now = await tracker(t.id);
-    if (now != null && (now.type != t.type || now.unit != t.unit)) {
+    if (now == null) throw InvalidValue('${t.name} is no longer here.');
+    if (now.type != t.type || now.unit != t.unit) {
       throw InvalidValue(
         '${now.name} has just been changed. Go back and open it again.',
       );
@@ -255,14 +283,51 @@ class Repository {
             ..orderBy([(e) => OrderingTerm.desc(e.at)]))
           .get();
 
-  Future<Undoable> setHidden(Tracker t, bool hidden) async {
-    if (!hidden) await _checkNameFree(t.name, t.id);
-    Future<void> write(bool v) =>
-        (db.update(db.trackers)..where((x) => x.id.equals(t.id))).write(
-          TrackersCompanion(hidden: Value(v)),
+  /// Stops offering a tracker, and keeps its entries in the history. One without
+  /// any has nothing to keep, so it goes altogether. [kept] says which it was.
+  Future<({bool kept, Undoable undo})> deleteTracker(Tracker t) =>
+      db.transaction(() async {
+        final now = await tracker(t.id);
+        if (now == null) throw InvalidValue('${t.name} is no longer here.');
+        if ((await entriesOf(t.id)).isNotEmpty) {
+          await _setHidden(t.id, true);
+          return (kept: true, undo: Undoable(() => _bringBack(now)));
+        }
+        final usuals = await _usualsOf(t.id);
+        await _erase(t.id);
+        return (
+          kept: false,
+          undo: Undoable(
+            () => db.transaction(() async {
+              await _checkNameFree(now.name, now.id);
+              await db.into(db.trackers).insert(now);
+              for (final u in usuals) {
+                await _putBackUsual(u);
+              }
+            }),
+          ),
         );
-    await write(hidden);
-    return Undoable(() => write(!hidden));
+      });
+
+  Future<Undoable> bringBackTracker(Tracker t) async {
+    await _bringBack(t);
+    return Undoable(() => _setHidden(t.id, true));
+  }
+
+  Future<void> _bringBack(Tracker t) => db.transaction(() async {
+    await _checkNameFree(t.name, t.id);
+    await _setHidden(t.id, false);
+  });
+
+  Future<void> _setHidden(String id, bool hidden) =>
+      (db.update(db.trackers)..where((t) => t.id.equals(id))).write(
+        TrackersCompanion(hidden: Value(hidden)),
+      );
+
+  /// Only for a tracker without entries.
+  Future<void> _erase(String id) async {
+    await (db.delete(db.usuals)..where((u) => u.trackerId.equals(id))).go();
+    await (db.delete(db.trackers)..where((t) => t.id.equals(id))).go();
   }
 
   Future<TrackerDraft> _checked(
@@ -278,9 +343,16 @@ class Repository {
     if ((d.unit?.trim().length ?? 0) > 15) {
       throw InvalidValue('Use a unit of at most 15 letters.');
     }
-    await _checkNameFree(name, old?.id);
+    // A deleted one may share its name with the one that came after it.
+    if (old == null || !old.hidden) await _checkNameFree(name, old?.id);
     final isAmount = d.type == TrackerType.amount;
     final unit = d.unit?.trim() ?? '';
+    if (isAmount && isOnlyNumber(unit)) {
+      throw InvalidValue(
+        'A unit is a word, such as cup or ml. A number such as $unit goes '
+        'under Usual amount.',
+      );
+    }
     double? follow(double? v, double? before) =>
         v == null || v != before ? v : convert(v, factor);
     final usual = follow(d.usualAmount, old?.usualAmount);
@@ -309,7 +381,7 @@ class Repository {
     );
   }
 
-  /// A hidden tracker does not block its name, so "Coffee" can start afresh
+  /// A deleted tracker does not block its name, so "Coffee" can start afresh
   /// with another unit.
   Future<void> _checkNameFree(String name, String? id) async {
     for (final t in await trackers()) {

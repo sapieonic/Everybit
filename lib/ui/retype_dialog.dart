@@ -9,10 +9,15 @@ import '../domain/tracker_type.dart';
 import '../domain/units.dart';
 import 'common.dart';
 
-/// Asks what should happen to the values a tracker already has when it gets
-/// another type or unit. Returns what to multiply amounts by, where 1 keeps
-/// the numbers, or null to leave everything as it is.
-Future<double?> askAboutValues(
+/// What happens to the values a tracker already has. [factor] is what to multiply
+/// amounts by, and 1 keeps the numbers. With [startNew], they stay with the old
+/// tracker, and a new one takes its place.
+typedef ValueChange = ({double factor, bool startNew});
+const ValueChange _keep = (factor: 1, startNew: false);
+
+/// Asks about those values when a tracker gets another type or unit. Returns
+/// null to leave everything as it is.
+Future<ValueChange?> askAboutValues(
   BuildContext context, {
   required Tracker old,
   required TrackerType type,
@@ -23,30 +28,33 @@ Future<double?> askAboutValues(
   if (entries.isEmpty && usuals.isEmpty) {
     // Only the usual amount and the goal are left, and the form shows those.
     return type == TrackerType.amount && type == old.type
-        ? knownFactor(old.unit, unit) ?? 1
-        : 1;
+        ? (factor: knownFactor(old.unit, unit) ?? 1, startNew: false)
+        : _keep;
   }
   final next = old.copyWith(type: type, unit: Value(unit));
   if (type != old.type) {
-    return showDialog<double>(
+    return showDialog<ValueChange>(
       context: context,
       builder: (_) => _TypeDialog(old, next, entries, usuals),
     );
   }
   // Giving "1" a unit, or spelling it another way, changes no meaning.
-  if ((old.unit ?? '').isEmpty || sameUnit(old.unit, unit)) return 1;
+  // A "1" that was saved as the unit by mistake said nothing either.
+  final before = old.unit ?? '';
+  if (before.isEmpty || isOnlyNumber(before) || sameUnit(before, unit)) {
+    return _keep;
+  }
   final example = entries.firstOrNull?.number ?? usuals.first.number!;
   // "250 ml" turned into "250" could be anything afterwards.
   if ((unit ?? '').isEmpty) {
-    return showDialog<double>(
+    return showDialog<ValueChange>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove the unit?'),
         content: Text(
           'You already have ${_howMany(entries, usuals)}. '
           '${formatAmount(example, old.unit)} becomes ${plainNumber(example)}, '
-          'without '
-          'saying of what.',
+          'without saying of what.',
         ),
         actions: [
           TextButton(
@@ -54,14 +62,14 @@ Future<double?> askAboutValues(
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, 1.0),
+            onPressed: () => Navigator.pop(context, _keep),
             child: const Text('Remove'),
           ),
         ],
       ),
     );
   }
-  return showDialog<double>(
+  return showDialog<ValueChange>(
     context: context,
     builder: (_) => _UnitDialog(old, next, entries, usuals, example),
   );
@@ -106,17 +114,22 @@ class _TypeDialog extends StatelessWidget {
     if (stuck.isNotEmpty) {
       return AlertDialog(
         scrollable: true,
-        title: Text('Can’t change this to $to'),
+        title: Text('Start a new ${next.name}?'),
         content: Text(
-          '${_count(stuck.length, 'entry', 'entries')} can’t be said that '
-          'way, such as “${stuck.first}”.\n\n'
-          'Change or delete ${stuck.length == 1 ? 'it' : 'them'} first, or '
-          'hide this tracker and start a new one.',
+          '${_count(stuck.length, 'entry', 'entries')} can’t be changed to '
+          '$to, such as “${stuck.first}”.\n\n'
+          'So the ${old.name} you have now is deleted, and a new one takes its '
+          'place. What you logged stays in your history as it is.',
         ),
         actions: [
-          FilledButton(
+          TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('OK'),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(context, (factor: 1.0, startNew: true)),
+            child: const Text('Start new'),
           ),
         ],
       );
@@ -182,7 +195,7 @@ class _TypeDialog extends StatelessWidget {
           child: const Text('Cancel'),
         ),
         FilledButton(
-          onPressed: () => Navigator.pop(context, 1.0),
+          onPressed: () => Navigator.pop(context, _keep),
           child: const Text('Change'),
         ),
       ],
@@ -260,7 +273,7 @@ class _UnitDialogState extends State<_UnitDialog> {
     if (factor == null || values.any((n) => _moved(n, factor) == null)) {
       return setState(() => _wrong = true);
     }
-    Navigator.pop(context, factor);
+    Navigator.pop(context, (factor: factor, startNew: false));
   }
 
   @override
