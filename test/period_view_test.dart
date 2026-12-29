@@ -661,6 +661,64 @@ void main() {
     }
   }
 
+  testWidgets('the longest headline fits a small screen with large text', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      size: const Size(320, 640),
+      textScale: 2,
+      before: () async {
+        final long = await repo.createTracker(
+          const TrackerDraft(
+            name: 'Intermittentfasting',
+            type: TrackerType.amount,
+            unit: 'ml',
+          ),
+        );
+        // Four of the five days until yesterday, in both weeks.
+        for (final (d, ml) in [
+          (14, 1000), (15, 1450), (16, 900), (17, 1250), //
+          (21, 1900), (22, 2550), (23, 1600), (24, 2150),
+        ]) {
+          await repo.addEntry(
+            long,
+            at: Moment.fromPhoneWall(LocalDay(2026, 12, d).wallAt(9, 0)),
+            number: ml.toDouble(),
+          );
+        }
+      },
+    );
+    await tap(tester, choice('Week'));
+    final headline = find.textContaining('Intermittentfasting: ').first;
+    final text = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: headline,
+        matching: find.byType(RichText),
+        matchRoot: true,
+      ),
+    );
+    final words = text.text.toPlainText();
+    expect(
+      words.replaceAll('\u200b', ''),
+      'Intermittentfasting: 2.05 L a logged day, '
+      '1.15 L in the same days of the week before',
+    );
+    expect(text.didExceedMaxLines, isFalse);
+    for (final word in RegExp(r'[^\s\u200b]+').allMatches(words)) {
+      final boxes = text.getBoxesForSelection(
+        TextSelection(baseOffset: word.start, extentOffset: word.end),
+      );
+      expect(
+        boxes.map((b) => b.top.round()).toSet(),
+        hasLength(1),
+        reason: word[0],
+      );
+      expect(boxes.last.right, lessThanOrEqualTo(text.size.width + .5));
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('cards are in two columns, and in one with large text', (
     tester,
   ) async {

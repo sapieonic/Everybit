@@ -469,8 +469,13 @@ class Repository {
         InputField.unit,
       );
     }
-    double? follow(double? v, double? before) =>
-        v == null || v != before ? v : convert(v, factor);
+    final each = splitUnit(old?.unit)?.amount;
+    double? follow(double? v, double? before) {
+      if (v == null || v != before || factor == 1) return v;
+      // With "250 ml" as the unit, a 250 can only have been meant in ml.
+      return convert(v, each != null && v >= each ? factor / each : factor);
+    }
+
     final usual = follow(d.usualAmount, old?.usualAmount);
     final goal = follow(d.goalValue, old?.goalValue);
     if (isAmount && usual != null) {
@@ -535,6 +540,7 @@ class Repository {
             ..orderBy([
               (e) => OrderingTerm.desc(e.day),
               (e) => OrderingTerm.desc(e.at),
+              (e) => OrderingTerm.desc(e.createdAt),
             ])
             ..limit(1))
           .watchSingleOrNull();
@@ -832,7 +838,10 @@ class Repository {
       tags: _cleanTags(tags),
     );
     if (await _hasSame(changed)) {
-      throw InvalidValue('You already have a usual like this.');
+      throw InvalidValue(
+        'You already have a usual like this.',
+        field: InputField.usualName,
+      );
     }
     if (!await db.update(db.usuals).replace(changed)) {
       throw InvalidValue('This usual is no longer here, so nothing was saved.');

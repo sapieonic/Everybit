@@ -135,6 +135,22 @@ List<Schedule> withCurrentDose(Iterable<Schedule> schedules) {
   return all.takeWhile((s) => s.dose == all.first.dose).toList();
 }
 
+/// Whether a day before [today] goes by one of [schedules]. A dose of that day
+/// can still be marked, and then says what they say.
+bool hasEarlierDay(Iterable<Schedule> schedules, LocalDay today) {
+  for (final s in schedules) {
+    final last = s.lastDay;
+    for (
+      var d = s.firstDay;
+      d.compareTo(today) < 0 && (last == null || d.compareTo(last) <= 0);
+      d = d.addDays(1)
+    ) {
+      if (appliesOn(s, d)) return true;
+    }
+  }
+  return false;
+}
+
 /// The schedule that a dose of [day] goes by, from all of one medicine.
 ///
 /// Undoing a change keeps the answers you gave since, so an answer can be on a

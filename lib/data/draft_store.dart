@@ -69,6 +69,17 @@ class DraftStore {
     }
   });
 
+  /// Removes those about a tracker, an entry or a medicine that is not one of
+  /// [ids]. After a restore there may be nothing left to open them with.
+  Future<void> keepOnly(Set<String> ids) => db.transaction(() async {
+    for (final s in await _all().get()) {
+      final path = s.key.substring(_prefix.length);
+      // A form for something new has no ID, as in "/medicine".
+      final about = Uri.parse(path).pathSegments.skip(1);
+      if (!ids.containsAll(about)) await drop(path);
+    }
+  });
+
   SimpleSelectStatement<$SettingsTable, Setting> _all() =>
       db.select(db.settings)
         ..where((s) => s.key.like('$_prefix%'))

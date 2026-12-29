@@ -230,17 +230,24 @@ class DaySleep {
     ], splitNaps: true);
     for (final b in blocks) {
       final all = [for (final r in b._records) ...copies[r.id]!.records];
-      final last = all.map((r) => days[r.id]!).reduce(_later);
       for (final r in all) {
         final start = SleepBlock._wallStart(r);
         final evening = LocalDay(start.year, start.month, start.day);
-        if (start.hour >= 18 && days[r.id] == evening) days[r.id] = last;
+        if (start.hour < 18 || days[r.id] != evening) continue;
+        // The first morning after it. Someone ill can doze off every two hours
+        // for a whole day, up to the morning after that.
+        final mornings = [
+          for (final x in all)
+            if (days[x.id]!.compareTo(evening) > 0) days[x.id]!,
+        ];
+        if (mornings.isNotEmpty) days[r.id] = mornings.reduce(_earlier);
       }
     }
     return days;
   }
 
-  static LocalDay _later(LocalDay a, LocalDay b) => a.compareTo(b) >= 0 ? a : b;
+  static LocalDay _earlier(LocalDay a, LocalDay b) =>
+      a.compareTo(b) <= 0 ? a : b;
 
   /// [copies] of the same sleep, for example from two devices or after an edit,
   /// without any hour twice. The longer one wins.

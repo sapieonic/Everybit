@@ -224,6 +224,27 @@ void main() {
       expect(dayOfEarly(t(25, 19), t(26, 0, 10), t(26, 1)), day);
     });
 
+    test('a day of dozing in bed moves no evening past its own morning', () {
+      final days = sums.daysOfSleep([
+        for (final (i, (from, to)) in [
+          (t(24, 21, 30), t(24, 23, 30)),
+          (t(25, 0, 15), t(25, 7)),
+          (t(25, 8, 30), t(25, 10, 30)),
+          (t(25, 12), t(25, 14)),
+          (t(25, 15, 30), t(25, 17, 30)),
+          (t(25, 19), t(25, 20, 30)),
+          (t(25, 21, 30), t(26, 6)),
+        ].indexed)
+          saved(berlin, HealthKind.sleep, from, to, id: '$i'),
+      ]);
+      expect(
+        [for (final d in days.values) d.date.day],
+        [
+          25, 25, 25, 25, 25, 26, 26, //
+        ],
+      );
+    });
+
     test('readings before midnight belong to the morning after', () {
       final late = saved(
         berlin,

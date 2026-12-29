@@ -180,6 +180,32 @@ void main() {
     expect(offer('Meals'), findsNothing);
   });
 
+  testWidgets('one you saved, or left, just before leaving the app is no '
+      'draft', (tester) async {
+    await start(tester);
+    // The form is still sliding away when the app goes.
+    Future<void> leaveAtOnce(Finder last) async {
+      await tester.tap(last);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await closedByAndroid(tester);
+      expect(offer('Meals'), findsNothing);
+      expect(await kept(), isEmpty);
+    }
+
+    await tap(tester, find.text('Meals'));
+    await tester.enterText(field('What was it?'), 'Dosa');
+    await leaveAtOnce(button('Save'));
+    expect(await repo.entriesOn(today), hasLength(1));
+
+    await tap(tester, find.text('Meals'));
+    await tester.enterText(field('What was it?'), 'Idli');
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await leaveAtOnce(find.text('Leave'));
+  });
+
   testWidgets('a form you didn’t change is not kept', (tester) async {
     await start(tester);
     await tap(tester, find.text('Water'));

@@ -545,6 +545,7 @@ void main() {
     expect(find.text('Earlier days keep the dose they had.'), findsOneWidget);
     await tester.enterText(field('Dose'), '2 tablets');
     await tap(tester, button('Save medicine'));
+    await tap(tester, find.text('No, it changes now'));
     // The one at 09:00 is due already, and gets the new dose too.
     expect(
       find.text('Iron saved. The new dose counts for all of today.'),
@@ -747,6 +748,49 @@ void main() {
     expect(phone.alarms, isNotEmpty);
   });
 
+  testWidgets('changed to every other day, today’s dose is the first', (
+    tester,
+  ) async {
+    await start(tester, before: () => add('Iron', ['09:00']));
+    await store.answer(
+      (await store.medicines()).single.id,
+      today,
+      const ClockTime(9, 0),
+      DoseStatus.taken,
+    );
+    await openMedicines(tester);
+    await edit(tester, 'Iron');
+    await tap(tester, find.text('Every other day'));
+    // Not tomorrow, right after the one you took today.
+    expect(
+      find.text('That is Sat 26 Dec, Mon 28 Dec, Wed 30 Dec and so on.'),
+      findsOneWidget,
+    );
+    await tap(tester, button('Save medicine'));
+    expect(
+      find.text('1 tablet, every other day at 09:00, next Mon 28 Dec'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a dose taken early is not called the next one', (tester) async {
+    await start(
+      tester,
+      before: () => store.create(
+        MedicineDraft(
+          name: 'Iron',
+          dose: '1 tablet',
+          times: const [ClockTime(16, 30)],
+          everyOther: today,
+        ),
+      ),
+    );
+    await openMedicines(tester);
+    expect(find.textContaining('at 16:30, next today'), findsOneWidget);
+    await tap(tester, button('Taken'));
+    expect(find.textContaining('at 16:30, next Mon 28 Dec'), findsOneWidget);
+  });
+
   testWidgets('a dose that was mistyped is put right, if you say so', (
     tester,
   ) async {
@@ -785,6 +829,65 @@ void main() {
     expect(find.textContaining('the change starts tomorrow'), findsOneWidget);
   });
 
+  testWidgets('so is one of which you marked nothing yet', (tester) async {
+    await start(
+      tester,
+      before: () => add('Prednisolone', ['09:00'], on: DateTime(2026, 12, 25)),
+    );
+    await tap(tester, onToday);
+    Future<void> correct(String answer) async {
+      await edit(tester, 'Prednisolone');
+      await tester.enterText(field('Dose'), '5 mg');
+      await tap(tester, button('Save medicine'));
+      expect(find.text('Was 1 tablet wrong from the start?'), findsOneWidget);
+      expect(find.textContaining('You marked'), findsNothing);
+      expect(
+        find.text(
+          'Earlier days say 1 tablet. A dose you still mark there would say '
+          'so too.',
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, find.text(answer));
+    }
+
+    await correct('No, it changes now');
+    expect(
+      find.text('Prednisolone saved. The new dose counts for all of today.'),
+      findsOneWidget,
+    );
+    await tap(tester, find.text('Undo'));
+    await correct('Yes, it was always 5 mg');
+    expect(
+      find.text('Prednisolone saved. Earlier days now say 5 mg too.'),
+      findsOneWidget,
+    );
+    // Yesterday's dose, marked only now.
+    await tap(tester, find.byTooltip('Previous day'));
+    await tap(tester, button('Taken'));
+    await tap(tester, button('Save'));
+    expect(find.text('5 mg, 09:00'), findsOneWidget);
+    expect(find.text('Taken at 09:00'), findsOneWidget);
+  });
+
+  testWidgets('one added today is put right without a question', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      before: () => add('Iron', ['21:00'], on: DateTime(2026, 12, 26, 9)),
+    );
+    await tap(tester, onToday);
+    await edit(tester, 'Iron');
+    await tester.enterText(field('Dose'), '5 mg');
+    await tap(tester, button('Save medicine'));
+    expect(
+      find.text('Iron saved. The new dose counts for all of today.'),
+      findsOneWidget,
+    );
+    expect(find.text('5 mg, 21:00'), findsOneWidget);
+  });
+
   testWidgets('a change to a stopped medicine says nothing about today', (
     tester,
   ) async {
@@ -795,6 +898,7 @@ void main() {
     await edit(tester, 'Iron');
     await tester.enterText(field('Dose'), '3 tablets');
     await tap(tester, button('Save medicine'));
+    await tap(tester, find.text('No, it changes now'));
     expect(
       find.text('Iron saved. It counts when you start it again.'),
       findsOneWidget,
@@ -1129,6 +1233,32 @@ void main() {
     // Nothing left to open.
     await tap(tester, find.text('5 skipped'));
     expect(button('Add a medicine'), findsOneWidget);
+  });
+
+  testWidgets('a shaky double tap there marks one dose, not the next', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      before: () async {
+        for (final name in ['Iron', 'Zinc', 'Folate']) {
+          await add(name, ['15:00'], on: DateTime(2026, 12, 26, 5));
+        }
+      },
+    );
+    await tap(tester, onToday);
+    await tap(tester, find.text('3 not marked'));
+    final spot = tester.getCenter(button('Taken').first);
+    await tester.tapAt(spot);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tapAt(spot);
+    await tester.pumpAndSettle();
+    expect(await store.doses(today, today), hasLength(1));
+    // The next one is there for a tap of its own.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tapAt(spot);
+    await tester.pumpAndSettle();
+    expect(await store.doses(today, today), hasLength(2));
   });
 
   testWidgets('a screen reader tells two doses of one medicine apart', (
@@ -1467,6 +1597,34 @@ void main() {
       await tap(tester, find.widgetWithText(ListTile, 'Iron'));
       await scroll();
       expect(find.text('Stop this medicine'), findsOneWidget);
+    });
+
+    testWidgets('nor does the question about a long dose, ${brightness.name}', (
+      tester,
+    ) async {
+      const dose =
+          '2 tablets of 500 mg in a large glass of cold water at a meal';
+      await start(
+        tester,
+        size: const Size(320, 568),
+        textScale: 2,
+        brightness: brightness,
+        before: () => store.create(
+          MedicineDraft(
+            name: 'Metformin',
+            dose: dose,
+            times: const [ClockTime(8, 0)],
+            taken: {const ClockTime(8, 0)},
+          ),
+        ),
+      );
+      await tap(tester, onToday);
+      await edit(tester, 'Metformin');
+      await tester.enterText(field('Dose'), '1 tablet');
+      await tap(tester, button('Save medicine'));
+      expect(find.text('You marked a dose while it said $dose.'), findsOne);
+      await tap(tester, find.text('Yes, it was always 1 tablet'));
+      expect(find.textContaining('now say 1 tablet too'), findsOneWidget);
     });
 
     testWidgets('nor do the ways to take a medicine, ${brightness.name}', (

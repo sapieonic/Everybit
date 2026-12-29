@@ -27,7 +27,13 @@ DayRule suitedRule({required String name, required String? unit}) {
 class DaySummary {
   DaySummary(this.tracker, List<Entry> dayEntries)
     : entries = dayEntries.where((e) => e.trackerId == tracker.id).toList()
-        ..sort((a, b) => a.at.compareTo(b.at));
+        ..sort(
+          (a, b) => switch (a.at.compareTo(b.at)) {
+            // A time you pick has no seconds.
+            0 => a.createdAt.compareTo(b.createdAt),
+            final before => before,
+          },
+        );
 
   final Tracker tracker;
 
@@ -86,11 +92,11 @@ class DaySummary {
           goal = goal == null ? null : goal / 1000;
           unit = 'L';
         }
-        if (goal == null) return (formatNumber(sum), _unitAfter(sum, unit));
+        if (goal == null) return (formatNumber(sum), unitAfter(sum, unit));
         final word = tracker.goalKind == GoalKind.atMost ? 'of at most' : 'of';
         return (
           formatNumber(sum),
-          '$word ${formatNumber(goal)} ${_unitAfter(goal, unit)}'.trimRight(),
+          '$word ${formatNumber(goal)} ${unitAfter(goal, unit)}'.trimRight(),
         );
       case TrackerType.yesNo:
         return (anyYes == null ? '–' : (anyYes! ? 'Yes' : 'No'), null);
@@ -120,7 +126,7 @@ String formatNumber(double v, [int decimals = 2]) {
 
 /// The unit as it goes after a number. A number of its own must not run into
 /// it: "1 × 250 ml".
-String _unitAfter(double v, String unit) =>
+String unitAfter(double v, String unit) =>
     splitUnit(unit) == null ? unitFor(v, unit) : '× $unit';
 
 /// "250 ml", "1.5 L", "2 cups". Millilitres turn into litres from 1,000 up.
@@ -130,7 +136,7 @@ String formatAmount(double v, String? unit, [int decimals = 2]) {
     return '${formatNumber(v / 1000, decimals)} L';
   }
   final number = formatNumber(v, decimals);
-  return u.isEmpty ? number : '$number ${_unitAfter(v, u)}';
+  return u.isEmpty ? number : '$number ${unitAfter(v, u)}';
 }
 
 /// A value as people read it, for lists and messages.

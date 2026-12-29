@@ -102,7 +102,10 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
         tags: tags,
       );
       if (made == null) {
-        throw InvalidValue('You already have a usual like this.');
+        throw InvalidValue(
+          'You already have a usual like this.',
+          field: InputField.usualName,
+        );
       }
       return (name: name, undo: Undoable(() => repo.deleteUsual(made)));
     });

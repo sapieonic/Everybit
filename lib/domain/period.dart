@@ -300,8 +300,9 @@ class PeriodSummary {
   // The sentence on top --------------------------------------------------------
 
   /// What stood out most: the clearest change, else a goal you reached on more
-  /// days than before, else nothing special. That is your sleep, or how much
-  /// you logged. A goal you always reach would be the same news every time.
+  /// days than before, else the figure that differs most from before, as two
+  /// plain numbers, else nothing special. That is your sleep, or how much you
+  /// logged. A goal you always reach would be the same news every time.
   late final String headline = _headline();
 
   String _headline() {
@@ -321,9 +322,7 @@ class PeriodSummary {
         if (f.change != null) (f, f._comparison.strength),
     ]);
     if (changed case final f?) {
-      final whole = isOver || f._counted.length >= _before.length;
-      final than =
-          ' than ${whole ? '' : 'in the same days of '}the $word before';
+      final than = ' than ${_daysBefore(f)}';
       return switch (f.metric) {
         HealthTrend(metric: DayMetric.asleepMinutes) =>
           'You slept ${f.change} a night$than',
@@ -347,6 +346,13 @@ class PeriodSummary {
       return 'You ${g.atMost ? 'stayed within' : 'reached'} your '
           '${lowerFirst(g.name)} goal on $days you logged it';
     }
+    final unusual = _most([
+      for (final f in averages)
+        if (f._isUnusual) (f, f._comparison.unusualness),
+    ]);
+    if (unusual case final f?) {
+      return '${f._sentence}, ${f._thenBrief} ${_daysBefore(f)}';
+    }
     if (_sleep._now.count >= 3) {
       return 'You slept ${_sleep.big.$1} a night on average';
     }
@@ -357,6 +363,12 @@ class PeriodSummary {
     }
     return '${countOf(_things, 'thing')} logged on '
         '${countOf(_daysLogged, 'day')}$now';
+  }
+
+  /// "the week before", or "in the same days of the week before".
+  String _daysBefore(Figure f) {
+    final whole = isOver || f._counted.length >= _before.length;
+    return '${whole ? '' : 'in the same days of '}the ${period.kind.word} before';
   }
 
   /// The one with the largest number. Of equal ones the first.
@@ -779,6 +791,33 @@ class AverageFigure extends Figure {
   );
   Group get _now => _comparison.after;
 
+  /// Whether the headline may show both averages side by side, without calling
+  /// it a change.
+  bool get _isUnusual {
+    if (!_comparison.isUnusual(atLeast: 3)) return false;
+    // Two cups on each of five days are not two cups on each of two.
+    if (_isAmount && !_isFair(_answers)) return false;
+    final (a, b) = (_comparison.before.average!, _now.average!);
+    // A pulse of 60 and one of 61 look the same to anyone.
+    if (health == DayMetric.restingHeartRate) {
+      return (a.round() - b.round()).abs() > 1;
+    }
+    return metric.describeChange(a, b) != null;
+  }
+
+  /// "13,300 steps a day", "Coffee: 2.4 cups a day".
+  String get _sentence {
+    final (big, small) = _big;
+    return switch (health) {
+      DayMetric.steps => '$big steps $small',
+      DayMetric.asleepMinutes => '$big of sleep $small',
+      _ => ['${metric.label}: $big', ?small].join(' '),
+    };
+  }
+
+  /// The average before, as short as it can be beside the one of now.
+  String get _thenBrief => _brief(_comparison.before.average!, _now.average);
+
   /// "38 min longer", or null unless it is a clear change.
   late final String? change = () {
     final (a, b) = (_comparison.before.average, _now.average);
@@ -878,12 +917,11 @@ class AverageFigure extends Figure {
 
   @override
   String get _before {
-    final then = _comparison.before;
     // Two cups on each of five days are not two cups on each of two.
     final days = _isAmount && _now.count > 0 && !_isFair(_answers)
-        ? ' on ${countOf(then.count, 'day')}'
+        ? ' on ${countOf(_comparison.before.count, 'day')}'
         : '';
-    return '${_brief(then.average!, _now.average)}$days'
+    return '$_thenBrief$days'
         '${change == null ? '' : ', a clear change'}';
   }
 }

@@ -5,7 +5,6 @@ import '../domain/day.dart';
 import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
-import '../domain/units.dart';
 import 'common.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
@@ -172,7 +171,7 @@ class TrackerTile extends StatelessWidget {
         // With a goal, "0 of 2 L" says more.
         TrackerType.amount when summary.tracker.goalKind != null =>
           summary.value,
-        TrackerType.amount => ('0', unitFor(0, summary.tracker.unit ?? '')),
+        TrackerType.amount => ('0', unitAfter(0, summary.tracker.unit ?? '')),
         _ => ('Tap to log', null),
       };
     }

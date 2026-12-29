@@ -129,6 +129,10 @@ class MedicineStore {
     );
   }
 
+  /// Whether a day gone by has the dose that the medicine has now.
+  Future<bool> hadDoseBefore(String medicineId) async =>
+      hasEarlierDay(withCurrentDose(await _schedulesOf(medicineId)), _today);
+
   /// The next dose that is still to come, or null when there is none.
   Future<({LocalDay day, ClockTime due})?> next(String medicineId) async =>
       nextDose(

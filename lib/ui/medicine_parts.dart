@@ -43,13 +43,15 @@ String describeDose(
   return '$on$day at ${formatTime(context, wall)}';
 }
 
-/// "every day at 09:00, until Fri 1 Jan".
+/// "every day at 09:00, until Fri 1 Jan". With the [answers] of the current day,
+/// as a dose you took early is not the next one.
 String _describeRule(
   BuildContext context,
   Medicine m,
   Schedule rule,
   DateTime now, {
   required bool finished,
+  required List<Dose> answers,
 }) {
   if (rule.whenNeeded) return 'when needed';
   final days = switch (rule.everyDays) {
@@ -61,7 +63,7 @@ String _describeRule(
   if (m.stopped) return how;
   final last = rule.lastDay;
   if (finished) return '$how, until ${formatDate(last!.date, now: now)}';
-  final next = nextDose([rule], const [], now);
+  final next = nextDose([rule], answers, now);
   final first = next == null
       ? null
       : calendarDay(dueWall(next.day, next.due), now);
@@ -89,6 +91,10 @@ class MedicineList extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final now = ref.watch(minuteProvider);
     final today = LocalDay.ofWall(now);
+    final answers = [
+      for (final d in ref.watch(dayDosesProvider(today)) ?? const <DueDose>[])
+        ?d.answer,
+    ];
     final running = <Widget>[], finished = <Widget>[], stopped = <Widget>[];
     for (final m in medicines) {
       final rules = schedules.where((s) => s.medicineId == m.id);
@@ -98,7 +104,19 @@ class MedicineList extends ConsumerWidget {
               : done
               ? finished
               : running)
-          .add(_row(context, m, currentSchedule(rules), now, finished: done));
+          .add(
+            _row(
+              context,
+              m,
+              currentSchedule(rules),
+              now,
+              finished: done,
+              answers: [
+                for (final a in answers)
+                  if (a.medicineId == m.id) a,
+              ],
+            ),
+          );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -125,6 +143,7 @@ class MedicineList extends ConsumerWidget {
     Schedule? rule,
     DateTime now, {
     required bool finished,
+    required List<Dose> answers,
   }) {
     final over = m.stopped || finished;
     return ListTile(
@@ -135,7 +154,14 @@ class MedicineList extends ConsumerWidget {
         [
           m.dose,
           if (rule != null)
-            _describeRule(context, m, rule, now, finished: finished),
+            _describeRule(
+              context,
+              m,
+              rule,
+              now,
+              finished: finished,
+              answers: answers,
+            ),
           if (!over && !m.remind && rule?.whenNeeded != true) 'no reminder',
         ].join(', '),
         style: Theme.of(context).textTheme.bodySmall,

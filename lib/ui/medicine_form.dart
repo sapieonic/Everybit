@@ -49,6 +49,9 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   /// Stopped by you, or past its last day.
   bool _over = false;
 
+  /// Whether today has a dose of it already, also one you took.
+  bool _hasToday = false;
+
   /// How many of its doses you marked.
   int _marked = 0;
 
@@ -174,6 +177,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
       final m = _old = found.single;
       final rule = currentSchedule(rules);
       _over = m.stopped || isFinished(m, rules, ref.read(todayProvider));
+      _hasToday = timesOn(ref.read(todayProvider), rules).isNotEmpty;
       _marked = marked;
       _name.text = m.name;
       _dose.text = m.dose;
@@ -202,11 +206,14 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   /// The clock on the wall, now.
   DateTime get _wall => Moment.fromLocal(ref.read(nowProvider)()).wall;
 
-  /// What every other day counts from. Unless you say so, that is today, if one
-  /// of its times is still to come.
+  /// What every other day counts from. Unless you say so, that is today, if it
+  /// has a dose already or one of the times is still to come. Tomorrow would
+  /// otherwise be a second day in a row.
   LocalDay _countingFrom(LocalDay today) =>
       _countFrom ??
-      (_times.isEmpty || _times.any((t) => dueWall(today, t).isAfter(_wall))
+      (_hasToday ||
+              _times.isEmpty ||
+              _times.any((t) => dueWall(today, t).isAfter(_wall))
           ? today
           : today.addDays(1));
 
@@ -236,16 +243,19 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
     setState(() => _busy = true);
     var wrong = false;
     if (old != null && dose != old.dose) {
-      final marked = await _errors.trySaving(messenger, () async {
+      final had = await _errors.trySaving(messenger, () async {
         store.check(draft);
-        return (await store.marked(old.id)).now;
+        return (
+          marked: (await store.marked(old.id)).now,
+          before: await store.hadDoseBefore(old.id),
+        );
       });
-      final answer = marked == null
+      final answer = had == null
           ? null
-          : marked == 0
+          : had.marked == 0 && !had.before
           ? false
           : mounted
-          ? await _askIfWrong(old.dose, dose, marked)
+          ? await _askIfWrong(old.dose, dose, had.marked)
           : null;
       if (!mounted) return;
       if (answer == null) return setState(() => _busy = false);
@@ -306,7 +316,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   }
 
   /// Whether the old dose was a mistake, or what you took until now. Null when
-  /// you cancel. What you marked would otherwise say the wrong thing for good.
+  /// you cancel. What you marked, or mark later for an earlier day, would
+  /// otherwise say the wrong thing for good.
   Future<bool?> _askIfWrong(String old, String dose, int marked) {
     final text = Theme.of(context).textTheme;
     return showDialog<bool>(
@@ -325,13 +336,16 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
               ),
             );
         return SimpleDialog(
-          title: Text('Was $old wrong from the start?'),
+          title: Text('Was ${shorten(old)} wrong from the start?'),
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: Text(
-                'You marked ${marked == 1 ? 'a dose' : '$marked doses'} while '
-                'it said $old.',
+                marked == 0
+                    ? 'Earlier days say $old. A dose you still mark there '
+                          'would say so too.'
+                    : 'You marked ${marked == 1 ? 'a dose' : '$marked doses'} '
+                          'while it said $old.',
               ),
             ),
             option(
