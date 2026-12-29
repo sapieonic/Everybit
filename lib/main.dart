@@ -42,7 +42,8 @@ class Launcher extends StatefulWidget {
     final open = fresh ? startFresh : openEverybit;
     final repo = Repository(await open(folder, PhoneKeyStore()));
     await repo.addStarters();
-    await repo.clearOutTrackers();
+    // If tidying up fails, as with a full phone, your entries are still fine.
+    await repo.clearOutTrackers().onError((_, _) {});
     refreshAfterBackgroundSaves(repo.db);
     return repo;
   }
