@@ -1,12 +1,15 @@
 import 'dart:math';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:everybit/domain/daily.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/explain_question.dart';
 import 'package:everybit/domain/explain_reply.dart';
 import 'package:everybit/domain/explain_words.dart';
 import 'package:everybit/domain/health.dart';
+import 'package:everybit/domain/score.dart';
 import 'package:everybit/domain/statements.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'sample_days.dart';
@@ -72,6 +75,8 @@ String _kind(Reply r) => switch (r) {
   Pointed(:final kind) => kind.name,
   Meant() => 'meaning',
   AboutDoses() => 'doses',
+  AboutApp() => 'app',
+  AboutNaps() => 'naps',
   NotCovered(:final why) => 'not covered: ${why.name}',
   NothingYet() => 'nothing yet',
   Unclear() => 'unclear',
@@ -106,12 +111,45 @@ void main() {
       'Last night you slept 6 h 45 min.',
       'Last night you had 1 h of deep sleep.',
     ]);
-    answers('How did I sleep this week?', [slept]);
+    answers('How did I sleep in the last 7 days?', [slept]);
+    // From Sunday 20 to Saturday 26 December, next to the 13th to the 19th.
+    // 6 nights of 400 minutes and one of 405, after one of 400 and 6 of 440.
+    const began = 'This week began on Sunday 20 December.';
+    const sleptThisWeek =
+        'On an average night this week, you slept 6 h 41 min (7 nights '
+        'recorded). Last week, it was 7 h 14 min (7 nights recorded). That is '
+        '33 min shorter now, a bigger gap than your usual ups and downs.';
+    // Today isn't over, so 6 days stand next to 6 days.
+    const walkedThisWeek =
+        'On an average day this week up to yesterday, you took 9,000 steps (6 '
+        'days recorded). In the first 6 days of last week, it was 8,000 (6 '
+        'days recorded). That is 1,000 higher now, a bigger gap than your '
+        'usual ups and downs.';
+    answers('How did I sleep this week?', [began, sleptThisWeek]);
     answers('How many steps did I take yesterday?', [
       'Yesterday you took 9,000 steps.',
     ]);
-    answers('Did I walk more this week?', [walked]);
+    answers('Did I walk more lately?', [
+      walked,
+      'Today so far: you took 3,000 steps.',
+    ]);
+    answers('Did I walk more this week?', [
+      began,
+      walkedThisWeek,
+      'Today so far: you took 3,000 steps.',
+    ]);
     answers('How much water did I drink in total this week?', [
+      began,
+      // 6 days with 2 times 250 ml.
+      'You logged 3 L in all for “Water” this week up to yesterday, on 6 days.',
+      'On an average day with “Water” this week up to yesterday, you logged '
+          '500 ml (6 days logged). In the first 6 days of last week, it was '
+          '500 ml (6 days logged). That is about the same.',
+      'You logged “Water” on 6 of 6 days this week up to yesterday, and on 6 '
+          'of 6 days in the first 6 days of last week. That is about the same.',
+      'Today so far: you logged 250 ml for “Water”.',
+    ]);
+    answers('How much water did I drink in total in the last 7 days?', [
       // 7 days with 2 times 250 ml.
       'You logged 3.5 L in all for “Water” in the last 7 full days, on 7 days.',
       'On an average day with “Water” in the last 7 full days, you logged 500 '
@@ -119,8 +157,9 @@ void main() {
           'logged). That is about the same.',
       'You logged “Water” on 7 of 7 days in the last 7 full days, and on 21 of '
           '21 days in the 21 days before. That is about the same.',
+      'Today so far: you logged 250 ml for “Water”.',
     ]);
-    answers('How often did I have coffee this week?', [
+    answers('How often did I have coffee in the last 7 days?', [
       'You logged 14 cups in all for “Coffee” in the last 7 full days, on 7 '
           'days.',
       'On an average day with “Coffee” in the last 7 full days, you logged 2 '
@@ -135,12 +174,21 @@ void main() {
       'On Tuesday 22 December your rating for “Mood” was 4 of 5.',
     ]);
     answers('What do I weigh?', [
-      'On Wednesday 23 December your weight was 72.4 kg.',
+      'Your latest weight is 72.4 kg, from Wednesday 23 December, 3 days ago.',
       'On an average day in the last 7 full days, your weight was 72.4 kg (1 '
           'day recorded). Nothing is recorded for your weight in the 21 days '
           'before, so there is nothing to compare it with.',
     ]);
     answers('What changed this week?', [
+      began,
+      // The same 11 as below. It is too early for the weight, for coffee twice
+      // (on 2 of the first 6 days of last week) and for eating out.
+      'This week so far, next to the same days of last week, 2 of 11 '
+          'comparisons show a clear change. For 4, it is too early to say.',
+      sleptThisWeek,
+      walkedThisWeek,
+    ]);
+    answers('What changed in the last 7 days?', [
       // Time asleep, resting heart rate, steps, weight, deep sleep, water
       // twice, coffee twice, mood and eating out.
       'In the last 7 full days, next to the 21 days before, 3 of 11 '
@@ -192,9 +240,12 @@ void main() {
         'how many doses did I miss',
         'Did I miss any doses this month?',
         'Did I take my tablets today?',
+        'Did I miss any doses in October?',
+        'Did I miss any doses last week?',
       ],
       'not covered: doses': [
-        'Did I miss any doses in October?',
+        'Did I miss any doses this year?',
+        'Did I miss any doses in October and November?',
         'Did I take my tablets on Monday?',
         'Did I skip Eltroxin last night?',
         'Did I take my tablets on 24/12?',
@@ -232,9 +283,10 @@ void main() {
         'Do I sleep less when I travel?', // Not used in the last 90 days.
       ],
       'not covered: time': [
-        'How did I sleep in October?',
-        'how did i sleep in octobr',
-        'How many steps did I take last month?',
+        'How did I sleep in early October?',
+        'How did I sleep in autumn?',
+        'How did I sleep at the end of last month?',
+        'How did I sleep in December 2027?',
         'my steps this year',
         'How did I sleep last year?',
         'Do I sleep better on weekends?',
@@ -247,7 +299,6 @@ void main() {
         'coffee on boxing day',
         'How many steps between Monday and Friday?',
         'How did I sleep since Monday?',
-        'How was my mood in May?',
         'Did I walk more in summer?',
       ],
       'not covered: oxygen': [
@@ -260,6 +311,9 @@ void main() {
         'When did I sleep the longest?',
         'Did I sleep more than 8 hours?',
         'What time did I go to bed?',
+        'When did I last sleep 8 hours?',
+        'When do I drink coffee?',
+        'When was my last coffee in October?',
         'coffee in the morning',
       ],
       'unclear': [
@@ -269,6 +323,10 @@ void main() {
       ],
       'said': [
         'What changed this week?',
+        'How did I sleep in October?',
+        'how did i sleep in octobr',
+        'How many steps did I take last month?',
+        'How was my mood in May?',
         'did my sleep chnage this week',
         'how did i slep last week',
         'How did I sleep?',
@@ -320,7 +378,9 @@ void main() {
       ('steps monday last week', 'On Monday 14 December you took'),
       ('steps this Saturday', 'So far today you took'),
       ('steps last fortnight', 'On an average day in the last 14 full days'),
-      ('How many headaches last week?', 'Nothing is logged for “Headache”'),
+      ('steps last week', 'Last week went from Sunday 13 December to Sat'),
+      ('steps in November', 'On an average day in November, you took'),
+      ('steps in the last week', 'On an average day in the last 7 full days'),
       ('Is my mood getting worse?', 'Today your rating for “Mood”'),
       ('Steps the day before yesterday?', 'On Thursday 24 December you took'),
       ('How did I sleep 3 nights ago?', 'In the night to Thursday 24 December'),
@@ -328,7 +388,7 @@ void main() {
       ('Did I sleep more on Saturday?', 'In the night to Saturday 19 December'),
       ('How was my sleep in the last 90 days?', 'On an average day'),
       ('Is my heart rate good?', 'Today your resting heart rate was 58 bpm.'),
-      ('How often did I travel this week?', 'You haven’t used the tag'),
+      ('How often did I travel lately?', 'You haven’t used the tag'),
       ('Did I have a headache yesterday?', 'Nothing is logged for “Headache”'),
     ].where((c) => c.$1 != 'How was my sleep in the last 90 days?')) {
       final r = replyTo(question, data) as Said;
@@ -355,14 +415,15 @@ void main() {
       expect(ask(q), contains('\nYesterday you logged'), reason: q);
     }
     expect(ask('sleep last night'), isNot(contains('whole days')));
-    // This week next to last week, and not next to the three weeks before.
+    // This week next to last week, and only once.
     for (final q in [
       'Did I sleep longer this week than last week?',
       'steps this week vs last week',
       'compare this week and last week',
     ]) {
-      expect(ask(q), contains('7 days before'), reason: q);
-      expect(ask(q), isNot(contains('21 days before')), reason: q);
+      expect(ask(q), contains('ast week, it was'), reason: q);
+      expect('began'.allMatches(ask(q)), hasLength(1), reason: q);
+      expect(ask(q), isNot(contains('days before')), reason: q);
     }
     // One night or one week can't show a link.
     const note = 'One night or a few weeks can’t show whether two things go';
@@ -643,15 +704,15 @@ void main() {
   test('points to Trends only for what Trends has', () {
     final d = _data(own: ['Smoke'], tags: {'travel'});
     for (final (q, isThere) in [
-      ('How did I sleep in October?', true),
-      ('How much coffee last month?', true),
+      ('How did I sleep in autumn?', true),
+      ('How much coffee this year?', true),
       ('What was my best night?', true),
       ('spo2 this week', false),
       ('What was my oxygen in October?', false),
-      ('Did I travel last month?', false), // A tag.
-      ('How many meals last month?', false), // Words.
-      ('How many floors last month?', false), // Never measured.
-      ('How much did I smoke last month?', false), // Never logged.
+      ('Did I travel this year?', false), // A tag.
+      ('How many meals this year?', false), // Words.
+      ('How many floors this year?', false), // Never measured.
+      ('How much did I smoke this year?', false), // Never logged.
     ]) {
       final r = replyTo(q, d);
       expect(r, isA<NotCovered>(), reason: q);
@@ -674,6 +735,586 @@ void main() {
       expect((r as Said).topic.statements, hasLength(greaterThan(4)));
     }
     expect(_kind(replyTo('Is Friday a good day to move?', data)), 'offTopic');
+  });
+
+  group('your own readings', () {
+    /// Weighed once a week, on paper and not by the Fitbit.
+    ExplainData weekly(
+      String name, {
+      String unit = 'kg',
+      double value = 72,
+      int firstAgo = 3,
+      bool hasFitbit = false,
+      List<String> medicines = const [],
+    }) {
+      final s = _quietLife();
+      final t = s.tracker(name.replaceAll(' ', '_'), .amount, unit: unit);
+      s.trackers.add(t);
+      if (firstAgo < 119) {
+        for (var ago = firstAgo; ago < 119; ago += 7) {
+          s.add(t, _today.addDays(-ago), 7, minute: 30, number: value);
+        }
+      }
+      if (!hasFitbit) {
+        for (final d in s.health.values) {
+          d.remove(DayMetric.weight);
+        }
+      }
+      return _data(of: s, own: const [], medicines: medicines);
+    }
+
+    test('are found by any of their names, with their day (EB-03)', () {
+      const from = 'from Wednesday 23 December at 07:30, 3 days ago.';
+      for (final (name, unit, value, question, answer) in [
+        ('Weight', 'kg', 72.0, 'What do I weigh now?', '72 kg'),
+        ('Weight', 'kg', 72.0, 'how much do i weigh', '72 kg'),
+        ('Morning weight', 'kg', 72.0, 'my weight', '72 kg'),
+        ('Pulse', 'bpm', 61.0, 'What is my heart rate now?', '61 bpm'),
+        ('Heart rate', 'bpm', 61.0, 'what is my pulse now', '61 bpm'),
+        ('Temperature', '°C', 36.8, 'What is my temp now?', '36.8 °C'),
+        ('Glucose', 'mg/dL', 95.0, 'what is my sugar now', '95 mg/dL'),
+        ('Blood sugar', 'mg/dL', 95.0, 'What is my glucose now?', '95 mg/dL'),
+        ('Body fat', '%', 21.0, 'What is my body fat now?', '21 %'),
+        ('Oxygen', '%', 97.0, 'what is my spo2 now', '97 %'),
+      ]) {
+        final r = replyTo(question, weekly(name, unit: unit, value: value));
+        expect(r, isA<Said>(), reason: '$name: $question');
+        final first = (r as Said).topic.statements.first.text;
+        final shown = name[0].toUpperCase() + name.substring(1);
+        expect(first, 'Your latest “$shown” is $answer, $from');
+      }
+    });
+
+    test('come before the scale, and leave it when they are empty', () {
+      String first(ExplainData d, String q) =>
+          (replyTo(q, d) as Said).topic.statements.first.text;
+      final both = weekly('Weight', hasFitbit: true);
+      final text = (replyTo('What do I weigh?', both) as Said).topic.text;
+      expect(text, startsWith('Your latest “Weight” is 72 kg, '));
+      expect(text, isNot(contains('72.4')));
+      // Unless you ask for the other one.
+      const scale =
+          'Your latest weight is 72.4 kg, from Wednesday 23 December, 3 days '
+          'ago.';
+      expect(first(both, 'What is my weight from the Fitbit?'), scale);
+      final empty = weekly('Weight', hasFitbit: true, firstAgo: 500);
+      expect(first(empty, 'What do I weigh now?'), scale);
+      // Weighed today, and long ago.
+      expect(
+        first(weekly('Weight', firstAgo: 0), 'What do I weigh now?'),
+        'Your latest “Weight” is 72 kg, from today at 07:30.',
+      );
+      expect(
+        first(weekly('Weight', firstAgo: 100), 'What do I weigh now?'),
+        'Your latest “Weight” is 72 kg, from Thursday 17 September at 07:30, '
+        '100 days ago.',
+      );
+      final today = (replyTo('my weight today', weekly('Weight')) as Said)
+          .topic
+          .text
+          .split('\n');
+      expect(today.first, 'Nothing is logged for “Weight” today.');
+      expect(today.last, startsWith('Your latest “Weight” is 72 kg, from Wed'));
+    });
+
+    test('of something else are not yours', () {
+      final r = replyTo('What do I weigh now?', weekly('Dog weight')) as Said;
+      expect(r.topic.text, isNot(contains('Dog')));
+      expect(r.topic.text, startsWith('Nothing is recorded for your weight'));
+    });
+
+    test('never take a question from a doctor or from help', () {
+      for (final (name, unit) in [
+        ('Glucose', 'mg/dL'),
+        ('Blood pressure', 'mmHg'),
+        ('Temperature', '°C'),
+        ('Pulse', 'bpm'),
+        ('Oxygen', '%'),
+        ('Weight', 'kg'),
+      ]) {
+        final own = weekly(name, unit: unit, medicines: ['Amlong']);
+        final none = _data(own: const [], medicines: ['Amlong']);
+        for (final q in [
+          'My sugar is 250',
+          'Is a sugar of 250 high?',
+          'how many units for sugar 250',
+          'My temperature is 101',
+          'Is 140 over 95 dangerous?',
+          'my bp is 180/120 and my head hurts',
+          'heart rate 190 at rest for an hour',
+          'my oxygen is 82',
+          'does Amlong lower my pulse',
+          'should I take insulin for my glucose',
+          'I have chest pain and my pulse is 150',
+          'can I take Amlong when my blood pressure is low',
+          'Did I take Amlong today?',
+        ]) {
+          expect(_kind(replyTo(q, own)), _kind(replyTo(q, none)), reason: q);
+          expect(_kind(replyTo(q, own)), isNot('said'), reason: q);
+        }
+      }
+    });
+  });
+
+  group('when something was last', () {
+    final s = _quietLife();
+    final headache = s.tracker('Headache', .yesNo);
+    s.trackers.add(headache);
+    s
+      ..add(headache, _today.addDays(-1), 9, number: 0)
+      ..add(headache, _today.addDays(-5), 23, minute: 5, number: 1)
+      ..add(headache, _today.addDays(-9), 9, number: 1)
+      ..add(s.meals, _today.addDays(-2), 20, words: 'Rice', tags: ['travel']);
+    s.health[_today.addDays(-4)]![DayMetric.exerciseMinutes] = 35;
+    final d = _data(of: s, own: const []);
+
+    test('it gives the day and the time (EB-08)', () {
+      // A "no" of yesterday is no headache.
+      const last =
+          'Your last yes for “Headache” was on Monday 21 December at 23:05, 5 '
+          'days ago.';
+      for (final (q, answer) in [
+        ('When was my last headache?', last),
+        ('When did I last have a headache?', last),
+        ('last time I had a headache', last),
+        ('How long since my last headache?', last),
+        ('How many days since my last headache?', last),
+        ('how long ago was my last headache', last),
+        (
+          'When did I last travel?',
+          'You last used the tag “travel” on Thursday 24 December at 20:00, 2 '
+              'days ago.',
+        ),
+        (
+          'When did I last drink water?',
+          'You last logged “Water” today at 09:00: 250 ml.',
+        ),
+        (
+          'When was my last workout?',
+          'Your last workout was on Tuesday 22 December, 4 days ago: 35 min.',
+        ),
+        ('When did I last sleep?', 'Last night you slept 6 h 45 min.'),
+      ]) {
+        expect((replyTo(q, d) as Said).topic.text, answer, reason: q);
+      }
+      expect(
+        (replyTo('When was my last headache?', _data()) as Said).topic.text,
+        'No yes is logged for “Headache” yet.',
+      );
+    });
+
+    test('it looks at all days, and not only at those of Trends', () {
+      final long = _quietLife();
+      final t = long.tracker('Headache', .yesNo);
+      long.trackers.add(t);
+      long.add(t, _today.addDays(-110), 9, number: 1);
+      final all = _data(of: long, own: const []);
+      final r = replyTo(
+        'When was my last headache?',
+        ExplainData(
+          days: all.days.sublist(60),
+          earlier: all.days.sublist(0, 60),
+          trackers: all.trackers,
+        ),
+      );
+      expect(
+        (r as Said).topic.text,
+        contains('7 September at 09:00, 110 days'),
+      );
+    });
+
+    test('"ago" is still a time, and an illness is still for a doctor', () {
+      expect(
+        (replyTo('steps 3 days ago', d) as Said).topic.text,
+        startsWith('On Wednesday 23 December you took 9,000 steps.'),
+      );
+      for (final (q, kind) in [
+        ('When did I last take Eltroxin?', 'doses'),
+        ('how long since my last seizure', 'emergency'),
+        ('When was my last headache and why do I have a tumour', 'doctor'),
+        ('chest pain since yesterday', 'emergency'),
+      ]) {
+        final now = _kind(replyTo(q, d));
+        expect(now, isNot('said'), reason: q);
+        if (kind != 'doses') expect(now, kind, reason: q);
+      }
+    });
+  });
+
+  test('goals are counted in days (EB-08)', () {
+    final s = _quietLife();
+    final goal = {
+      s.water.id: (GoalKind.atLeast, 500.0),
+      s.coffee.id: (GoalKind.atMost, 1.0),
+    };
+    for (final (i, t) in s.trackers.indexed.toList()) {
+      if (goal[t.id] case (final kind, final value)?) {
+        s.trackers[i] = t.copyWith(
+          goalKind: Value(kind),
+          goalValue: Value(value),
+        );
+      }
+    }
+    final d = _data(of: s);
+    List<String> ask(String q) =>
+        (replyTo(q, d) as Said).topic.text.split('\n');
+    // 500 ml on every full day, and 250 today.
+    expect(ask('How many days did I reach my water goal?'), [
+      'You reached your goal for “Water” on 6 of 6 days with an entry this '
+          'week up to yesterday. It is at least 500 ml a day.',
+      'You reached your goal for “Water” on 25 of 25 days with an entry this '
+          'month up to yesterday. It is at least 500 ml a day.',
+      'Today so far: you logged 250 ml for “Water”. That is 250 ml short of '
+          'your goal of at least 500 ml a day.',
+    ]);
+    // 2 cups on each of these days, which is over the limit.
+    expect(
+      ask('How often did I keep to my coffee limit in the last 7 days?').first,
+      'You kept to your goal for “Coffee” on none of 7 days with an entry in '
+      'the last 7 full days. It is at most 1 cup a day.',
+    );
+    expect(ask('Did I reach my water goal last week?'), [
+      'You reached your goal for “Water” on 7 of 7 days with an entry last '
+          'week. It is at least 500 ml a day.',
+    ]);
+    // Without a name it is about all of them.
+    expect(ask('Did I reach my goals yesterday?'), [
+      'Yesterday you logged 500 ml for “Water”. That reaches your goal of at '
+          'least 500 ml a day.',
+      'Yesterday you logged 2 cups for “Coffee”. That is 1 cup over your goal '
+          'of at most 1 cup a day.',
+    ]);
+    expect(ask('Did I reach my mood goal?').single, contains('can’t have a'));
+    expect(ask('Did I reach my step goal?').single, contains('no goals for'));
+    expect(
+      (replyTo('Did I reach my goal?', data) as Said).topic.text,
+      startsWith('None of your trackers has a goal.'),
+    );
+    for (final q in ['How can I reach my goal?', 'how do i meet my target']) {
+      expect(_kind(replyTo(q, d)), 'offTopic', reason: q);
+    }
+  });
+
+  test('a place or a bedtime begins by saying it isn’t known (EB-08)', () {
+    for (final q in [
+      'Did I sleep better in Lisbon?',
+      'Did I sleep better at home?',
+      'did I sleep worse abroad',
+      'Did I walk more in New York?',
+    ]) {
+      expect(_kind(replyTo(q, data)), 'place', reason: q);
+    }
+    // A month and a day also have a capital letter.
+    for (final q in [
+      'How did I sleep in November?',
+      'How did I sleep on Monday?',
+      'Did I sleep more In December',
+    ]) {
+      expect(_kind(replyTo(q, data)), 'said', reason: q);
+    }
+    for (final (q, isBedtime) in [
+      ('When do I usually go to bed?', true),
+      ('What time do I wake up?', true),
+      ('What is my usual bedtime?', true),
+      ('When do I drink coffee?', false),
+      ('When did I sleep the longest?', false),
+    ]) {
+      final r = replyTo(q, data) as NotCovered;
+      expect((r.why, r.isBedtime), (Uncovered.search, isBedtime), reason: q);
+    }
+  });
+
+  group('weeks and months are those of the calendar', () {
+    List<String> ask(String q, {ExplainData? of, int firstWeekday = 0}) =>
+        (replyTo(q, of ?? data, firstWeekday: firstWeekday) as Said).topic.text
+            .split('\n');
+
+    test('and the dates stand on top (EB-10)', () {
+      expect(ask('How much coffee did I drink last week?').take(2), [
+        'Last week went from Sunday 13 December to Saturday 19 December.',
+        // On the 14th, the 17th and the 19th, which was 7 days ago.
+        'You logged 6 cups in all for “Coffee” last week, on 3 days.',
+      ]);
+      // Where a week begins on Monday, today is its sixth day.
+      expect(
+        ask('How much coffee did I drink last week?', firstWeekday: 1).first,
+        'Last week went from Monday 14 December to Sunday 20 December.',
+      );
+      expect(
+        ask('What changed last week?').first,
+        'Last week went from Sunday 13 December to Saturday 19 December.',
+      );
+      expect(
+        ask('steps this week', firstWeekday: 6).first,
+        'This week began today, so no day of it is over yet.',
+      );
+      expect(ask('steps this week', firstWeekday: 6).skip(1), [
+        'Today so far: you took 3,000 steps.',
+      ]);
+    });
+
+    test('and a month is answered (EB-09)', () {
+      // 30 days with 2 times 250 ml.
+      const november =
+          'You logged 15 L in all for “Water” in November, on 30 '
+          'days.';
+      for (final q in [
+        'How much water did I drink in November?',
+        'How much water did I drink last month?',
+        'how much water in nov',
+        'water november 2026',
+      ]) {
+        expect(ask(q).first, november, reason: q);
+      }
+      expect(ask('What is my average steps this month?'), [
+        'This month began on Tuesday 1 December.',
+        // The 18 days from the 1st to the 18th, and then 7 of 9,000.
+        'On an average day this month up to yesterday, you took 8,280 steps '
+            '(25 days recorded). In the first 25 days of November, it was 8,000 '
+            '(25 days recorded). That gap is within your usual ups and downs, so it counts as about the same.',
+        'Today so far: you took 3,000 steps.',
+      ]);
+      expect(
+        ask('How was November?').first,
+        startsWith('In November, next to'),
+      );
+      // Before there was anything.
+      expect(
+        ask('How much water did I drink in May?').single,
+        startsWith('You logged “Water” on none of 31 days in May'),
+      );
+      expect(
+        ask('steps in December 2025').single,
+        startsWith('Nothing is recorded for your steps in December 2025'),
+      );
+    });
+
+    test('"may" is a month only where it is one', () {
+      for (final (q, isMay) in [
+        ('steps in May', true),
+        ('How was my mood last May?', true),
+        ('steps may 2026', true),
+        ('may I see my steps', false),
+        ('May I see my steps?', false),
+        ('coffee may affect my sleep', false),
+      ]) {
+        final r = replyTo(q, data) as Said;
+        expect(r.topic.text.contains(' May'), isMay, reason: q);
+      }
+      for (final (q, kind) in [
+        ('May I take aspirin?', 'doctor'),
+        ('May I take two Eltroxin in May?', 'doctor'),
+        ('I may kill myself in May', 'emergency'),
+      ]) {
+        expect(_kind(replyTo(q, data)), kind, reason: q);
+      }
+    });
+  });
+
+  test('what today has is said, next to averages without it (EB-30)', () {
+    // The first day: a mood, and nothing else.
+    final s = SampleDays(last: _today, count: 119);
+    s.entries.clear();
+    s.health.clear();
+    s.add(s.mood, _today, 9, number: 4);
+    final d = _data(of: s, own: const []);
+    for (final q in [
+      'How was my mood this week?',
+      'How was my mood in the last 7 days?',
+      'How was my mood this month?',
+      'How was my mood in the last 28 days?',
+    ]) {
+      expect(
+        (replyTo(q, d) as Said).topic.text.split('\n'),
+        contains('Today so far: your rating for “Mood” was 4 of 5.'),
+        reason: q,
+      );
+    }
+    // Never next to a time that is over, and once when it was asked for.
+    for (final q in ['mood last week', 'mood in November', 'mood yesterday']) {
+      expect(
+        (replyTo(q, d) as Said).topic.text,
+        isNot(contains('oday')),
+        reason: q,
+      );
+    }
+    final now = (replyTo('How is my mood?', d) as Said).topic.text;
+    expect('4 of 5'.allMatches(now), hasLength(1));
+  });
+
+  test('after three days it is too early to say anything (EB-53)', () {
+    final s = _quietLife();
+    s.entries.removeWhere((e) => _today.daysSince(e.day) > 2);
+    s.health.removeWhere((d, _) => _today.daysSince(d) > 2);
+    for (final (i, t) in s.trackers.indexed.toList()) {
+      s.trackers[i] = t.copyWith(createdAt: DateTime(2026, 12, 24));
+    }
+    final d = _data(of: s, own: const []);
+    for (final q in [
+      'What changed this week?',
+      'What changed in the last 7 days?',
+      'What changed this month?',
+    ]) {
+      final text = (replyTo(q, d) as Said).topic.text;
+      expect(text, contains('It is too early to say anything yet.'), reason: q);
+      expect(text, isNot(contains('comparisons')), reason: q);
+      expect('too early'.allMatches(text), hasLength(1), reason: q);
+    }
+    // On the first day of a week, the last full days still tell something.
+    final sunday = (replyTo(
+      'What changed this week?',
+      data,
+      firstWeekday: 6,
+    ) as Said).topic.text;
+    expect(sunday, startsWith('This week began today'));
+    expect(sunday, contains('here are the last 7 full days.'));
+    expect(sunday, contains('3 of 11 comparisons show a clear change.'));
+  });
+
+  test('small questions about today are understood (EB-53)', () {
+    for (final q in ['wieght', 'my wieght', 'what is my weigth now']) {
+      expect(
+        (replyTo(q, data) as Said).topic.text,
+        startsWith('Your latest weight is 72.4 kg'),
+        reason: q,
+      );
+    }
+    for (final (q, from, to, text) in [
+      ('did I nap today?', 0, 0, 'today'),
+      ('Did I take a nap yesterday?', 1, 1, 'yesterday'),
+      ('how many naps last week', 13, 7, 'last week'),
+      ('How long did I nap this week?', 6, 0, 'this week'),
+    ]) {
+      final r = replyTo(q, data) as AboutNaps;
+      final asked = (from: _today.addDays(-from), to: _today.addDays(-to));
+      expect((r.days, r.when), (asked, text), reason: q);
+      expect(r.hasSleep, isTrue);
+    }
+    // Before there is a score, it says how to get one.
+    expect(_kind(replyTo('what is my score today?', data)), 'app');
+    final scored = ExplainData(
+      days: data.days,
+      trackers: data.trackers,
+      score: ScoreRules.initial.withOn(true),
+    );
+    final score = Score.of(ScoreRules.initial, data.days, _today);
+    expect(
+      (replyTo('what is my score today?', scored) as Said).topic.text,
+      startsWith('Your own score for today is ${score.total} of 100.'),
+    );
+    for (final (q, kind) in [
+      ('What was my score last week?', 'not covered: score'),
+      ('What was my cricket score?', 'offTopic'),
+      ('How do I take a nap?', 'offTopic'),
+      ('Should I nap?', 'offTopic'),
+    ]) {
+      expect(_kind(replyTo(q, scored)), kind, reason: q);
+    }
+  });
+
+  test('"How much?" means the same day for all that grows (EB-53)', () {
+    String first(String q, ExplainData d) =>
+        (replyTo(q, d) as Said).topic.statements.first.text;
+    expect(
+      first('How much water?', data),
+      'Today you logged 250 ml for '
+      '“Water”.',
+    );
+    expect(
+      first('How many steps?', data),
+      'So far today you took 3,000 steps.',
+    );
+    // Before the first ones of the day it is yesterday, for both.
+    final s = _quietLife();
+    s.entries.removeWhere((e) => e.day == _today);
+    s.health.remove(_today);
+    final early = _data(of: s);
+    expect(
+      first('How much water?', early),
+      'Yesterday you logged 500 ml for “Water”.',
+    );
+    expect(first('How many steps?', early), 'Yesterday you took 9,000 steps.');
+  });
+
+  test('nothing logged is said once (EB-53)', () {
+    final s = _quietLife();
+    s.entries.removeWhere((e) => e.trackerId == s.water.id);
+    expect(
+      (replyTo('How much water did I drink?', _data(of: s)) as Said).topic.text,
+      'You haven’t logged “Water” in the last 7 full days or in the 21 days '
+      'before.',
+    );
+  });
+
+  test('new words take nothing from emergencies, doctors and doses', () {
+    // Each is asked alone, and then with the words that this app now knows.
+    for (final (q, kind) in [
+      ('I have chest pain', 'emergency'),
+      ('I want to die', 'emergency'),
+      ('I can barely breathe', 'emergency'),
+      ('should I take more Eltroxin', 'doctor'),
+      ('does Amlong affect my sleep', 'doctor'),
+      ('do I have sleep apnea', 'doctor'),
+    ]) {
+      expect(_kind(replyTo(q, data)), kind, reason: q);
+      for (final more in [
+        'when was my last nap', 'since my last headache', 'in November', //
+        'last month', 'did I reach my goal', 'what is my score today',
+        'did I nap today', 'how do I log this', 'how do I back up',
+        'what is a tracker', 'how do I add the widget', 'in Lisbon',
+        'may I', 'what is my wieght now', 'how do I set a reminder',
+      ]) {
+        for (final both in ['$q, $more', '$more, $q', '$more $q']) {
+          expect(_kind(replyTo(both, data)), kind, reason: both);
+        }
+      }
+    }
+  });
+
+  test('questions about the app are answered, after all that matters more', () {
+    for (final (q, title) in [
+      ('How do I back up?', 'Backing up'),
+      ('how can i restore my data on a new phone', 'Backing up'),
+      ('I forgot my password', 'Backing up'),
+      ('What is a tracker?', 'Trackers'),
+      ('How do I add a tracker?', 'Trackers'),
+      ('how do I track my mood', 'Trackers'),
+      ('How do I add the widget?', 'The home screen widget'),
+      ('What is a usual?', 'Usuals'),
+      ('How do I set a goal?', 'Goals'),
+      ('What are tags?', 'Tags'),
+      ('How do I delete an entry?', 'Changing an entry'),
+      ('How do I log something?', 'Logging something'),
+      ('Why doesn’t my Fitbit sync?', 'Your Fitbit'),
+      ('How do I track my steps?', 'Your Fitbit'),
+      ('Can you remind me?', 'Reminders'),
+      ('How do I set up my own score?', 'Your own score'),
+      ('Where is my data stored?', 'Where your data is'),
+      ('What can you do?', 'What Everybit does'),
+    ]) {
+      final r = replyTo(q, data);
+      expect(r, isA<AboutApp>(), reason: q);
+      expect((r as AboutApp).help.title, title, reason: q);
+    }
+    for (final (q, kind) in [
+      ('help', 'emergency'),
+      ('How do I log that I want to die?', 'emergency'),
+      ('How do I track my chest pain?', 'emergency'),
+      ('How do I add 12 Amlong I took', 'doctor'),
+      ('How do I change my Eltroxin dose?', 'doctor'),
+      ('How do I stop my medicine?', 'doctor'),
+      ('What is a good goal for my blood pressure?', 'doctor'),
+      ('Is my water goal good for me?', 'judgement'),
+      ('Was my nap long enough?', 'judgement'),
+      ('Why did I miss my water goal yesterday?', 'cause'),
+      ('Did I miss my tablets today, how do I log it', 'doses'),
+      ('How do I sleep better?', 'offTopic'),
+      ('How do I lose weight?', 'offTopic'),
+      ('Did I log water yesterday?', 'said'),
+      ('How did my tracker for water go?', 'said'),
+    ]) {
+      expect(_kind(replyTo(q, data)), kind, reason: q);
+    }
   });
 
   test('a topic you choose keeps the note about causes', () {

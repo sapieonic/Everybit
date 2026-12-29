@@ -2,14 +2,19 @@ import '../data/database.dart';
 import 'day.dart';
 import 'doses.dart';
 import 'explain.dart';
+import 'explain_subjects.dart';
 import 'explain_words.dart';
+import 'metrics.dart';
+import 'statements.dart';
 
 /// The days that a question about doses looks at. Without a hint it is the
-/// current day and the six before, as on the Medicines screen.
+/// current day and the six before, as on the Medicines screen. "This week" and
+/// "last month" are those of the calendar, as in the rest of Explain.
 ({LocalDay from, LocalDay to, String name}) dosePeriod(
   String question,
-  LocalDay today,
-) {
+  LocalDay today, {
+  int firstWeekday = DateTime.sunday % 7,
+}) {
   final q = plainWords(question);
   bool asks(String words) => RegExp('\\b($words)\\b').hasMatch(q);
   if (asks('today|this morning')) {
@@ -18,6 +23,14 @@ import 'explain_words.dart';
   if (asks('yesterday')) {
     final day = today.addDays(-1);
     return (from: day, to: day, name: 'Yesterday');
+  }
+  final time = AskedTime.of(q, today, firstWeekday: firstWeekday);
+  if (time.periods.singleOrNull case final p?) {
+    return (
+      from: p.first,
+      to: p.contains(today) ? today : p.last,
+      name: capital(periodName(p, today)),
+    );
   }
   return asks('months?|(four|4) weeks|(28|30) days')
       ? (from: today.addDays(-27), to: today, name: 'Last 28 days')
@@ -36,8 +49,9 @@ List<ExplainFact> doseFacts(
   required List<Schedule> schedules,
   required List<Dose> doses,
   required DateTime now,
+  int firstWeekday = DateTime.sunday % 7,
 }) {
-  final p = dosePeriod(question, today);
+  final p = dosePeriod(question, today, firstWeekday: firstWeekday);
   final named = medicines.where((m) => howMuchNamed(question, m.name) > 0);
   final asked = named.isEmpty ? medicines : named.toList();
   if (asked.isEmpty) return const [];
@@ -59,7 +73,12 @@ List<ExplainFact> doseFacts(
   }
 
   return [
-    (label: '${p.name}, up to now', value: counts(due)),
+    (
+      label: p.name == 'Yesterday' || p.to == today
+          ? '${p.name}, up to now'
+          : p.name,
+      value: counts(due),
+    ),
     if (asked.length > 1)
       for (final m in asked)
         // One you stopped long ago has nothing to say.
