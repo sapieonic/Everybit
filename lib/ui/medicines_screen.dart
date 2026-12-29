@@ -7,13 +7,15 @@ import '../domain/day.dart';
 import '../domain/doses.dart';
 import '../domain/medicine.dart';
 import 'common.dart';
+import 'medicine_parts.dart';
 import 'medicine_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
 
 /// "1 of 2 taken today", for the top of Medicines and the tile on Today.
-String takenLine(List<DueDose> doses, {required bool today}) {
+String takenLine(List<DueDose> all, {required bool today}) {
+  final doses = all.where((d) => !d.asNeeded).toList();
   if (doses.isEmpty) return today ? 'Nothing due today' : 'Nothing was due';
   final taken = doses.where((d) => d.state == DoseState.taken).length;
   return '$taken of ${doses.length} taken${today ? ' today' : ''}';
@@ -65,7 +67,7 @@ class _MedicinesTileState extends ConsumerState<MedicinesTile> {
     final medicines = ref.watch(medicinesProvider).value;
     final doses = ref.watch(dayDosesProvider(day));
     if (medicines == null || doses == null) return const SizedBox();
-    if (doses.isEmpty && medicines.every((m) => m.stopped)) {
+    if (doses.isEmpty && ref.watch(runningMedicinesProvider).isEmpty) {
       return const SizedBox();
     }
     final today = day == ref.watch(todayProvider);
@@ -237,17 +239,21 @@ class MedicinesScreen extends ConsumerWidget {
                       if (doses.isNotEmpty) ...[
                         RowsCard(
                           rows: [
-                            for (final d in doses) _DoseRow(d, today: today),
+                            for (final d in doses)
+                              d.asNeeded
+                                  ? NeededDoseRow(d)
+                                  : _DoseRow(d, today: today),
                           ],
                         ),
                         const SizedBox(height: TileGrid.gap),
                       ],
+                      NeededSection(day),
                       const _LastDays(),
                       const Padding(
                         padding: EdgeInsets.fromLTRB(4, 12, 4, 0),
                         child: _Promise(),
                       ),
-                      ..._list(context, medicines, schedules),
+                      MedicineList(medicines: medicines, schedules: schedules),
                     ],
             ),
     );
@@ -276,56 +282,6 @@ class MedicinesScreen extends ConsumerWidget {
       ),
     ),
   ];
-
-  List<Widget> _list(
-    BuildContext context,
-    List<Medicine> medicines,
-    List<Schedule> schedules,
-  ) {
-    final text = Theme.of(context).textTheme;
-    Widget row(Medicine m) {
-      final rule = currentSchedule(
-        schedules.where((s) => s.medicineId == m.id),
-      );
-      return ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-        leading: TrackerIcon.glyph(
-          Glyph.pill,
-          hue: m.stopped ? Hue.stone : null,
-        ),
-        title: Text(m.name),
-        subtitle: Text(
-          [
-            m.dose,
-            if (rule != null)
-              '${describeDays(rule.weekdays)} at '
-                  '${describeTimes(context, rule.times)}',
-            if (!m.stopped && !m.remind) 'no reminder',
-          ].join(', '),
-          style: text.bodySmall,
-        ),
-        trailing: Icon(
-          Icons.edit_outlined,
-          size: 18,
-          color: Palette.of(context).soft,
-        ),
-        onTap: () => context.push('/medicine/${m.id}'),
-      );
-    }
-
-    final running = medicines.where((m) => !m.stopped);
-    final stopped = medicines.where((m) => m.stopped);
-    return [
-      if (running.isNotEmpty) ...[
-        const SectionTitle('Your medicines'),
-        RowsCard(rows: [for (final m in running) row(m)]),
-      ],
-      if (stopped.isNotEmpty) ...[
-        const SectionTitle('Stopped', detail: 'Their history is kept.'),
-        RowsCard(rows: [for (final m in stopped) row(m)]),
-      ],
-    ];
-  }
 }
 
 class _Promise extends StatelessWidget {
@@ -374,8 +330,8 @@ class _ReminderNotice extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final medicines = ref.watch(medicinesProvider).value ?? const [];
-    if (!medicines.any((m) => m.remind && !m.stopped)) return const SizedBox();
+    final medicines = ref.watch(runningMedicinesProvider);
+    if (!medicines.any((m) => m.remind)) return const SizedBox();
     final phone = ref.watch(remindersProvider);
     final access = ref.watch(reminderAccessProvider).value;
     final (title, detail, button, fix) = switch (access) {
@@ -618,10 +574,7 @@ class _DoseRow extends ConsumerWidget {
   }
 
   Future<Moment?> _askWhen(BuildContext context, WidgetRef ref, Moment start) =>
-      showDialog<Moment>(
-        context: context,
-        builder: (_) => _WhenTaken(start: start, now: ref.read(nowProvider)()),
-      );
+      askWhenTaken(context, start, ref.read(nowProvider)());
 
   Future<void> _change(BuildContext context, WidgetRef ref) async {
     final answer = dose.answer!;
@@ -679,6 +632,16 @@ enum _Change {
   const _Change(this.label);
   final String label;
 }
+
+/// Asks when a dose was taken. Null when you cancel.
+Future<Moment?> askWhenTaken(
+  BuildContext context,
+  Moment start,
+  DateTime now,
+) => showDialog<Moment>(
+  context: context,
+  builder: (_) => _WhenTaken(start: start, now: now),
+);
 
 /// Asks when a dose was taken. Starts at [start] and keeps its time zone.
 class _WhenTaken extends StatefulWidget {
