@@ -156,12 +156,10 @@ class _MedicineFormState extends ConsumerState<MedicineForm> {
   Future<void> _pickTime(ClockTime? old) async {
     final messenger = ScaffoldMessenger.of(context);
     final now = ref.read(nowProvider)();
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: old?.hour ?? now.hour,
-        minute: old?.minute ?? 0,
-      ),
+    final picked = await pickTime(
+      context,
+      hour: old?.hour ?? now.hour,
+      minute: old?.minute ?? 0,
     );
     if (picked == null || !mounted) return;
     final time = ClockTime(picked.hour, picked.minute);
