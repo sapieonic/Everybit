@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
+import '../domain/health.dart';
 import '../domain/period.dart';
 import 'common.dart';
 import 'health_words.dart';
@@ -14,12 +15,12 @@ import 'tracker_icon.dart';
 (Glyph, Hue) lookOf(Figure f) {
   final glyph = switch (f) {
     DoseFigure() => Glyph.pill,
-    WorkoutFigure() => Glyph.gym,
+    WorkoutFigure() => glyphOfMetric(DayMetric.exerciseMinutes),
     LoggedFigure() => Glyph.check,
     AverageFigure(:final health?) => glyphOfMetric(health),
     _ => Glyph.ofTracker(f.tracker!),
   };
-  // Workouts stand beside sleep, which has the colour of the dumbbell.
+  // Workouts stand beside steps, which have the colour of the runner.
   return (glyph, f is WorkoutFigure ? Hue.honey : glyph.hue);
 }
 
@@ -615,30 +616,57 @@ class CalendarKey extends StatelessWidget {
       );
     }
     final ends = figure.ends!;
+    // One scale with a value under each end. With the values beside it, the
+    // second one could end up on a line of its own and look like another fact.
     return MergeSemantics(
-      child: Wrap(
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 8,
-        runSpacing: 4,
-        children: [
-          Text(ends.$1, style: small, semanticsLabel: 'From ${ends.$1}'),
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            spacing: 4,
-            children: [
-              for (var step = 0; step < 4; step++)
-                Container(
-                  width: 22,
-                  height: 16,
-                  decoration: BoxDecoration(
-                    color: calendarColours(context, lookOf(figure).$2, step).$1,
-                    borderRadius: BorderRadius.circular(5),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: largeText(context) ? 400 : 240),
+        child: Column(
+          children: [
+            Row(
+              spacing: 4,
+              children: [
+                for (var step = 0; step < 4; step++)
+                  Expanded(
+                    child: Container(
+                      height: 14,
+                      decoration: BoxDecoration(
+                        color: calendarColours(
+                          context,
+                          lookOf(figure).$2,
+                          step,
+                        ).$1,
+                        borderRadius: BorderRadius.circular(5),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              spacing: 12,
+              children: [
+                Flexible(
+                  child: Text(
+                    ends.$1,
+                    style: small,
+                    semanticsLabel: 'From ${ends.$1}',
                   ),
                 ),
-            ],
-          ),
-          Text(ends.$2, style: small, semanticsLabel: 'to ${ends.$2}'),
-        ],
+                Flexible(
+                  child: Text(
+                    ends.$2,
+                    style: small,
+                    textAlign: TextAlign.end,
+                    semanticsLabel: 'to ${ends.$2}',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

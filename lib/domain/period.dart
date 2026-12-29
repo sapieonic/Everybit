@@ -299,8 +299,9 @@ class PeriodSummary {
 
   // The sentence on top --------------------------------------------------------
 
-  /// The most useful true thing: a clear change, else a goal you mostly
-  /// reached, else your sleep, else how much you logged.
+  /// What stood out most: the clearest change, else a goal you reached on more
+  /// days than before, else nothing special. That is your sleep, or how much
+  /// you logged. A goal you always reach would be the same news every time.
   late final String headline = _headline();
 
   String _headline() {
@@ -315,29 +316,31 @@ class PeriodSummary {
       ...ofHealth,
       ...ofTrackers,
     ].whereType<AverageFigure>().toList();
-    for (final f in averages) {
-      if (f.change case final change?) {
-        final whole = isOver || f._counted.length >= _before.length;
-        final than =
-            ' than ${whole ? '' : 'in the same days of '}the $word before';
-        return switch (f.metric) {
-          HealthTrend(metric: DayMetric.asleepMinutes) =>
-            'You slept $change a night$than',
-          HealthTrend(metric: DayMetric.steps) =>
-            'Your steps were $change a day$than',
-          HealthTrend() =>
-            'Your ${lowerFirst(f.metric.label)} was $change$than',
-          _ => '${f.name} was $change on an average ${f._day}$than',
-        };
-      }
-    }
-    final goals = [
+    final changed = _most([
       for (final f in averages)
-        if (f.goalDays case (final reached, final of)?
-            when of >= 3 && reached * 2 >= of)
-          (name: f.name, atMost: f._isAtMost, reached: reached, of: of),
-    ]..sort((a, b) => (b.reached * a.of).compareTo(a.reached * b.of));
-    if (goals.firstOrNull case final g?) {
+        if (f.change != null) (f, f._comparison.strength),
+    ]);
+    if (changed case final f?) {
+      final whole = isOver || f._counted.length >= _before.length;
+      final than =
+          ' than ${whole ? '' : 'in the same days of '}the $word before';
+      return switch (f.metric) {
+        HealthTrend(metric: DayMetric.asleepMinutes) =>
+          'You slept ${f.change} a night$than',
+        HealthTrend(metric: DayMetric.steps) =>
+          'Your steps were ${f.change} a day$than',
+        HealthTrend() =>
+          'Your ${lowerFirst(f.metric.label)} was ${f.change}$than',
+        _ => '${f.name} was ${f.change} on an average ${f._day}$than',
+      };
+    }
+    final goal = _most([
+      for (final f in averages)
+        if (_goalNews(f) case final more?) (f, more),
+    ]);
+    if (goal case final f?) {
+      final (reached, of) = f.goalDays!;
+      final g = (name: f.name, atMost: f._isAtMost, reached: reached, of: of);
       final days = g.reached == g.of
           ? 'all ${g.of} days'
           : '${g.reached} of the ${g.of} days';
@@ -354,6 +357,30 @@ class PeriodSummary {
     }
     return '${countOf(_things, 'thing')} logged on '
         '${countOf(_daysLogged, 'day')}$now';
+  }
+
+  /// The one with the largest number. Of equal ones the first.
+  static AverageFigure? _most(List<(AverageFigure, double)> of) {
+    (AverageFigure, double)? most;
+    for (final x in of) {
+      if (most == null || x.$2 > most.$2) most = x;
+    }
+    return most?.$1;
+  }
+
+  /// How much more often than in the period before you reached the goal of [f],
+  /// as a share of the days. Null unless you mostly did, and on at least two
+  /// days more. Without days to compare with, any goal is news.
+  static double? _goalNews(AverageFigure f) {
+    if (f.goalDays case (final reached, final of)?
+        when of >= 3 && reached * 2 >= of) {
+      final share = reached / of;
+      final (was, days) = f._goalDaysIn(f._then);
+      if (days == 0) return share;
+      final more = share - was / days;
+      return reached >= was + 2 && more > 0 ? more : null;
+    }
+    return null;
   }
 
   /// Says which days the figures in [shown] cover, while today isn't over.
@@ -792,13 +819,16 @@ class AverageFigure extends Figure {
   /// On how many of the days you logged it you kept to the goal.
   late final (int, int)? goalDays = goal == null || _now.count == 0
       ? null
-      : (
-          _counted.where((d) {
-            final s = d.trackers[tracker!.id];
-            return s != null && (s.stillToGo ?? s.overBy) == 0;
-          }).length,
-          _now.count,
-        );
+      : _goalDaysIn(_counted);
+
+  /// How many of these [days] met the goal, of those with an entry.
+  (int, int) _goalDaysIn(List<DailySummary> days) {
+    final logged = [for (final d in days) ?d.trackers[tracker!.id]];
+    return (
+      logged.where((s) => (s.stillToGo ?? s.overBy) == 0).length,
+      logged.length,
+    );
+  }
 
   /// How many days could have a value.
   late final int _possible = tracker == null
@@ -1148,8 +1178,8 @@ extension on PeriodSummary {
 /// [known] ones, and then it says why there are fewer than [all]. Neither are
 /// those after you deleted it, which its name says already.
 String _onDays(int n, int known, int all, Tracker t) =>
-    '${known < all && !t.hidden ? 'New: on' : 'On'} $n of '
-    '${countOf(known, 'day')}';
+    'On $n of ${countOf(known, 'day')}'
+    '${known < all && !t.hidden ? ' since you added it' : ''}';
 
 /// "7:05" for 7 hours and 5 minutes.
 String shortMinutes(double minutes) {
