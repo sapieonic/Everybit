@@ -4,6 +4,7 @@ import 'doses.dart';
 import 'explain.dart';
 import 'explain_subjects.dart';
 import 'explain_words.dart';
+import 'links.dart';
 import 'metrics.dart';
 import 'statements.dart';
 
@@ -65,6 +66,10 @@ List<ExplainFact> doseFacts(
         now: now,
       ),
   ];
+  bool whenNeeded(Medicine m) =>
+      currentSchedule(schedules.where((s) => s.medicineId == m.id))
+          ?.whenNeeded ??
+      false;
   String counts(Iterable<DueDose> of) {
     final c = DoseCount(of);
     final extra = of
@@ -74,7 +79,10 @@ List<ExplainFact> doseFacts(
       if (c.total > 0)
         '${c.taken} taken, ${c.skipped} skipped, ${c.unanswered} not marked'
       else if (extra == 0)
-        'No doses were due',
+        // Nothing asks for one that you take when you need it.
+        asked.every((m) => whenNeeded(m))
+            ? 'None marked as taken'
+            : 'No doses were due',
       if (extra > 0) '$extra taken when needed',
     ].join(', and ');
   }
@@ -93,6 +101,36 @@ List<ExplainFact> doseFacts(
             when own.isNotEmpty)
           (label: m.name, value: counts(own))
         else if (!m.stopped)
-          (label: m.name, value: 'No doses were due'),
+          (
+            label: m.name,
+            value: whenNeeded(m) ? 'None marked as taken' : 'No doses were due',
+          ),
   ];
+}
+
+/// When you last took each medicine, or those that [question] names, from the
+/// last dose of each that you marked as taken in [taken].
+List<ExplainFact> lastDoseFacts(
+  String question, {
+  required LocalDay today,
+  required List<Medicine> medicines,
+  required Map<String, Dose?> taken,
+  ClockFormat clock = clock24,
+}) {
+  final named = medicines.where((m) => howMuchNamed(question, m.name) > 0);
+  return [
+    for (final m in named.isEmpty ? medicines : named)
+      if (taken[m.id] case final last?)
+        (label: m.name, value: 'Last taken ${_takenAt(last, today, clock)}')
+      else if (named.isNotEmpty || !m.stopped)
+        (label: m.name, value: 'None marked as taken yet'),
+  ];
+}
+
+String _takenAt(Dose dose, LocalDay today, ClockFormat clock) {
+  final wall = Moment(dose.at, Duration(minutes: dose.offsetMinutes)).wall;
+  final day = LocalDay.ofWall(wall), days = today.daysSince(day);
+  return '${whenWas(day, today)} at ${clock(wall.hour * 60 + wall.minute)}'
+      '${wall.hour < dayStartHour ? ' in the night' : ''}'
+      '${days < 2 ? '' : ', $days days ago'}';
 }

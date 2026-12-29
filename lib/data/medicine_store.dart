@@ -106,17 +106,22 @@ class MedicineStore {
 
   /// The last dose of a medicine that you took, whatever day it was.
   Stream<Dose?> watchLastTaken(String medicineId) =>
-      (db.select(db.doses)
-            ..where(
-              (d) =>
-                  d.medicineId.equals(medicineId) &
-                  d.status.equalsValue(DoseStatus.taken),
-            )
-            ..orderBy([
-              (d) => OrderingTerm(expression: d.at, mode: OrderingMode.desc),
-            ])
-            ..limit(1))
-          .watchSingleOrNull();
+      _lastTaken(medicineId).watchSingleOrNull();
+
+  Future<Dose?> lastTaken(String medicineId) =>
+      _lastTaken(medicineId).getSingleOrNull();
+
+  SimpleSelectStatement<$DosesTable, Dose> _lastTaken(String medicineId) =>
+      db.select(db.doses)
+        ..where(
+          (d) =>
+              d.medicineId.equals(medicineId) &
+              d.status.equalsValue(DoseStatus.taken),
+        )
+        ..orderBy([
+          (d) => OrderingTerm(expression: d.at, mode: OrderingMode.desc),
+        ])
+        ..limit(1);
 
   /// How many doses you marked: all of them, and those that go by the dose the
   /// medicine has now.

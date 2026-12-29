@@ -215,7 +215,9 @@ Reply replyTo(
     case QuestionKind.meaning:
       return Meant(meaningOf(question)!);
     case QuestionKind.doses:
-      return _countsDoses(question, book.today, firstWeekday)
+      return asksLastDose(question, book.today) ||
+              !_lastTime.hasMatch(plainWords(question)) &&
+                  _countsDoses(question, book.today, firstWeekday)
           ? const AboutDoses()
           : const NotCovered(Uncovered.doses);
     case QuestionKind.judgement || QuestionKind.numbers:
@@ -290,6 +292,13 @@ Reply replyTo(
     if (time.days.length + time.periods.length + time.lengths.length > 1) {
       return notCovered(Uncovered.time);
     }
+    // "Do naps affect my sleep?"
+    if (_pairs.hasMatch(time.rest) && metricsNamed(time.rest).isNotEmpty) {
+      return Said(
+        ExplainTopic(question: question, statements: const []),
+        caveat: Caveat.pair,
+      );
+    }
     return _naps(data, time, isLast: asksLast);
   }
   // Without the time, "the day before yesterday" isn't before anything.
@@ -342,9 +351,10 @@ Reply replyTo(
   }
   final metrics = metricsNamed(q).difference(instead);
   if (asksLast && (own.isNotEmpty || metrics.isNotEmpty)) {
-    // "When did I last sleep 8 hours?" looks for a number, and "When was my
+    // "When did I last sleep 8 hours?" looks for a number, and so does "When
+    // did I last reach my goal?". "When was my
     // last headache in October?" for the last one of some days.
-    if (!time.isNone || RegExp(r'\d').hasMatch(q)) {
+    if (!time.isNone || RegExp(r'\d').hasMatch(q) || asksAboutGoal(q)) {
       return notCovered(Uncovered.search);
     }
     return Said(
@@ -370,6 +380,7 @@ Reply replyTo(
   }
 
   // "What did I eat yesterday?"
+  var asksWords = false;
   if (_meals.hasMatch(q)) {
     final written = [
       for (final t in book.trackers)
@@ -389,6 +400,8 @@ Reply replyTo(
       return Said(ExplainTopic(question: question, statements: words));
     }
     if (own.isEmpty) own.addAll(written.map(TrackerSubject.new));
+    asksWords =
+        written.isNotEmpty && time.periods.isNotEmpty | time.lengths.isNotEmpty;
   }
 
   final subjects = [...own, for (final m in metrics) HealthSubject(m)];
@@ -400,6 +413,7 @@ Reply replyTo(
     ExplainTopic(
       question: question,
       statements: [
+        if (asksWords) _wordsNote,
         if (_isPartOfDay(time, about)) _wholeDayNote,
         ..._answer(data, about, time, clock),
         ..._freshness(data, about, time: time),
@@ -519,6 +533,14 @@ const _wholeDayNote = Statement(
   text: 'Explain only knows whole days, so this is about all of that day.',
 );
 
+const _wordsNote = Statement(
+  subject: 'note',
+  period: 'words',
+  text:
+      'Explain can only show your words for single days. Ask about one, such as '
+      'yesterday.',
+);
+
 /// "Yesterday morning", or "last night" for something that isn't sleep.
 bool _isPartOfDay(AskedTime time, List<Subject> about) =>
     (time.isPart || time.days.any((d) => d.isNight)) &&
@@ -566,6 +588,15 @@ final _lastTime = RegExp(
   r'( last)?\b',
 );
 
+/// "When did I last take Crocin?" asks for the last dose of all, and for no
+/// count. Not for one that you skipped, or for the last of some days.
+bool asksLastDose(String question, LocalDay today) {
+  final q = plainWords(question);
+  return _lastTime.hasMatch(q) &&
+      !RegExp(r'\b(skip|skipped|miss|missed|forgot|forget)\b').hasMatch(q) &&
+      AskedTime.of(q.replaceAll(_lastTime, ' ').trim(), today).isNone;
+}
+
 /// Asks when you go to bed or wake up.
 final _bedtime = RegExp(
   r'\bbedtimes?\b|\b(go|going|went|get|got|gone|gotten) (to|in|into|out of) '
@@ -597,7 +628,7 @@ final _everything = RegExp(
   r"\b(changed?|differ\w*|stands? out|stood out|unusual|summary|recap|"
   r'overview|sum up|numbers|data|trends?|habits?|entries|log|logged|tracked|'
   r"compare|how (am|was) i doing|how (did|do) i do|about my (day|week))\b|^how('s| is| was| did) "
-  r'(my |the )?((this |last |past )?week|day|yesterday|today|'
+  r'(my |the )?((this |last |past )?(week|month)|day|yesterday|today|'
   r'((last |on )?\w+day))( go| going)?$',
 );
 
@@ -642,6 +673,17 @@ List<Statement> _answer(
     return [...whole, if (whole.any((x) => !x.isMissing)) ...book.over(s, n)];
   }
 
+  /// The last week, or 90 days for a weight of once a week: that never has the
+  /// values that a comparison of weeks needs.
+  List<Statement> lately(Subject s) {
+    final week = book.over(s, 7);
+    return StatementBook.isReading(s) &&
+            week.first.change == Change.tooEarly &&
+            book.hasSeveral(s)
+        ? long(s, 90)
+        : week;
+  }
+
   /// What today has so far, where the averages leave it out. The last 7 or 14
   /// days are full days, also for your weight.
   Statement? soFar(Subject s, [int? length]) =>
@@ -666,9 +708,14 @@ List<Statement> _answer(
       if (p.contains(today)) ?soFar(s),
     ],
     if (time.isNone)
-      ...book.over(s, 7)
+      ...lately(s)
     else
-      for (final n in time.lengths) ...[...long(s, n), ?soFar(s, n)],
+      for (final n in time.lengths)
+        if (long(s, n) case final asked) ...[
+          ...asked,
+          // Without anything else, last night is not left unsaid.
+          ?(asked.every((x) => x.isMissing) ? book.soFar(s) : soFar(s, n)),
+        ],
   ];
 
   final all = <String, Statement>{};

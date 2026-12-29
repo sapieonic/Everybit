@@ -97,8 +97,9 @@ final _help = [
   (
     _r('$_what(tags?)$_after|$_how.*(\\buse\\b|$_change).*\\btags?\\b'),
     'Tags',
-    'A tag is a word of your own on an entry, such as travel. Add it when you '
-        'log something, or tap an entry on Today to add it later. Then you can '
+    'A tag is a word of your own on an entry, such as travel. Trackers that '
+        'record words, such as Meals, have a field for tags. Add one when you '
+        'log, or tap the entry on Today to add it later. Then you can '
         'ask here how often you used it, and whether you slept differently '
         'after it.',
     AppPlace.today,
@@ -119,12 +120,14 @@ final _help = [
   (
     _r(
       '$_how.*'
-      r'\b(edit|change|correct|fix|delete|remove|undo)\b.*\b(entry|entries|'
-      r'mistakes?|(something|what|things?) (that )?i logged|logged)\b',
+      r'\b(edit|change|correct|fix|delete|remove|undo|get|bring|deleted)\b.*'
+      r'\b(entry|entries|mistakes?|(something|what|things?) (that )?i logged|'
+      r'logged)\b',
     ),
     'Changing an entry',
     'Tap the entry on Today to change its amount, time, note or tags, or to '
-        'delete it. For an earlier day, go to that day first.',
+        'delete it. For an earlier day, go to that day first. A deleted entry '
+        'can be brought back from its day for 24 hours.',
     AppPlace.today,
   ),
   (
@@ -145,7 +148,8 @@ final _help = [
       r'\b(connect|sync|syncing|link|pair|add|update|use|see|show|showing|get|'
       r'track)\b.*\b(fitbit|google health|health connect|watch)\b|'
       r'\b(fitbit|google health|health connect|watch)\b.*\b(connect|connected|'
-      r"sync|syncing|synced|update|updating)\b|"
+      r"sync|syncing|synced|update|updating|missing|stopped|(not|\w+n't) "
+      r'(show|showing|work|working))\b|'
       '$_what(health connect)$_after|$_how.*\\btrack\\b.*$_measured',
     ),
     'Your Fitbit',
@@ -180,6 +184,8 @@ final _help = [
   ),
   (
     _r(
+      '$_how.*\\b(delete|erase|remove|clear|wipe|reset)\\b.*'
+      r'\b(data|everything|everybit|(the|this) app)\b|'
       r'^where (does|do|is|are) (all )?my (data|entries|information|numbers)\b|'
       r'\b(where|who|does|do|can|is|are)\b.*\b(data|entries|information|'
       r'numbers)\b.*\b(stored|saved|kept|private|shared|uploaded|sent|online|'
@@ -191,8 +197,8 @@ final _help = [
     ),
     'Where your data is',
     'Everything stays on this phone. Everybit has no account and never goes '
-        'online. If you lose the phone or remove the app, only a backup file '
-        'brings your entries back.',
+        'online. Removing the app deletes all of it. After that, or without the '
+        'phone, only a backup file brings your entries back.',
     AppPlace.data,
   ),
   (

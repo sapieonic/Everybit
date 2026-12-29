@@ -91,6 +91,11 @@ QuestionKind sortQuestion(
   if (aboutYou && _judges(plain, names)) return QuestionKind.judgement;
   if (appHelpFor(plain) != null) return QuestionKind.app;
   if (_wantsAdvice.hasMatch(plain)) return QuestionKind.offTopic;
+  // Fitbit knows what you burned, and not what you ate.
+  if (!named && _eaten.hasMatch(plain)) return QuestionKind.offTopic;
+  if (!measured && !named && _howTo.hasMatch(plain)) {
+    return QuestionKind.offTopic;
+  }
   if (measured && !named && _general(plain)) {
     return meaningOf(plain) == null
         ? QuestionKind.offTopic
@@ -219,8 +224,8 @@ final _lookBack = [
     r'(sum up|summary of|recap|compare) my (week|month|days))\b',
   ),
   _r(
-    r'\b(how|was|compare|summary|recap|overview)\b.{0,16}\b(this|last|normal|'
-    r'usual) week\b',
+    r'\b(how|was|compare|summary|recap|overview)\b.{0,16}\b((this|last|normal|'
+    r'usual) week|(this|last) month)\b',
   ),
   _r(
     r'^how (was|did) (my |the |on )*(last night|yesterday|today|'
@@ -257,6 +262,17 @@ final _wantsAdvice = _r(
   r'reach|meet|hit|keep)\b|'
   r'\b(tips?|advice|advise|recommend\w*|suggest\w*|help me|best way)\b|'
   r'\b(write|draw|translate|sing|code|poem|joke|story|song|recipe)\b',
+);
+
+final _eaten = _r(
+  r'^(?=.*\b(calories|kcal)\b).*\b(eat|eats|eating|ate|eaten|consumed?)\b',
+);
+
+/// "How do I print my entries?" asks about the app, and not what changed.
+final _howTo = _r(
+  r'^((so|and|ok|please|hi|hey|hello) )*how (do|can|could|would|should|to)'
+  r'( i)? (see|view|find|open|show|print|share|send|copy|delete|erase|clear|'
+  r'remove|reset)\b',
 );
 
 RegExp _r(String s) => RegExp(s, unicode: true);

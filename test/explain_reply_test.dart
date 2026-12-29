@@ -1286,6 +1286,10 @@ void main() {
       ('How do I delete an entry?', 'Changing an entry'),
       ('How do I log something?', 'Logging something'),
       ('Why doesn’t my Fitbit sync?', 'Your Fitbit'),
+      ('Why is my Fitbit data not showing?', 'Your Fitbit'),
+      ('My Fitbit is not working', 'Your Fitbit'),
+      ('How do I delete all my data?', 'Where your data is'),
+      ('How do I get a deleted entry back?', 'Changing an entry'),
       ('How do I track my steps?', 'Your Fitbit'),
       ('Can you remind me?', 'Reminders'),
       ('How do I set up my own score?', 'Your own score'),
@@ -1315,6 +1319,113 @@ void main() {
     ]) {
       expect(_kind(replyTo(q, data)), kind, reason: q);
     }
+  });
+
+  test('last night is told when it is the only one (EB-30)', () {
+    final s = _quietLife();
+    s.entries.clear();
+    s.health.removeWhere((d, _) => d != _today);
+    final d = _data(of: s, own: const []);
+    for (final q in [
+      'How did I sleep in the last 7 days?',
+      'How did I sleep lately?',
+      'How did I sleep in the last 14 days?',
+    ]) {
+      expect(
+        (replyTo(q, d) as Said).topic.text,
+        contains('Last night you slept 6 h 45 min.'),
+        reason: q,
+      );
+    }
+  });
+
+  test('a weight of once a week is looked at over 90 days', () {
+    // A week never has the 5 values that a comparison of weeks needs.
+    final s = _quietLife();
+    final t = s.tracker('Weight', .amount, unit: 'kg');
+    s.trackers.add(t);
+    for (var ago = 1; ago < 119; ago += 7) {
+      s.add(t, _today.addDays(-ago), 7, number: 80 + ago / 10);
+    }
+    final d = _data(of: s, own: const []);
+    for (final q in ['Am I losing weight?', 'What do I weigh now?']) {
+      final text = (replyTo(q, d) as Said).topic.text;
+      expect(text, startsWith('Your latest “Weight” is 80.1 kg, '), reason: q);
+      expect(text, contains('Weight fell from 88.5 kg to 80.1 kg'), reason: q);
+      expect(text, isNot(contains('too early')), reason: q);
+    }
+  });
+
+  test('a month is asked about like a week (EB-09)', () {
+    for (final (q, same) in [
+      ('How was this month?', 'What changed this month?'),
+      ('How was my month?', 'What changed in the last 28 days?'),
+      ('How was last month?', 'How was November?'),
+    ]) {
+      expect(
+        (replyTo(q, data) as Said).topic.text,
+        (replyTo(same, data) as Said).topic.text,
+        reason: q,
+      );
+    }
+  });
+
+  test('no other question is answered than the one asked', () {
+    final s = _quietLife();
+    final sugar = s.tracker('Blood_sugar', .amount, unit: 'mg/dL');
+    s.trackers.add(sugar);
+    s.add(sugar, _today, 7, number: 95);
+    s.trackers[s.trackers.indexOf(s.water)] = s.water.copyWith(
+      goalKind: const Value(GoalKind.atLeast),
+      goalValue: const Value(2000),
+    );
+    final d = _data(of: s, own: const []);
+    expect(_kind(replyTo('What is my blood sugar?', d)), 'said');
+    for (final (q, kind) in [
+      // Not the sugar, only because both have "blood" in their name.
+      ('What is my blood pressure?', 'doctor'),
+      // Not when water was last logged.
+      ('When did I last reach my water goal?', 'not covered: search'),
+      // Not what was burned.
+      ('How many calories did I eat?', 'offTopic'),
+      // Not the nap of today.
+      ('Do naps affect my sleep?', 'pair'),
+      // Not what changed this week.
+      ('How do I see my data?', 'offTopic'),
+      ('How do I print my entries?', 'offTopic'),
+    ]) {
+      expect(_kind(replyTo(q, d)), kind, reason: q);
+    }
+    expect(_kind(replyTo('Did I nap after lunch today?', d)), 'naps');
+    expect(_kind(replyTo('How many calories did I burn?', d)), 'said');
+  });
+
+  test('it says that it lists your words for single days only', () {
+    const note = 'Explain can only show your words for single days.';
+    String text(String q) => (replyTo(q, data) as Said).topic.text;
+    expect(text('What did I eat last week?'), startsWith(note));
+    expect(text('What did I eat in the last 7 days?'), startsWith(note));
+    expect(text('What did I eat yesterday?'), isNot(contains(note)));
+    expect(text('How often did I log meals last week?'), isNot(contains(note)));
+  });
+
+  test('"none has 5 days" is only said when that is so', () {
+    // Seven days of seven, after 12 of 21: enough days, and still in doubt.
+    final s = SampleDays(last: _today, count: 119);
+    s.entries.clear();
+    s.health.clear();
+    for (final ago in [
+      ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 18, 19, 22, 25, 26, 27],
+      60,
+    ]) {
+      s.add(s.meals, _today.addDays(-ago), 13, words: 'Rice');
+    }
+    final text = (replyTo(
+      'What changed?',
+      _data(of: s, own: const []),
+    ) as Said).topic.text;
+    expect(text, startsWith('It is too early to say anything yet.'));
+    expect(text, isNot(contains('none has')));
   });
 
   test('a topic you choose keeps the note about causes', () {
