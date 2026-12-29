@@ -154,12 +154,24 @@ class Comparison {
   bool isClear({required int atLeast}) =>
       _isEnough(atLeast) && _gap().isBeyond(errorsNeeded);
 
+  /// How far a clear change stands out from the usual ups and downs, to tell
+  /// which of several stands out most.
+  double get strength => _gap().size.abs() / _gap().error;
+
+  /// Whether the gap is too large to be called usual. That takes far less than
+  /// a clear change, so it is no reason to speak of one: of a few numbers side
+  /// by side, one often gets this far by chance.
+  bool isUnusual({required int atLeast}) =>
+      _isEnough(atLeast) && _gap(apart: true).isBeyond(errorsToDoubt);
+
+  /// How far an unusual gap stands out, to tell which of several does most.
+  double get unusualness =>
+      _gap(apart: true).size.abs() / _gap(apart: true).error;
+
   /// Whether nobody can tell yet: neither a clear change, nor clearly within
   /// your usual ups and downs.
   bool isDoubtful({required int atLeast}) =>
-      _isEnough(atLeast) &&
-      !isClear(atLeast: atLeast) &&
-      _gap(apart: true).isBeyond(errorsToDoubt);
+      isUnusual(atLeast: atLeast) && !isClear(atLeast: atLeast);
 
   bool _isEnough(int atLeast) =>
       before.count >= max(2, atLeast) && after.count >= max(2, atLeast);

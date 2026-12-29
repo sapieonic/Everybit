@@ -42,6 +42,8 @@ class Launcher extends StatefulWidget {
     final open = fresh ? startFresh : openEverybit;
     final repo = Repository(await open(folder, PhoneKeyStore()));
     await repo.addStarters();
+    // If tidying up fails, as with a full phone, your entries are still fine.
+    await repo.clearOutTrackers().onError((_, _) {});
     refreshAfterBackgroundSaves(repo.db);
     return repo;
   }
@@ -142,9 +144,10 @@ class CannotOpenScreen extends StatelessWidget {
           const SizedBox(height: 12),
           const Text(
             'Nothing has been deleted. Check that your phone has free space, '
-            'then try again. Restarting the phone can help too.\n\nIf it still fails, you can start with an empty app and '
-            'restore your last backup from the Data tab. The old file stays '
-            'on this phone.',
+            'then try again. Restarting the phone can help too.\n\n'
+            'If it still fails, you can start with an empty app and restore '
+            'your last backup from the Data tab. The old file stays on this '
+            'phone.',
           ),
           const SizedBox(height: 24),
           FilledButton(onPressed: onRetry, child: const Text('Try again')),
@@ -164,8 +167,10 @@ class CannotOpenScreen extends StatelessWidget {
       builder: (context) => AlertDialog(
         title: const Text('Start with an empty app?'),
         content: const Text(
-          'Your current entries will not show in the app any more. Only a '
-          'backup brings them back.',
+          'Your entries and medicines will not show in the app any more, and '
+          'your medicine reminders stop. Only a backup brings them back.\n\n'
+          'You can’t go back to the old data later, so restart the phone and '
+          'try again first.',
         ),
         actions: [
           TextButton(

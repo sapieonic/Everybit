@@ -45,7 +45,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
       }
       await ref.read(healthSyncProvider.notifier).connect(now);
       if (!mounted) return;
-      showMessage(messenger, 'Connected. Your Fitbit data is on its way.');
+      showMessage(messenger, 'Connected. Looking for your Fitbit data…');
       context.pop();
     } catch (_) {
       showMessage(messenger, 'Health Connect didn’t answer. Please try again.');

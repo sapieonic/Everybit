@@ -29,12 +29,23 @@ MedicineDraft draft(
   Set<int> weekdays = MedicineDraft.everyDay,
   bool remind = true,
   String dose = '1 tablet',
+  LocalDay? everyOther,
+  LocalDay? lastDay,
 }) => MedicineDraft(
   name: name,
   dose: dose,
   times: [for (final x in times) t(x)],
   weekdays: weekdays,
   remind: remind,
+  everyOther: everyOther,
+  lastDay: lastDay,
+);
+
+const needed = MedicineDraft(
+  name: 'Paracetamol',
+  dose: '500 mg',
+  times: [],
+  whenNeeded: true,
 );
 
 void main() {
@@ -139,6 +150,93 @@ void main() {
       },
       {DateTime.saturday, DateTime.tuesday},
     );
+  });
+
+  group('a course', () {
+    test('that ends soon is over without opening the app', () async {
+      await store.create(draft(['01:00', '09:00'], lastDay: today.addDays(6)));
+      await sync();
+      expect(reminders().every((r) => !r.repeats), isTrue);
+      wait(const Duration(days: 60));
+      expect(cameFor(phone), namesOf(await doses(today, today.addDays(6))));
+      expect(phone.came, hasLength(14));
+      expect(phone.alarms, isEmpty);
+    });
+
+    test('that ends much later doesn’t fall silent before it does', () async {
+      final last = today.addDays(100);
+      await store.create(draft(['09:00'], lastDay: last));
+      await sync();
+      expect(phone.alarms, hasLength(7));
+      // Without the app. Some come after the last day too: too many is better
+      // than too few.
+      wait(const Duration(days: 101));
+      expect(cameFor(phone).take(101), namesOf(await doses(today, last)));
+      // With it, they stop where they should.
+      now = DateTime(2026, 12, 26, 6);
+      phone = FakePhone(wall);
+      await sync();
+      while (now.isBefore(DateTime(2027, 5))) {
+        wait(const Duration(days: 9));
+        await sync();
+      }
+      expect(cameFor(phone), namesOf(await doses(today, last)));
+      expect(phone.alarms, isEmpty);
+    });
+
+    test(
+      'leaves the screen when the course is over, and starts again',
+      () async {
+        final (m, _) = await store.create(draft(['21:00'], lastDay: today));
+        await sync();
+        wait(const Duration(hours: 20));
+        expect(screen(), ['21:00 Iron']);
+        wait(const Duration(hours: 4));
+        await sync();
+        expect(screen(), isEmpty);
+        expect(phone.alarms, isEmpty);
+        await store.restart(m);
+        await sync();
+        expect(phone.alarms, hasLength(7));
+      },
+    );
+  });
+
+  test('every other day comes on just those days, also when changed', () async {
+    final (m, _) = await store.create(
+      draft(['09:00', '21:00'], everyOther: today),
+    );
+    await sync();
+    wait(const Duration(days: 20));
+    await store.update(m, draft(['08:00'], everyOther: today, dose: '2'));
+    await sync();
+    wait(const Duration(days: 50));
+    final last = LocalDay.ofWall(wall());
+    expect(
+      cameFor(phone),
+      namesOf([
+        for (final d in await doses(today, last))
+          if (!d.wall.isAfter(wall())) d,
+      ]),
+    );
+    expect(phone.came, hasLength(20 + 25));
+  });
+
+  test('when needed never reminds, also when it took over today', () async {
+    final (m, _) = await store.create(draft(['07:00', '21:00']));
+    await sync();
+    wait(const Duration(hours: 2));
+    expect(screen(), ['07:00 Iron']);
+    await store.update(m, needed);
+    await sync();
+    expect(phone.alarms, isEmpty);
+    await store.logNeeded(m.id);
+    await sync();
+    wait(const Duration(days: 9));
+    expect(phone.came, hasLength(1));
+    await store.update(m, draft(['09:00']));
+    await sync();
+    expect(phone.alarms, hasLength(7));
   });
 
   test('a dose taken early stays quiet, and only that one', () async {
@@ -790,6 +888,86 @@ void main() {
     expect(r('04:00', day: today).text, 'Due Saturday at 04:00. 2 drops');
   });
 
+  group('the clock’s style', () {
+    Set<String> times() => {
+      for (final r in [...reminders(), ...phone.screen.values])
+        r.text.split('. ').first.split(' at ').last,
+    };
+
+    test('changes the words of all reminders, and none sounds twice', () async {
+      await store.create(draft(['09:00', '21:00']));
+      phone.clock24 = false;
+      await sync();
+      expect(times(), {'9:00 AM', '9:00 PM'});
+      wait(const Duration(hours: 4));
+      expect(phone.screen.values.single.text, startsWith('Due Saturday at 9:'));
+      // Android reports the change, and the app plans again in the background.
+      phone.clock24 = true;
+      await sync(all: true);
+      expect(times(), {'09:00', '21:00'});
+      expect(screen(), ['09:00 Iron']);
+      expect(cameFor(phone), ['26 09:00 Iron']);
+      final changes = phone.changes;
+      await sync();
+      expect(phone.changes, changes);
+      wait(const Duration(days: 1));
+      expect(cameFor(phone), [
+        '26 09:00 Iron',
+        '26 21:00 Iron',
+        '27 09:00 Iron',
+      ]);
+    });
+
+    test(
+      'stays the same behind a reminder’s button, which can’t ask',
+      () async {
+        final (m, _) = await store.create(draft(['09:00']));
+        phone.clock24 = false;
+        // Next Saturday's is taken early, so that this weekday comes one by one
+        // and a new one is needed after the button.
+        await sync();
+        wait(const Duration(hours: 4));
+        final MapEntry(key: (id, _), value: r) = phone.screen.entries.single;
+        phone.knowsDates = false;
+        await saveReminderButton(
+          store,
+          phone,
+          payload: phone.alarms[id]!.payload,
+          button: takenButton,
+          now: () => now,
+        );
+        expect((await store.doses(today, today)).single.medicineId, m.id);
+        expect(r.hours24, isFalse);
+        expect(phone.alarms, hasLength(7));
+        expect(times(), {'9:00 AM'});
+      },
+    );
+
+    test('of reminders from before 0.4.0 is 24 hours', () async {
+      await store.create(draft(['09:00']));
+      await sync();
+      // They said nothing about it.
+      for (final MapEntry(key: id, value: a) in {...phone.alarms}.entries) {
+        final m = jsonDecode(a.payload) as Map..remove('hours24');
+        phone.alarms[id] = (
+          payload: jsonEncode(m),
+          name: a.name,
+          dose: a.dose,
+          reminder: a.reminder,
+          next: a.next,
+          ahead: a.ahead,
+        );
+      }
+      final changes = phone.changes;
+      await sync();
+      expect(phone.changes, changes);
+      phone.clock24 = false;
+      await sync();
+      expect(phone.changes, changes + 7);
+      expect(times(), {'9:00 AM'});
+    });
+  });
+
   test('a number on the screen is not given to another reminder', () async {
     final (m, _) = await store.create(draft(['09:00'], weekdays: {6}));
     // Taken early next week, so that this week's comes once.
@@ -904,10 +1082,13 @@ void main() {
   });
 
   test('any mix of use: a reminder for each open dose, and no other', () async {
+    var neededInAll = 0;
     for (var seed = 0; seed < 12; seed++) {
       final random = Random(seed);
       await db.close();
-      now = DateTime(2026, 3, 1, 6, seed);
+      // Never at the very moment that a dose is due. No real clock stops there,
+      // and a dose that just began would then be both due and still to come.
+      now = DateTime(2026, 3, 1, 6, seed, 30);
       db = EverybitDatabase(NativeDatabase.memory());
       store = MedicineStore(db, now: () => now);
       phone = FakePhone(wall);
@@ -921,17 +1102,37 @@ void main() {
         weekdays: some([1, 2, 3, 4, 5, 6, 7]).toSet(),
         remind: random.nextInt(6) > 0,
         dose: '${1 + random.nextInt(3)}',
+        everyOther: random.nextInt(4) == 0
+            ? LocalDay.ofWall(wall()).addDays(random.nextInt(2))
+            : null,
+        lastDay: random.nextInt(4) == 0
+            ? LocalDay.ofWall(wall()).addDays(random.nextInt(90))
+            : null,
       );
       for (var i = 0; i < 3; i++) {
-        await store.create(any());
+        await store.create(draft(some(clock).take(3).toList(), name: 'n$i'));
       }
       final expected = <String>[];
+      var logged = 0;
       for (var step = 0; step < 150; step++) {
         final medicines = await store.medicines();
         final m = medicines[random.nextInt(medicines.length)];
-        switch (random.nextInt(6)) {
-          case 0:
+        switch (random.nextInt(9)) {
+          case 0 || 6:
             await store.update(m, any());
+          case 7 when random.nextInt(3) == 0:
+            await store.update(m, needed);
+          case 7 || 8:
+            for (final m in medicines) {
+              if (takesWhenNeeded(
+                m,
+                (await store.schedules()).where((s) => s.medicineId == m.id),
+                LocalDay.ofWall(wall()),
+              )) {
+                await store.logNeeded(m.id);
+                logged++;
+              }
+            }
           case 1:
             await store.stop(m);
           case 2 || 3:
@@ -1029,7 +1230,22 @@ void main() {
         reason: 'seed $seed',
       );
       expect(expected.length, greaterThan(100));
+      // What you took when needed is all there, and in no count.
+      final end = LocalDay.ofWall(wall());
+      final all = [
+        for (final d in await doses(LocalDay(2026, 3, 1), end))
+          if (d.state != DoseState.upcoming) d,
+      ];
+      final extra = all.where((d) => d.asNeeded).toList();
+      expect(extra, hasLength(logged), reason: 'seed $seed');
+      neededInAll += logged;
+      expect(
+        DoseCount(all).total,
+        all.length - extra.length,
+        reason: 'seed $seed',
+      );
     }
+    expect(neededInAll, greaterThan(40));
   });
 
   test('Android finds the icon, receivers and entry point by name', () {
@@ -1052,10 +1268,29 @@ void main() {
       'android/app/src/main/kotlin/com/sapieonic/everybit/ReminderAlarms.kt',
     );
     final phone = read('lib/platform/reminders.dart');
-    for (final name in ['com.sapieonic.everybit/reminders', 'done', 'setFor']) {
+    for (final name in [
+      'com.sapieonic.everybit/reminders',
+      'done',
+      'setFor',
+      'hours24',
+      'lockScreenWords',
+    ]) {
       expect(alarms, contains('"$name"'));
       expect(dart + phone, contains("'$name'"));
     }
     expect('@pragma(\'vm:entry-point\')'.allMatches(dart), hasLength(2));
+    // What a locked screen shows depends on these three.
+    expect(
+      read('android/app/src/main/AndroidManifest.xml'),
+      // In full: Android would look for ".AppParts" under the name of the
+      // installed app, which is another one in a development build.
+      contains('android:appComponentFactory="com.sapieonic.everybit.AppParts"'),
+    );
+    final words = read(
+      'android/app/src/main/kotlin/com/sapieonic/everybit/LockScreenWords.kt',
+    );
+    expect(words, contains('class AppParts :'));
+    expect(phone, contains('NotificationVisibility.private'));
+    expect(phone, contains('AndroidNotificationCategory.reminder'));
   });
 }

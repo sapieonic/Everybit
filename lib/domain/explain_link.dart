@@ -35,9 +35,8 @@ AskedLink? askedLink(
   ClockFormat clock = clock24,
 }) {
   final q = plainWords(question);
-  final outcome = _outcome(q);
   // "What affects my mood?" is about no night, so there is nothing to compare.
-  if (outcome == null) return null;
+  if (_outcome(q) == null) return null;
   // "Does sleep affect my mood?" is the other way round.
   final order = _orderIn(q, _names(days, trackers));
   if (order == _Order.nightFirst) return null;
@@ -53,7 +52,7 @@ AskedLink? askedLink(
         (tracker: t, tag: null, name: t.name, score: howMuchNamed(q, t.name)),
     for (final tag in {for (final d in days) ...d.tags})
       (tracker: null, tag: tag, name: tag, score: howMuchNamed(q, tag)),
-  ].where((n) => n.score > 0).toList();
+  ].where((n) => n.score > 0 && _outcomeBeside(n.name, q) != null).toList();
   if (named.isEmpty) return null;
   // "Late coffee" is a better match for "after late coffee" than "Coffee" is.
   final asked = nameWords(q);
@@ -67,6 +66,7 @@ AskedLink? askedLink(
     ].firstWhere((c) => c != 0, orElse: () => 0);
     return order > 0 ? b : a;
   });
+  final outcome = _outcomeBeside(best.name, q)!;
   // Only one can be compared. "Late coffee" doesn't name "Coffee" as well.
   final words = nameWords(best.name);
   final others = [
@@ -105,7 +105,7 @@ AskedLink? askedLink(
       if (t.type == TrackerType.words || any.result.stillNeededWithout == 0) {
         return any;
       }
-      return compare(Habit.atLeast(t.id, _usualAmount(t, days)));
+      return compare(Habit.atLeast(t.id, usualAmount(t, days)));
   }
 }
 
@@ -203,6 +203,16 @@ DayMetric? _outcome(String q) {
   return null;
 }
 
+/// The one that [q] names besides the tracker or tag called [name]. The "pulse"
+/// of "What is my pulse?" is your own tracker, and not a heart rate to compare
+/// it with as well.
+DayMetric? _outcomeBeside(String name, String q) {
+  final own = nameWords(name);
+  return _outcome(
+    q.split(' ').where((w) => !own.any(nameWords(w).contains)).join(' '),
+  );
+}
+
 const _outcomes = [
   (r'deep', DayMetric.deepMinutes),
   (r'rem', DayMetric.remMinutes),
@@ -236,14 +246,4 @@ int? _time(String question) {
   return RegExp(r'\b(late|evenings?|afternoons?)\b').hasMatch(q)
       ? 15 * 60
       : null;
-}
-
-/// Your goal, or an ordinary day. The same start as on Trends.
-double _usualAmount(Tracker t, List<DailySummary> days) {
-  if (t.goalValue case final goal? when goal > 0) return goal;
-  final totals = [
-    for (final d in days)
-      if (d.trackers[t.id] case final s?) s.total,
-  ]..sort();
-  return totals.isEmpty ? 1 : totals[totals.length ~/ 2];
 }

@@ -5,7 +5,11 @@ import '../domain/day.dart';
 import '../domain/dose_facts.dart';
 import '../domain/explain.dart';
 import '../domain/explain_reply.dart';
+import '../domain/explain_topics.dart';
+import '../domain/health.dart';
 import '../domain/links.dart';
+import '../domain/score.dart';
+import '../domain/sleep.dart';
 import '../domain/trends.dart';
 import 'database.dart';
 import 'health_store.dart';
@@ -81,32 +85,95 @@ class ExplainStore {
               ..where(db.entries.tags.equals('[]').not()))
             .map((r) => r.readWithConverter(db.entries.tags)!)
             .get();
-    final health = HealthStore(db);
+    final store = HealthStore(db);
+    // All of it, for months and for when something was last.
+    final entries =
+        await (db.select(db.entries)
+              ..where((e) => e.day.isSmallerOrEqualValue('$today'))
+              ..orderBy([(e) => OrderingTerm(expression: e.at)]))
+            .get();
+    final health = await store.days(LocalDay(1900, 1, 1), today);
+    final first = [
+      from,
+      for (final e in entries) e.day,
+      ...health.keys,
+    ].reduce((a, b) => a.compareTo(b) < 0 ? a : b);
+    final all = summarizeDays(
+      from: first,
+      to: today,
+      trackers: trackers,
+      entries: entries,
+      health: health,
+    );
+    final before = from.daysSince(first);
+    final rules = await (db.select(
+      db.preferences,
+    )..where((p) => p.key.equals(ScoreRules.key))).getSingleOrNull();
     return ExplainData(
-      days: summarizeDays(
-        from: from,
-        to: today,
-        trackers: trackers,
-        entries:
-            await (db.select(db.entries)
-                  ..where((e) => e.day.isBetweenValues('$from', '$today'))
-                  ..orderBy([(e) => OrderingTerm(expression: e.at)]))
-                .get(),
-        health: await health.days(from, today),
-      ),
+      days: all.sublist(before),
+      earlier: all.sublist(0, before),
       trackers: trackers,
       tags: {for (final t in tags) ...t},
       medicines: [
         for (final m in await MedicineStore(db, now: _now).medicines()) m.name,
       ],
-      lastSync: (await health.lastSync())?.toLocal(),
+      lastSync: (await store.lastSync())?.toLocal(),
+      score: rules == null ? null : ScoreRules.decode(rules.value),
     );
   }
 
-  /// Counts of the doses you marked. The AI never sees these.
-  Future<List<ExplainFact>> doses(String question, LocalDay today) async {
+  /// The naps that [asked] is about.
+  Future<ExplainTopic> naps(
+    String question,
+    AboutNaps asked,
+    LocalDay today, {
+    ClockFormat clock = clock24,
+  }) async {
+    final (:from, :to) = asked.days;
+    final records =
+        await (db.select(db.healthRecords)..where(
+              (r) =>
+                  r.kind.equalsValue(HealthKind.sleep) &
+                  r.day.isBetweenValues('$from', '$to'),
+            ))
+            .get();
+    return topicFromNaps(
+      question,
+      asked.when,
+      {
+        for (var d = from; d.compareTo(to) <= 0; d = d.addDays(1))
+          d: DaySleep.of([
+            for (final r in records)
+              if (r.day == d) r,
+          ]).naps,
+      },
+      today: today,
+      onlyLast: asked.isLast,
+      hasSleep: asked.hasSleep,
+      notes: asked.notes,
+      clock: clock,
+    );
+  }
+
+  /// Counts of the doses you marked, or when you last took one. The AI never sees these.
+  Future<List<ExplainFact>> doses(
+    String question,
+    LocalDay today, {
+    int firstWeekday = DateTime.sunday % 7,
+    ClockFormat clock = clock24,
+  }) async {
     final store = MedicineStore(db, now: _now);
-    final p = dosePeriod(question, today);
+    if (asksLastDose(question, today)) {
+      final all = await store.medicines();
+      return lastDoseFacts(
+        question,
+        today: today,
+        medicines: all,
+        taken: {for (final m in all) m.id: await store.lastTaken(m.id)},
+        clock: clock,
+      );
+    }
+    final p = dosePeriod(question, today, firstWeekday: firstWeekday);
     return doseFacts(
       question,
       today: today,
@@ -114,6 +181,7 @@ class ExplainStore {
       schedules: await store.schedules(),
       doses: await store.doses(p.from, p.to),
       now: Moment.fromLocal(_now()).wall,
+      firstWeekday: firstWeekday,
     );
   }
 }

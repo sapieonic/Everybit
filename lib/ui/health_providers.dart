@@ -28,6 +28,34 @@ final latestReadingsProvider = StreamProvider<Map<HealthKind, DateTime>>(
   (ref) => ref.watch(healthStoreProvider).watchLatest(),
 );
 
+/// The app you connected, when not one reading of it has ever arrived. Null
+/// before the first look is over, and once there was any.
+final silentAppProvider = NotifierProvider<_SilentApp, String?>(_SilentApp.new);
+
+class _SilentApp extends Notifier<String?> {
+  @override
+  String? build() {
+    final connection = ref.watch(healthConnectionProvider).value;
+    if (connection == null || connection.seen.containsKey(connection.app)) {
+      return null;
+    }
+    final readings = ref.watch(latestReadingsProvider).value;
+    if (readings == null || readings.isNotEmpty) return null;
+    final (isLooking, hasProblem) = ref.watch(
+      healthSyncProvider.select(
+        (s) => (s.stage != SyncStage.idle, s.problem != null),
+      ),
+    );
+    final hasLooked = ref.watch(healthLastSyncProvider).value != null;
+    // Older days may still have something. Until then it stays as it was, so
+    // that the card doesn't come and go with every sync.
+    final isSilent = isLooking
+        ? stateOrNull == connection.app
+        : hasLooked || hasProblem;
+    return isSilent ? connection.app : null;
+  }
+}
+
 /// What Health Connect allows right now, for the connect screen. Looked up
 /// again when you come back from the store or from the settings.
 final healthAccessProvider = FutureProvider.autoDispose<HealthAccess>((ref) {
@@ -118,6 +146,10 @@ class HealthSyncNotifier extends Notifier<SyncState> {
     ).then(finish, onError: (_) => finish(HealthProblem.failed));
     return done.future;
   }
+
+  /// Stops a change to another app that is still reading. False when it is too
+  /// late, and the change is about to be done.
+  bool cancelSwitch() => _sync.cancelSwitch();
 
   /// Starts the connection with what you just allowed.
   Future<void> connect(HealthAccess access) async {

@@ -36,6 +36,14 @@ class GoalConverter extends TypeConverter<GoalKind, String> {
   String toSql(GoalKind v) => v.code;
 }
 
+class DayRuleConverter extends TypeConverter<DayRule, String> {
+  const DayRuleConverter();
+  @override
+  DayRule fromSql(String v) => DayRule.fromCode(v);
+  @override
+  String toSql(DayRule v) => v.code;
+}
+
 class DayConverter extends TypeConverter<LocalDay, String> {
   const DayConverter();
   @override
@@ -132,6 +140,10 @@ class Trackers extends Table {
   /// The code of an icon you picked. Empty means the one that suits the name.
   TextColumn get icon => text().nullable()();
 
+  /// How the entries of one day make one number, if you chose. Empty means
+  /// what suits the unit. See `showsLatest` in domain/summary.dart.
+  TextColumn get dayRule => text().map(const DayRuleConverter()).nullable()();
+
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -158,6 +170,34 @@ class Entries extends Table {
       text().map(const TagsConverter()).withDefault(const Constant('[]'))();
   IntColumn get createdAt => integer().map(const InstantConverter())();
   IntColumn get updatedAt => integer().map(const InstantConverter())();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// Entries you deleted a short while ago, so that you can still get them back.
+/// Not part of a backup, as they are on their way out.
+@DataClassName('DeletedEntry')
+@TableIndex(name: 'deleted_entries_by_day', columns: {#day})
+class DeletedEntries extends Table {
+  /// The rest is the entry as it was, under the same names as in [Entries].
+  TextColumn get id => text()();
+  TextColumn get trackerId => text().references(Trackers, #id)();
+  IntColumn get at => integer().map(const InstantConverter())();
+  IntColumn get offsetMinutes => integer()();
+  TextColumn get day => text().map(const DayConverter())();
+  RealColumn get number => real().nullable()();
+  TextColumn get words => text().nullable()();
+  TextColumn get note => text().nullable()();
+  TextColumn get tags =>
+      text().map(const TagsConverter()).withDefault(const Constant('[]'))();
+  IntColumn get createdAt => integer().map(const InstantConverter())();
+  IntColumn get updatedAt => integer().map(const InstantConverter())();
+
+  /// What its tracker was then. A "250" for ml means something else in cups.
+  TextColumn get type => text().map(const TrackerTypeConverter())();
+  TextColumn get unit => text().nullable()();
+  IntColumn get deletedAt => integer().map(const InstantConverter())();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -267,11 +307,21 @@ class Schedules extends Table {
 
   /// The last day it applies to, or empty while it still does.
   TextColumn get lastDay => text().map(const DayConverter()).nullable()();
+
+  /// Empty for a medicine you take only when you need it.
   TextColumn get times => text().map(const ClockTimesConverter())();
   TextColumn get weekdays => text().map(const WeekdaysConverter())();
 
   /// How much each time, such as "1 tablet".
   TextColumn get dose => text()();
+
+  /// For "every other day" this is 2, counted from [countFrom], and [weekdays]
+  /// has all seven. Both are empty when the weekdays say it all.
+  ///
+  /// [firstDay] can't be what it counts from: it moves when you change the
+  /// dose or the times, and the rhythm must not.
+  IntColumn get everyDays => integer().nullable()();
+  TextColumn get countFrom => text().map(const DayConverter()).nullable()();
 
   @override
   Set<Column> get primaryKey => {id};
@@ -329,6 +379,7 @@ class NewerData implements Exception {
   tables: [
     Trackers,
     Entries,
+    DeletedEntries,
     Usuals,
     Settings,
     Preferences,
@@ -344,7 +395,7 @@ class EverybitDatabase extends _$EverybitDatabase {
   EverybitDatabase(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   /// Runs again when the widget or a reminder was saving at the same moment, so
   /// [action] must only touch the database.
@@ -391,7 +442,11 @@ class EverybitDatabase extends _$EverybitDatabase {
           await m.alterTable(
             TableMigration(
               schedules,
-              newColumns: [schedules.dose],
+              newColumns: [
+                schedules.dose,
+                schedules.everyDays,
+                schedules.countFrom,
+              ],
               columnTransformer: {
                 schedules.dose: const CustomExpression<String>(
                   '(SELECT m.dose FROM medicines m '
@@ -402,6 +457,17 @@ class EverybitDatabase extends _$EverybitDatabase {
           );
         }
         if (from < 4) await m.addColumn(trackers, trackers.icon);
+        if (from < 5) {
+          await m.addColumn(trackers, trackers.dayRule);
+          await m.createTable(deletedEntries);
+          await m.createIndex(deletedEntriesByDay);
+          // Coming from an older version, the steps above have just made this
+          // table in its newest form.
+          if (from >= 3) {
+            await m.addColumn(schedules, schedules.everyDays);
+            await m.addColumn(schedules, schedules.countFrom);
+          }
+        }
         await customStatement('PRAGMA user_version = $to');
       });
     },

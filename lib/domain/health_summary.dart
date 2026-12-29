@@ -237,10 +237,12 @@ class HealthSummary {
       DayMetric.asleepMinutes: night.asleep,
       DayMetric.inBedMinutes: night.inBed,
       // "No deep sleep" or "never awake" is only known when it was measured.
-      if (night.hasStages ||
-          night.stages.any((s) => s.stage == SleepStage.awake))
+      // Nor are the stages of a night known when a good part of it has none.
+      if (night.stagesTellAll ||
+          !night.hasStages &&
+              night.stages.any((s) => s.stage == SleepStage.awake))
         DayMetric.awakeMinutes: night.minutesOf(SleepStage.awake),
-      if (night.hasStages) ...{
+      if (night.stagesTellAll) ...{
         DayMetric.deepMinutes: night.minutesOf(SleepStage.deep),
         DayMetric.remMinutes: night.minutesOf(SleepStage.rem),
         DayMetric.lightMinutes: night.minutesOf(SleepStage.light),

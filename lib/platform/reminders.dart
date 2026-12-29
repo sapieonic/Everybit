@@ -37,6 +37,9 @@ abstract interface class Reminders {
   /// The phone's time zone now, such as "Asia/Kolkata".
   Future<String> timeZone();
 
+  /// Whether the phone's clock shows 24 hours, or null where it can't tell.
+  Future<bool?> hours24();
+
   /// Every reminder that is set for later.
   Future<List<ScheduledReminder>> scheduled();
 
@@ -70,11 +73,9 @@ abstract interface class Reminders {
   /// Takes a reminder off the screen, and also drops it for later.
   Future<void> dismiss(ShownReminder shown);
 
-  /// Whether tapping a reminder started the app.
-  Future<bool> openedApp();
-
-  /// A tap on a reminder while the app is running.
-  Stream<void> get taps;
+  /// Each reminder whose words you tap, to be listened to once. The one that
+  /// started the app comes first. Null when it can't be read.
+  Stream<Reminder?> get taps;
 }
 
 /// The buttons on a reminder.
@@ -83,7 +84,13 @@ const takenButton = 'taken', skipButton = 'skip';
 /// What Android keeps with a reminder, and hands back when it is asked for or
 /// a button is pressed.
 String writeReminder(Reminder r, {required String zone, required bool exact}) =>
-    jsonEncode({'slot': r.slot, 'dose': r.dose, 'zone': zone, 'exact': exact});
+    jsonEncode({
+      'slot': r.slot,
+      'dose': r.dose,
+      'hours24': r.hours24,
+      'zone': zone,
+      'exact': exact,
+    });
 
 /// Reads back [writeReminder].
 ScheduledReminder readReminder(
@@ -105,7 +112,8 @@ ScheduledReminder readReminder(
       slot is String ? slot : null,
       name: name ?? '',
       dose: '${m['dose']}',
-    ),
+      // Up to 0.3.2 there was nothing else.
+    )?.worded(hours24: m['hours24'] != false),
     zone: '${m['zone']}',
     exact: m['exact'] == true,
     setFor: setFor,
@@ -115,9 +123,18 @@ ScheduledReminder readReminder(
 /// Reads back a reminder on the screen. Android gives only what it shows, and
 /// the dose is the end of that. See [Reminder.text].
 Reminder? readShown(String? tag, {String? name, String? text}) {
-  final bare = Reminder.parse(tag);
-  if (bare == null || text == null || !text.startsWith(bare.text)) return bare;
-  return bare.named(name ?? '', text.substring(bare.text.length));
+  final parsed = Reminder.parse(tag);
+  if (parsed == null || text == null) return parsed;
+  for (final hours24 in [true, false]) {
+    final bare = parsed.worded(hours24: hours24);
+    if (text.startsWith(bare.text)) {
+      return bare.worded(
+        name: name ?? '',
+        dose: text.substring(bare.text.length),
+      );
+    }
+  }
+  return parsed;
 }
 
 /// Carries a clock time and the name of the phone's zone to Android, which
@@ -139,7 +156,7 @@ class PhoneReminders implements Reminders {
   static const _alarms = MethodChannel('com.sapieonic.everybit/reminders');
 
   // Shared, because the plugin keeps only the last listener.
-  static final _taps = StreamController<void>.broadcast();
+  static final _taps = StreamController<Reminder?>.broadcast();
   static Future<AndroidFlutterLocalNotificationsPlugin>? _ready;
 
   Future<AndroidFlutterLocalNotificationsPlugin> get _plugin async {
@@ -156,11 +173,14 @@ class PhoneReminders implements Reminders {
     final plugin = AndroidFlutterLocalNotificationsPlugin();
     await plugin.initialize(
       settings: const AndroidInitializationSettings('ic_reminder'),
-      onDidReceiveNotificationResponse: (_) => _taps.add(null),
+      onDidReceiveNotificationResponse: (r) => _taps.add(_tapped(r)),
       onDidReceiveBackgroundNotificationResponse: onReminderButton,
     );
     return plugin;
   }
+
+  static Reminder? _tapped(NotificationResponse? r) =>
+      readReminder(r?.payload, id: 0).reminder;
 
   @override
   Future<ReminderAccess> access() async {
@@ -194,6 +214,19 @@ class PhoneReminders implements Reminders {
       (await FlutterTimezone.getLocalTimezone()).identifier;
 
   @override
+  Future<bool?> hours24() => _ask('hours24');
+
+  /// Asks the app's own Android code. Null behind a reminder's button, where
+  /// there is only the plugin.
+  static Future<T?> _ask<T>(String what) async {
+    try {
+      return await _alarms.invokeMethod<T>(what);
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
   Future<List<ScheduledReminder>> scheduled() async {
     final pending = await (await _plugin).pendingNotificationRequests();
     final setFor = await _setFor();
@@ -205,17 +238,12 @@ class PhoneReminders implements Reminders {
 
   /// When each reminder comes next. The plugin knows but doesn't tell.
   Future<Map<int, DateTime>> _setFor() async {
-    try {
-      final all = await _alarms.invokeMapMethod<int, String>('setFor');
-      return {
-        for (final MapEntry(key: id, value: wall) in (all ?? {}).entries)
-          // Marked as UTC only because all clock times in the app are.
-          id: ?DateTime.tryParse('${wall}Z'),
-      };
-    } on MissingPluginException {
-      // Behind a reminder's button there is only the plugin.
-      return const {};
-    }
+    final all = await _ask<Map<Object?, Object?>>('setFor');
+    return {
+      for (final MapEntry(key: id, value: wall) in (all ?? {}).entries)
+        // Marked as UTC only because all clock times in the app are.
+        id! as int: ?DateTime.tryParse('${wall}Z'),
+    };
   }
 
   @override
@@ -264,13 +292,17 @@ class PhoneReminders implements Reminders {
     required Duration stays,
     required String zone,
     required bool exact,
-  }) async => (await _plugin).show(
-    id: id,
-    title: reminder.name,
-    body: reminder.text,
-    payload: writeReminder(reminder, zone: zone, exact: exact),
-    notificationDetails: _look(reminder, stays),
-  );
+  }) async {
+    await (await _plugin).show(
+      id: id,
+      title: reminder.name,
+      body: reminder.text,
+      payload: writeReminder(reminder, zone: zone, exact: exact),
+      notificationDetails: _look(reminder, stays),
+    );
+    // Those that come by themselves get this from LockScreenWords.kt.
+    await _ask<void>('lockScreenWords');
+  }
 
   static AndroidNotificationDetails _look(
     Reminder reminder,
@@ -283,10 +315,11 @@ class PhoneReminders implements Reminders {
     priority: Priority.high,
     category: AndroidNotificationCategory.reminder,
     // What you take is nobody else's business. This tells Android to keep
-    // the name and dose off a locked screen and show only that Everybit
-    // has something. Hiding the whole reminder there would also hide that
-    // a dose is due. Android leaves the last word to the phone's own lock
-    // screen setting, and the app says so.
+    // the name and dose off a locked screen. What it says there instead comes
+    // from LockScreenWords.kt, as the plugin has no way to set it. Hiding the
+    // whole reminder there would also hide that a dose is due. Android leaves
+    // the last word to the phone's own lock screen setting, and the app says
+    // so.
     visibility: NotificationVisibility.private,
     tag: reminder.slot,
     // Android may still deliver one that a sync has just shown.
@@ -312,11 +345,11 @@ class PhoneReminders implements Reminders {
       (await _plugin).cancel(id: shown.id, tag: shown.reminder.slot);
 
   @override
-  Future<bool> openedApp() async =>
-      (await (await _plugin).getNotificationAppLaunchDetails())
-          ?.didNotificationLaunchApp ??
-      false;
-
-  @override
-  Stream<void> get taps => _taps.stream;
+  Stream<Reminder?> get taps async* {
+    final start = await (await _plugin).getNotificationAppLaunchDetails();
+    if (start?.didNotificationLaunchApp ?? false) {
+      yield _tapped(start!.notificationResponse);
+    }
+    yield* _taps.stream;
+  }
 }

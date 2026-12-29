@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../data/database.dart';
+import '../data/draft_store.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
 import '../domain/medicine.dart';
@@ -32,6 +33,18 @@ class BackupContents {
   final List<Preference> preferences;
 }
 
+/// What restoring a backup would take away.
+class BackupLoss {
+  const BackupLoss({required this.doses, required this.onlySince});
+
+  /// Whether marked doses are among it.
+  final bool doses;
+
+  /// Whether all of it is from after the backup was made. Otherwise the app has
+  /// older things that never were in this backup, such as one of another phone.
+  final bool onlySince;
+}
+
 /// Turns your data into a locked file, and back.
 class BackupService {
   BackupService(this.repo, {this.cost = const KdfCost()});
@@ -48,7 +61,8 @@ class BackupService {
   /// 2: also medicines, explanations and preferences.
   /// 3: each schedule has its own dose.
   /// 4: a tracker can have an icon.
-  static const _dataVersion = 4;
+  /// 5: a tracker can say how its day is counted, and a schedule can skip days.
+  static const _dataVersion = 5;
 
   Future<Uint8List> export(String password, {required DateTime at}) async {
     final data = await _db.transaction(
@@ -140,6 +154,45 @@ class BackupService {
     }
   }
 
+  /// What you entered that is not in [b], or null when there is nothing. The
+  /// trackers aren't looked at: a new app has a few that nobody added.
+  Future<BackupLoss?> lossFrom(BackupContents b) async {
+    bool isNew(DateTime at) => at.isAfter(b.madeAt);
+    final entries = {for (final e in b.entries) e.id: e.updatedAt};
+    final doses = {for (final d in b.doses) d.id: d.updatedAt};
+    final usuals = {for (final u in b.usuals) u.id};
+    final answers = {for (final x in b.explanations) x.id};
+    final medicines = {for (final m in b.medicines) m.id: m};
+    final schedules = {for (final s in b.schedules) '$s'};
+    final lostDoses = [
+      for (final d in await _db.select(_db.doses).get())
+        if (doses[d.id] != d.updatedAt) isNew(d.updatedAt),
+    ];
+    // For each thing that goes, whether it is newer than the backup.
+    final lost = [
+      ...lostDoses,
+      for (final e in await _db.select(_db.entries).get())
+        if (entries[e.id] != e.updatedAt) isNew(e.updatedAt),
+      for (final u in await _db.select(_db.usuals).get())
+        if (!usuals.contains(u.id)) isNew(u.createdAt),
+      for (final x in await _db.select(_db.explanations).get())
+        if (!answers.contains(x.id)) isNew(x.createdAt),
+      for (final m in await _db.select(_db.medicines).get())
+        // One that is in the backup too was changed after it.
+        if (medicines[m.id] != m)
+          medicines.containsKey(m.id) || isNew(m.createdAt),
+      for (final s in await _db.select(_db.schedules).get())
+        if (!schedules.contains('$s') && medicines.containsKey(s.medicineId))
+          true,
+    ];
+    return lost.isEmpty
+        ? null
+        : BackupLoss(
+            doses: lostDoses.isNotEmpty,
+            onlySince: !lost.contains(false),
+          );
+  }
+
   /// Replaces everything you entered with the backup, in one step. If any part
   /// fails, the database rolls back to what it was. Fitbit data stays, because
   /// it is only a copy and is not in the backup.
@@ -152,6 +205,7 @@ class BackupService {
       await _db.delete(_db.medicines).go();
       await _db.delete(_db.usuals).go();
       await _db.delete(_db.entries).go();
+      await _db.delete(_db.deletedEntries).go();
       await _db.delete(_db.trackers).go();
       await _db.batch((batch) {
         batch.insertAll(_db.trackers, b.trackers);
@@ -162,6 +216,11 @@ class BackupService {
         batch.insertAll(_db.doses, b.doses);
         batch.insertAll(_db.explanations, b.explanations);
         batch.insertAll(_db.preferences, b.preferences);
+      });
+      await DraftStore(_db).keepOnly({
+        for (final t in b.trackers) t.id,
+        for (final e in b.entries) e.id,
+        for (final m in b.medicines) m.id,
       });
       await repo.setLastBackup(b.madeAt);
     });
@@ -196,7 +255,12 @@ class BackupService {
     unique([for (final p in b.preferences) p.key]);
     for (final s in b.schedules) {
       if (!medicines.contains(s.medicineId)) bad();
-      checkSchedule(s.times, s.weekdays);
+      checkSchedule(
+        s.times,
+        s.weekdays,
+        everyDays: s.everyDays,
+        countFrom: s.countFrom,
+      );
     }
     for (final d in b.doses) {
       if (!medicines.contains(d.medicineId)) bad();
@@ -225,6 +289,7 @@ class BackupService {
     'sort_order': t.sortOrder,
     'created_at': _ms(t.createdAt),
     'icon': t.icon,
+    'day_rule': t.dayRule?.code,
   };
 
   static Tracker _trackerIn(Map<String, Object?> m) => Tracker(
@@ -242,6 +307,9 @@ class BackupService {
     sortOrder: m['sort_order'] as int,
     createdAt: _time(m['created_at']),
     icon: m['icon'] as String?,
+    dayRule: m['day_rule'] == null
+        ? null
+        : DayRule.fromCode(m['day_rule'] as String),
   );
 
   static Map<String, Object?> _entryOut(Entry e) => {
@@ -320,6 +388,8 @@ class BackupService {
     'times': [for (final t in s.times) '$t'],
     'weekdays': s.weekdays.toList()..sort(),
     'dose': s.dose,
+    'every_days': s.everyDays,
+    'count_from': s.countFrom?.toString(),
   };
 
   static Schedule _scheduleIn(Map<String, Object?> m) => Schedule(
@@ -332,6 +402,10 @@ class BackupService {
     times: [for (final t in m['times'] as List) ClockTime.parse(t as String)],
     weekdays: (m['weekdays'] as List).cast<int>().toSet(),
     dose: m['dose'] as String,
+    everyDays: m['every_days'] as int?,
+    countFrom: m['count_from'] == null
+        ? null
+        : LocalDay.parse(m['count_from'] as String),
   );
 
   static Map<String, Object?> _doseOut(Dose d) => {

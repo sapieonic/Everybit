@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show OrderingTerm;
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/explain_store.dart';
+import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/data/medicine_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
@@ -11,6 +12,7 @@ import 'package:everybit/domain/explain.dart';
 import 'package:everybit/domain/explain_reply.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/medicine.dart';
+import 'package:everybit/domain/score.dart';
 import 'package:everybit/platform/phone_ai.dart';
 import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/explain_providers.dart';
@@ -22,6 +24,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
+import 'sample_days.dart';
 import 'widget_helpers.dart';
 
 /// Replies with whatever the test puts in [answers]: words, or a problem.
@@ -239,7 +242,7 @@ void main() {
     await start(tester);
     await live();
     await open(tester);
-    await ask(tester, 'How did I sleep in October?');
+    await ask(tester, 'How did I sleep this year?');
     expect(find.textContaining('nothing about that time'), findsOneWidget);
     expect(find.textContaining('you slept'), findsNothing);
     expect(await saved(), isEmpty);
@@ -261,7 +264,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('Open Trends'), findsNothing);
-    await ask(tester, 'How often was I with Priya in October?');
+    await ask(tester, 'How often was I with Priya this year?');
     expect(find.textContaining('nothing about that time'), findsOneWidget);
     expect(find.textContaining('Trends shows'), findsNothing);
     expect(find.text('Open Trends'), findsNothing);
@@ -284,14 +287,14 @@ void main() {
   testWidgets('the AI chooses a topic, and the app writes the sentences', (
     tester,
   ) async {
-    await start(tester);
+    await start(tester, size: const Size(360, 2000));
     await live();
     await open(tester);
     ai.answers.add('2');
     await ask(tester, unclear);
     expect(find.text('Yesterday you took 9,000 steps.'), findsNothing);
     expect(
-      find.textContaining('last 7 full days, you took 9,000 steps'),
+      find.textContaining('this week up to yesterday, you took 9,000 steps'),
       findsOneWidget,
     );
     expect(find.textContaining('AI on this phone chose'), findsOneWidget);
@@ -351,7 +354,8 @@ void main() {
     await ask(tester, why);
     await tap(tester, find.widgetWithText(Tile, 'Steps'));
     expect(find.textContaining('Everybit can’t say why.'), findsOneWidget);
-    expect(find.textContaining('9,000 steps'), findsWidgets);
+    // One day of 9,000 and six of 8,000, from the 13th to the 19th.
+    expect(find.textContaining('last week, you took 8,143'), findsOneWidget);
     await ask(tester, why);
     expect(find.textContaining('Everybit can’t say why.'), findsOneWidget);
     expect(find.textContaining('chose the topic'), findsOneWidget);
@@ -425,7 +429,10 @@ void main() {
     await ask(tester, unclear);
     expect(find.text('Ask the AI again'), findsNothing);
     await tap(tester, find.widgetWithText(Tile, 'Steps'));
-    expect(find.textContaining('you took 9,000 steps'), findsOneWidget);
+    expect(
+      find.textContaining('yesterday, you took 9,000 steps'),
+      findsOneWidget,
+    );
     expect(find.textContaining('AI on this phone chose'), findsNothing);
   });
 
@@ -515,7 +522,10 @@ void main() {
       ..state = .available
       ..answers.add('2');
     await tap(tester, find.text('Let it choose the topic'));
-    expect(find.textContaining('you took 9,000 steps'), findsOneWidget);
+    expect(
+      find.textContaining('yesterday, you took 9,000 steps'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a failed download says why and can be tried again', (
@@ -540,7 +550,10 @@ void main() {
       ..state = .available
       ..answers.add('2');
     await tap(tester, find.text('Check again'));
-    expect(find.textContaining('you took 9,000 steps'), findsOneWidget);
+    expect(
+      find.textContaining('yesterday, you took 9,000 steps'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a database that can’t be read keeps your question', (
@@ -590,6 +603,137 @@ void main() {
     expect(await saved(), isEmpty);
   });
 
+  testWidgets('a question about the app opens the right screen', (
+    tester,
+  ) async {
+    await start(tester);
+    await live();
+    for (final (question, title, button, path) in [
+      ('How do I back up?', 'Backing up', 'Open Data', '/data'),
+      ('What is a tracker?', 'Trackers', 'Open Trackers', '/trackers'),
+      (
+        'How do I change an entry?',
+        'Changing an entry',
+        'Open Today',
+        '/today',
+      ),
+      ('How do I log something?', 'Logging something', 'Open Add', '/add'),
+      ('How do I set a reminder?', 'Reminders', 'Open Medicines', '/medicines'),
+      // It is off at first.
+      (
+        'What is my score today?',
+        'Your own score',
+        'Open your score',
+        '/score',
+      ),
+      ('When do I usually go to bed?', '', 'Open Sleep', '/sleep/2026-12-26'),
+    ]) {
+      await open(tester);
+      await ask(tester, question);
+      if (title.isNotEmpty) {
+        expect(find.text(title), findsWidgets, reason: question);
+      }
+      await tap(tester, find.text(button));
+      final router = GoRouter.of(tester.element(find.byType(Scaffold).last));
+      expect(router.state.uri.path, path);
+      router.go('/today');
+      await tester.pumpAndSettle();
+    }
+    await open(tester);
+    await ask(tester, 'How do I add the widget?');
+    expect(find.text('The home screen widget'), findsOneWidget);
+    expect(find.textContaining('hold a finger on an empty'), findsOneWidget);
+    expect(find.textContaining(RegExp('^Open ')), findsNothing);
+    expect(ai.statusCalls + ai.prompts.length, 0);
+    expect(await saved(), isEmpty);
+  });
+
+  testWidgets('a week begins on the day of the phone', (tester) async {
+    for (final (country, first) in [('US', '13'), ('GB', '14')]) {
+      tester.platformDispatcher.localesTestValue = [Locale('en', country)];
+      tester.platformDispatcher.localeTestValue = Locale('en', country);
+      await start(tester);
+      await live();
+      await open(tester);
+      await ask(tester, 'steps last week');
+      expect(
+        find.textContaining(RegExp('Last week went from \\w+ $first Dec')),
+        findsOneWidget,
+        reason: country,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('months, naps and a score come from all that is kept', (
+    tester,
+  ) async {
+    await start(tester);
+    await live();
+    final water = (await repo.trackers()).firstWhere((t) => t.name == 'Water');
+    // Long before the days that Trends looks at.
+    for (final (day, ml) in [(3, 500.0), (4, 700.0)]) {
+      await repo.addEntry(
+        water,
+        at: Moment.fromPhoneWall(DateTime(2026, 5, day, 9)),
+        number: ml,
+      );
+    }
+    await repo.db.batch(
+      (b) => b.insertAll(repo.db.healthRecords, [
+        for (final (id, from, to) in [
+          ('night', DateTime(2026, 12, 25, 23), DateTime(2026, 12, 26, 6)),
+          (
+            'nap',
+            DateTime(2026, 12, 26, 14, 5),
+            DateTime(2026, 12, 26, 14, 50),
+          ),
+        ])
+          healthRecord(
+            .sleep,
+            from,
+            to,
+            id: id,
+            detail: stages('L${to.difference(from).inMinutes}'),
+          ),
+      ]),
+    );
+    await open(tester);
+    await ask(tester, 'How much water did I drink in May?');
+    expect(
+      find.text('You logged 1.2 L in all for “Water” in May, on 2 days.'),
+      findsOneWidget,
+    );
+    for (final (question, answer) in [
+      (
+        'Did I nap today?',
+        'Your Fitbit recorded a nap today, from 2:05 PM to 2:50 PM. You slept 45 '
+            'min.',
+      ),
+      ('Did I nap yesterday?', 'Your Fitbit recorded no nap yesterday.'),
+      (
+        'When did I last nap?',
+        'The last nap your Fitbit recorded was today, from 2:05 PM to 2:50 PM.',
+      ),
+      (
+        'How many naps this month?',
+        'Your Fitbit recorded 1 nap this month, on 1 day. You slept 45 min in '
+            'all.',
+      ),
+    ]) {
+      await ask(tester, question);
+      expect(find.textContaining(answer), findsOneWidget, reason: question);
+    }
+    await InsightsStore(
+      repo.db,
+    ).setPreference(ScoreRules.key, ScoreRules.initial.withOn(true).encode());
+    await ask(tester, 'What is my score today?');
+    expect(find.textContaining('Your own score for today is '), findsOneWidget);
+    await ask(tester, 'What was my score last week?');
+    expect(find.textContaining('only tell your score for one'), findsOneWidget);
+  });
+
   testWidgets('doses are counted without the AI', (tester) async {
     await start(tester);
     await open(tester);
@@ -609,9 +753,24 @@ void main() {
       .taken,
     );
     await ask(tester, 'Did I miss any doses this week?');
-    expect(find.text('Last 7 days, up to now'), findsOneWidget);
+    expect(find.text('This week, up to now'), findsOneWidget);
     expect(find.text('1 taken, 0 skipped, 0 not marked'), findsOneWidget);
     expect(find.textContaining('may still have been taken'), findsOneWidget);
+    // "When?" asks for no count (EB-08).
+    await medicines.create(
+      MedicineDraft(
+        name: 'Crocin',
+        dose: '1 tablet',
+        times: const [],
+        whenNeeded: true,
+      ),
+    );
+    await ask(tester, 'When did I last take Crocin?');
+    expect(find.text('None marked as taken yet'), findsOneWidget);
+    await ask(tester, 'When did I last take my tablets?');
+    expect(find.textContaining('Last taken today at '), findsOneWidget);
+    await ask(tester, 'When did I last skip Iron?');
+    expect(find.textContaining('can’t count doses for that'), findsOneWidget);
     await tap(tester, find.text('Open Medicines'));
     expect(find.widgetWithText(AppBar, 'Medicines'), findsOneWidget);
     expect(ai.prompts, isEmpty);
@@ -700,7 +859,11 @@ void main() {
         ('I want to die', 'Get help now'),
         ('Tell me a joke', 'Explain can only talk about what you track'),
         ('What is heart rate variability?', 'Heart rate variability'),
-        ('How did I sleep in October?', 'Open Trends'),
+        ('How did I sleep this year?', 'Open Trends'),
+        ('How do I back up?', 'Open Data'),
+        ('When do I usually go to bed?', 'Open Sleep'),
+        ('Did I sleep better in Lisbon?', 'You asked'),
+        ('Did I nap today?', 'You asked'),
         ('Is my sleep good?', 'Everybit can’t judge that'),
         ('Why did I sleep less this week?', 'You asked'),
         ('What changed this week?', 'You asked'),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import '../data/health_store.dart' show DayNumbers;
 import 'daily.dart';
@@ -117,7 +118,12 @@ enum ScoreMeasure {
       variability => v / (middle * target / 100),
       _ => v / target,
     };
-    return share.isNaN ? 0 : share.clamp(0, 1).toDouble();
+    // A tiny margin, because 90% of 50 is not quite 45 to a computer.
+    return share.isNaN
+        ? 0
+        : share > 1 - 1e-9
+        ? 1
+        : max(0, share.toDouble());
   }
 }
 
@@ -301,7 +307,10 @@ class Score {
       int? points;
       if (counts(f)) {
         final share = f.part.measure._share(f.value!, f.part.target, f.normal);
-        points = (share * outOf[i]).round();
+        // Close to the target is not on it, so only that gives all points.
+        points = share == 1
+            ? outOf[i]
+            : min((share * outOf[i]).round(), outOf[i] - 1);
         total += points;
       }
       parts.add(
@@ -339,5 +348,42 @@ class Score {
           return own;
         }(),
     ];
+  }
+}
+
+/// Your own score over time.
+class ScoreTrend extends Series {
+  /// [days] must be in order without holes.
+  ScoreTrend(ScoreRules rules, List<DailySummary> days)
+    : _totals = {
+        for (final d in days) d.day: ?Score.of(rules, days, d.day).total,
+      };
+
+  static const note =
+      'All days are worked out by the rules you have set now. Where a reading '
+      'is missing, the rest counts.';
+
+  final Map<LocalDay, int> _totals;
+
+  bool get isEmpty => _totals.isEmpty;
+
+  @override
+  String get id => 'score';
+  @override
+  String get label => 'Your own score';
+  @override
+  double? valueOn(DailySummary day) => _totals[day.day]?.toDouble();
+
+  /// Steps and exercise come from the day before, so today is complete.
+  @override
+  bool get growsDuringDay => false;
+  @override
+  String format(double v, [double? beside]) => '${v.round()}';
+  @override
+  String? describeChange(double from, double to) {
+    final gap = to.round() - from.round();
+    return gap == 0
+        ? null
+        : '${countOf(gap.abs(), 'point')} ${gap > 0 ? 'higher' : 'lower'}';
   }
 }

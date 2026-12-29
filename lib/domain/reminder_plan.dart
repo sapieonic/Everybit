@@ -24,10 +24,16 @@ import 'medicine.dart';
 // true on Saturday morning. A single daily one could only say "09:00", and be
 // taken for Saturday's dose.
 //
+// "Every other day" moves through the weekdays, so it can only have one-offs. A
+// course gets repeating ones while its last day is beyond the weeks ahead, and
+// one-offs for its last weeks, so that they end when it does.
+//
 // So the worst that can happen without a rebuild is one reminder too many, or
-// one weekday that goes quiet after [weeksAhead] weeks in which you never
-// opened the app or used a reminder's button. Topped-up one-offs alone would
-// all go quiet, which is the wrong way to fail.
+// one weekday, or a medicine for every other day, that goes quiet after
+// [weeksAhead] weeks in which you never opened the app or used a reminder's
+// button. Topped-up one-offs alone would all go quiet, which is the wrong way
+// to fail. For the same reason a long course would rather remind you once more
+// after its last day than fall silent before it.
 
 /// Android refuses more than 500 alarms for one app. Staying well below leaves
 /// room for other features.
@@ -63,6 +69,7 @@ class Reminder {
     required this.dose,
     this.weekday,
     this.day,
+    this.hours24 = true,
   }) : assert((weekday == null) != (day == null));
 
   /// Reads back [slot]. Null for anything else.
@@ -93,6 +100,10 @@ class Reminder {
   final int? weekday;
   final LocalDay? day;
 
+  /// Whether its words say "21:00" or "9:00 PM". Only a matter of words, so not
+  /// part of [slot]: one that is on the screen changes without a sound.
+  final bool hours24;
+
   bool get repeats => day == null;
 
   /// What this reminder is for, without its words. No two have the same.
@@ -110,7 +121,11 @@ class Reminder {
   String get text {
     final d = day?.date.weekday ?? weekday!;
     final shown = due.hour < dayStartHour ? d % 7 + 1 : d;
-    return 'Due ${_weekdays[shown - 1]} at $due. $dose';
+    final time = writeTime(
+      DateTime.utc(2000, 1, 1, due.hour, due.minute),
+      hours24: hours24,
+    );
+    return 'Due ${_weekdays[shown - 1]} at $time. $dose';
   }
 
   bool _isFor(LocalDay d) => day == null ? weekday == d.date.weekday : day == d;
@@ -152,14 +167,15 @@ class Reminder {
     return left < const Duration(hours: 1) ? const Duration(hours: 1) : left;
   }
 
-  /// The same, with the words the medicine has now.
-  Reminder named(String name, String dose) => Reminder(
+  /// The same, with the words it should have now.
+  Reminder worded({String? name, String? dose, bool? hours24}) => Reminder(
     medicineId: medicineId,
     due: due,
-    name: name,
-    dose: dose,
+    name: name ?? this.name,
+    dose: dose ?? this.dose,
     weekday: weekday,
     day: day,
+    hours24: hours24 ?? this.hours24,
   );
 
   /// When it leaves the screen, for the dose of [day].
@@ -170,11 +186,12 @@ class Reminder {
       other is Reminder &&
       other.slot == slot &&
       other.name == name &&
-      other.dose == dose;
+      other.dose == dose &&
+      other.hours24 == hours24;
   @override
-  int get hashCode => Object.hash(slot, name, dose);
+  int get hashCode => Object.hash(slot, name, dose, hours24);
   @override
-  String toString() => '$name, $dose, $slot';
+  String toString() => '$name, $dose, $slot${hours24 ? '' : ', AM/PM'}';
 }
 
 /// Every reminder Android should have, seen from [now] on the wall clock.
@@ -247,9 +264,14 @@ Iterable<Reminder> _planOne(
           if (timesOn(d, schedules).contains(t) && !answered.contains((d, t)))
             d,
       ];
-      // One that began by the first day and never ends covers all that follow.
+      // One that began by the first day and goes on after these weeks covers
+      // all of them. "Every other day" never does.
       final goesOn = schedules.any(
-        (s) => s.lastDay == null && appliesOn(s, first) && s.times.contains(t),
+        (s) =>
+            (s.lastDay == null || s.lastDay!.compareTo(coming.last) >= 0) &&
+            s.everyDays == null &&
+            appliesOn(s, first) &&
+            s.times.contains(t),
       );
       if (goesOn && wanted.length == coming.length) {
         weekly.add(first);

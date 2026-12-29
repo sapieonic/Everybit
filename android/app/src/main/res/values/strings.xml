@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- A reminder on a locked screen that hides private content. No name. -->
+    <string name="reminder_locked">A dose is due</string>
+
     <!-- Only for the widget, which Android draws without starting the app. -->
     <string name="widget_description">Log your usuals and see today’s numbers</string>
     <string name="widget_today">Today</string>

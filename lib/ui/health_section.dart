@@ -423,6 +423,7 @@ class _SourceDialogState extends ConsumerState<_SourceDialog> {
   late String _app = widget.current;
   bool _busy = false;
   String? _error;
+  final _errorKey = GlobalKey();
 
   Future<void> _use() async {
     setState(() {
@@ -434,13 +435,31 @@ class _SourceDialogState extends ConsumerState<_SourceDialog> {
     if (problem == null) return Navigator.pop(context);
     setState(() {
       _busy = false;
-      _error = 'Nothing was changed. ${problemWords(problem)}';
+      _error = switchProblemWords(problem);
     });
+    // Below a long list of apps it could go unseen.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_errorKey.currentContext case final at?) {
+        Scrollable.ensureVisible(at, alignment: 1);
+      }
+    });
+  }
+
+  /// Also while it reads. When the new data is being saved it is too late, and
+  /// then this closes by itself in a moment.
+  void _cancel() {
+    if (_busy && !ref.read(healthSyncProvider.notifier).cancelSwitch()) return;
+    // Or the end of the change would close it a second time.
+    _busy = false;
+    Navigator.pop(context);
   }
 
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: !_busy,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _cancel();
+    },
     child: AlertDialog(
       title: const Text('Whose data should Everybit use?'),
       scrollable: true,
@@ -474,6 +493,7 @@ class _SourceDialogState extends ConsumerState<_SourceDialog> {
           if (_error != null) ...[
             const SizedBox(height: 12),
             Semantics(
+              key: _errorKey,
               liveRegion: true,
               child: Text(
                 _error!,
@@ -488,10 +508,7 @@ class _SourceDialogState extends ConsumerState<_SourceDialog> {
         ],
       ),
       actions: [
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
+        TextButton(onPressed: _cancel, child: const Text('Cancel')),
         FilledButton(
           onPressed: _busy || _app == widget.current ? null : _use,
           child: const Text('Use this app'),

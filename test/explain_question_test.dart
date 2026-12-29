@@ -413,6 +413,22 @@ void main() {
       expect((r.withHabit.count, r.withoutHabit.count), (20, 19));
     });
 
+    test('has no quotes in quotes for a tag', () {
+      final t = SampleDays(last: last, count: 40);
+      for (var i = 1; i < 7; i++) {
+        t.add(t.meals, last.addDays(-i), 20, words: 'Dosa', tags: ['spicy']);
+      }
+      for (var i = 7; i < 40; i++) {
+        t.add(t.meals, last.addDays(-i), 20, words: 'Rice');
+      }
+      final r = ask('Does spicy food change how I sleep?', t)!;
+      expect(r.state, LinkState.tooEarly);
+      expect(r.detail, contains('Still needed: 4 more tagged “spicy”'));
+      final text = topicFromLink(r).text;
+      expect(text, isNot(contains('““')));
+      expect(text, isNot(contains('””')));
+    });
+
     test('says how many days are missing', () {
       final few = SampleDays(last: last, count: 40);
       for (var i = 1; i <= 4; i++) {
@@ -478,10 +494,13 @@ void main() {
         medicines: medicines ?? [medicine('iron'), medicine('zinc')],
         schedules: [
           schedule('iron', ['09:00', '21:00'], first: '2026-12-01'),
+          schedule('paracetamol', [], first: '2026-12-01'),
         ],
         doses: [
           for (var i = 0; i < 5; i++) dose('iron', today.addDays(-i), .taken),
           dose('iron', today.addDays(-5), .skipped),
+          dose('paracetamol', today, .taken),
+          dose('paracetamol', today.addDays(-2), .taken),
         ],
         now: DateTime.utc(2026, 12, 26, 15),
       ))
@@ -511,8 +530,26 @@ void main() {
       });
       expect(
         facts('How many doses did I miss this month?').keys.first,
+        'This month, up to now',
+      );
+      expect(
+        facts('How many doses did I miss in the last 28 days?').keys.first,
         'Last 28 days, up to now',
       );
+    });
+
+    test('those taken when needed were never due, and are not left out', () {
+      final both = [medicine('iron'), medicine('paracetamol')];
+      expect(facts('Did I miss any doses?', medicines: both), {
+        'Last 7 days, up to now':
+            '5 taken, 1 skipped, 7 not marked, and 2 taken when needed',
+        'iron': '5 taken, 1 skipped, 7 not marked',
+        'paracetamol': '2 taken when needed',
+      });
+      // Nothing asks for it, so "no doses were due" would say nothing.
+      expect(facts('Did I take paracetamol yesterday?', medicines: both), {
+        'Yesterday, up to now': 'None marked as taken',
+      });
     });
 
     test('without medicines there is nothing to say', () {

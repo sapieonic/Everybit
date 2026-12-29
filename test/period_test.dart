@@ -250,6 +250,41 @@ void main() {
       ]);
     });
 
+    test('a goal is only news when you reached it more often', () {
+      final s = blank();
+      final coffee = s.coffee.copyWith(
+        goalKind: const Value(GoalKind.atMost),
+        goalValue: const Value(2),
+      );
+      final water = s.water.copyWith(
+        goalKind: const Value(GoalKind.atLeast),
+        goalValue: const Value(2000),
+      );
+      String headline() =>
+          summary(s, period: lastWeek, trackers: [water, coffee]).headline;
+      for (var d = 14; d <= 20; d++) {
+        s.add(coffee, dec(d), 9, number: 1 + d % 2);
+      }
+      expect(
+        headline(),
+        'You stayed within your coffee goal on all 7 days you logged it',
+      );
+      // The same as in the week before, so there is nothing to tell.
+      for (var d = 7; d <= 13; d++) {
+        s.add(coffee, dec(d), 9, number: 1 + d % 2);
+      }
+      expect(headline(), '7 things logged on 7 days');
+      // Three days before, five now.
+      for (var d = 7; d <= 20; d++) {
+        final reached = d < 14 ? d.isEven : d < 19;
+        s.add(water, dec(d), 9, number: reached ? 2100 : 1900);
+      }
+      expect(
+        headline(),
+        'You reached your water goal on 5 of the 7 days you logged it',
+      );
+    });
+
     test('a clear change is named on its card, a small one is not', () {
       List<String> lines(double now) {
         final s = blank();
@@ -324,7 +359,7 @@ void main() {
         summary(s, period: lastWeek, trackers: [tea]),
         'tracker:tea',
       );
-      expect(f.lines, ['New: on 2 of 3 days']);
+      expect(f.lines, ['On 2 of 3 days since you added it']);
     });
   });
 
@@ -552,6 +587,167 @@ void main() {
       expect(small.headline, endsWith('a night on average'));
     });
 
+    test('of several clear changes, the clearest is named', () {
+      PeriodSummary week(double sleep, double steps) {
+        final s = blank();
+        for (var d = 7; d <= 20; d++) {
+          s.health[dec(d)] = {
+            DayMetric.asleepMinutes: 420 + (d % 3) * 5 + (d > 13 ? sleep : 0),
+            DayMetric.steps: 6000 + (d % 3) * 100 + (d > 13 ? steps : 0),
+          };
+        }
+        return summary(s, period: lastWeek);
+      }
+
+      expect(week(60, 5000).headline, startsWith('Your steps were '));
+      expect(week(60, 800).headline, startsWith('You slept '));
+      expect(week(0, 800).headline, startsWith('Your steps were '));
+    });
+
+    group('two plain numbers side by side', () {
+      // How far the days of a week are from their average. Like real ones, each
+      // resembles the one before.
+      const ups = [-1500, -2600, -400, 700, 2200, 1300, 300];
+      SampleDays steps(double before, double now, {int last = 20}) {
+        final s = blank();
+        for (var d = 7; d <= last; d++) {
+          s.health[dec(d)] = {
+            DayMetric.steps:
+                (d < 14 ? before : now) + ups[d % 7] * (d < 14 ? 1.0 : 1.9),
+            DayMetric.asleepMinutes: 430.0 + ups[(d * 3) % 7] / 60,
+          };
+        }
+        return s;
+      }
+
+      test('a week with 1.9 times the steps', () {
+        final p = summary(steps(7000, 13300), period: lastWeek);
+        expect((of(p, 'health:steps') as AverageFigure).change, isNull);
+        expect(p.headline, '13,300 steps a day, 7,000 the week before');
+      });
+
+      test('an ordinary week has none', () {
+        final p = summary(steps(7000, 7900), period: lastWeek);
+        expect(p.headline, 'You slept 7 h 10 min a night on average');
+      });
+
+      test('it takes three days on both sides', () {
+        for (final (days, seen) in [(2, false), (3, true)]) {
+          for (final few in [0, 7]) {
+            final s = blank();
+            for (var d = 7; d <= 20; d++) {
+              if (d - 7 - few >= days && d - 7 - few < 7) continue;
+              s.health[dec(d)] = {
+                DayMetric.steps: (d < 14 ? 5000 : 15000) + d % 3 * 400,
+              };
+            }
+            expect(
+              summary(s, period: lastWeek).headline,
+              seen ? contains(' steps a day, ') : isNot(contains('steps')),
+              reason: '$days days, from $few',
+            );
+          }
+        }
+      });
+
+      test('an unfinished week is set next to the same days', () {
+        final s = blank();
+        for (var d = 14; d <= 24; d++) {
+          s.health[dec(d)] = {
+            // The days that have no match yet would change the average.
+            DayMetric.steps: switch (d) {
+              14 || 21 => 5000,
+              15 => 6000,
+              16 => 7000,
+              22 => 12000,
+              23 => 16000,
+              _ => 30000,
+            },
+          };
+        }
+        // Today, the 24th, still grows.
+        expect(
+          summary(s).headline,
+          isNot(contains('before')),
+          reason: '5,000 is among them',
+        );
+        s.health[dec(21)] = {DayMetric.steps: 11000};
+        expect(
+          summary(s).headline,
+          '13,000 steps a day, 6,000 in the same days of the week before',
+        );
+      });
+
+      test('something you log yourself', () {
+        final s = blank();
+        for (var d = 7; d <= 20; d++) {
+          final now = d >= 14;
+          s.add(s.mood, dec(d), 20, number: now ? 3.0 + d % 3 : 2.0 + d % 3);
+        }
+        expect(
+          summary(s, period: lastWeek).headline,
+          matches(r'^Mood: [\d.]+ of 5, [\d.]+ the week before$'),
+        );
+        // Not when you logged it on far fewer days than before.
+        s.entries.clear();
+        for (var d = 7; d <= 20; d++) {
+          s.add(
+            s.water,
+            dec(d),
+            9,
+            number: (d < 14 ? 1000 : 1700) + ups[d % 7] / 5,
+          );
+        }
+        expect(
+          summary(s, period: lastWeek).headline,
+          'Water: 1.7 L a day, 1 L the week before',
+        );
+        s.entries.removeWhere((e) => e.day.compareTo(dec(17)) >= 0);
+        expect(
+          summary(s, period: lastWeek).headline,
+          '3 things logged on 3 days',
+        );
+      });
+
+      test('one beat a minute is not worth it', () {
+        String headline(double now) {
+          final s = blank();
+          for (var d = 7; d <= 20; d++) {
+            s.health[dec(d)] = {
+              DayMetric.restingHeartRate:
+                  (d < 14 ? 60 : now) + ups[d % 7] / 1700,
+            };
+          }
+          return summary(s, period: lastWeek).headline;
+        }
+
+        expect(headline(61.2), isNot(contains('before')));
+        expect(headline(62), 'Resting heart rate: 62 bpm, 60 the week before');
+      });
+
+      test('some ordinary weeks have them, and most with far more steps', () {
+        int seen(double times, String words) {
+          var found = 0;
+          for (var seed = 1; seed <= 200; seed++) {
+            final s = SampleDays(last: dec(20), count: 14, seed: seed);
+            for (var d = 14; d <= 20; d++) {
+              final all = s.health[dec(d)]!;
+              s.health[dec(d)] = {
+                ...all,
+                DayMetric.steps: all[DayMetric.steps]! * times,
+              };
+            }
+            final said = summary(s, period: lastWeek).headline;
+            if (said.contains(words)) found++;
+          }
+          return found;
+        }
+
+        expect(seen(1, ' the week before'), inInclusiveRange(40, 67));
+        expect(seen(1.9, 'steps'), greaterThan(180));
+      });
+    });
+
     test('ups and downs are hardly ever called a change', () {
       final random = Random(5);
       double bell() =>
@@ -658,6 +854,29 @@ void main() {
       expect(f.marks.map((m) => m.short), [
         null, null, '2/2', '1/2', '1/2', null, null, //
       ]);
+    });
+
+    test('those taken when needed are in no number and no dot', () {
+      final needed = schedule('iron', dec(1)).copyWith(times: const []);
+      final taken = answer('iron', 16, nine, DoseStatus.taken);
+      expect(
+        summary(
+          blank(),
+          period: lastWeek,
+          doses: doses([needed], [taken]),
+        ).ofDoses,
+        isNull,
+      );
+      final f = summary(
+        blank(),
+        period: lastWeek,
+        doses: doses(
+          [needed.copyWith(lastDay: Value(dec(17))), schedule('iron', dec(17))],
+          [taken, answer('iron', 17, const ClockTime(10, 0), DoseStatus.taken)],
+        ),
+      ).ofDoses!;
+      expect(f.marks[3].dots, [Dot.notDone, Dot.notDone]);
+      expect(f.marks[2].dots, isEmpty);
     });
 
     test('today’s open doses are not held against you', () {

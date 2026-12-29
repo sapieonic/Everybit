@@ -5,6 +5,7 @@ import '../domain/day.dart';
 import '../domain/period.dart';
 import 'common.dart';
 import 'insight_providers.dart';
+import 'link_section.dart' show Picker;
 import 'period_charts.dart';
 import 'period_providers.dart';
 import 'providers.dart';
@@ -69,8 +70,11 @@ class ViewSwitch extends StatelessWidget {
 /// A week or a month on Today: what you logged, what your Fitbit measured and
 /// your medicines, next to the one before.
 class PeriodView extends ConsumerWidget {
-  const PeriodView(this.kind, {super.key});
+  const PeriodView(this.kind, {super.key, this.top});
   final PeriodKind kind;
+
+  /// Goes above everything else, and scrolls away with it.
+  final Widget? top;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -94,6 +98,7 @@ class PeriodView extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 4, bottom: belowList),
       children: [
         for (final part in [
+          ?top,
           // Any larger, and "December" would break in the middle.
           MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.5,
@@ -118,13 +123,10 @@ class PeriodView extends ConsumerWidget {
                 summary.choose(choice.value),
               ),
         ])
-          // The picker scrolls to both edges of the screen.
-          part is FigurePicker
-              ? part
-              : Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: sides),
-                  child: part,
-                ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: sides),
+            child: part,
+          ),
       ],
     );
   }
@@ -162,10 +164,12 @@ class PeriodView extends ConsumerWidget {
     if (!s.isEmpty) _headline(context, s),
     if (s.choices.length > 1) ...[
       const SizedBox(height: 4),
-      FigurePicker(
-        figures: s.choices,
-        chosen: figure,
-        onChosen: (f) => savePreference(context, ref, monthChoiceKey, f.id),
+      Picker<String>(
+        label: 'What to show',
+        value: figure.id,
+        options: {for (final f in s.choices) f.id: f.name},
+        glyphs: {for (final f in s.choices) f.id: lookOf(f).$1},
+        onChanged: (id) => savePreference(context, ref, monthChoiceKey, id),
       ),
     ],
     ..._back(s, page),
@@ -284,113 +288,6 @@ class PeriodView extends ConsumerWidget {
         card(doses, wide: true),
       ],
     ];
-  }
-}
-
-/// Chooses what the calendar shows. Only the chosen one has its name written
-/// out; a long press shows the others.
-class FigurePicker extends StatefulWidget {
-  const FigurePicker({
-    super.key,
-    required this.figures,
-    required this.chosen,
-    required this.onChosen,
-  });
-  final List<Figure> figures;
-  final Figure chosen;
-  final ValueChanged<Figure> onChosen;
-
-  @override
-  State<FigurePicker> createState() => _FigurePickerState();
-}
-
-class _FigurePickerState extends State<FigurePicker> {
-  final _chosen = GlobalKey();
-
-  @override
-  void initState() {
-    super.initState();
-    _showChosen();
-  }
-
-  @override
-  void didUpdateWidget(FigurePicker old) {
-    super.didUpdateWidget(old);
-    if (old.chosen.id != widget.chosen.id) _showChosen();
-  }
-
-  /// It may be far to the right.
-  void _showChosen() => WidgetsBinding.instance.addPostFrameCallback((_) {
-    if (_chosen.currentContext case final context?) {
-      // Only this row: the page would move along with it.
-      Scrollable.of(context).position
-          .ensureVisible(context.findRenderObject()!, alignment: .5);
-    }
-  });
-
-  @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-    scrollDirection: Axis.horizontal,
-    padding: const EdgeInsets.symmetric(horizontal: sides),
-    child: Row(
-      spacing: 8,
-      children: [for (final f in widget.figures) _chip(context, f)],
-    ),
-  );
-
-  Widget _chip(BuildContext context, Figure f) {
-    final scheme = Theme.of(context).colorScheme;
-    final isChosen = f.id == widget.chosen.id;
-    final colours = coloursOf(context, f);
-    final ink = isChosen ? scheme.onPrimary : colours.on;
-    return Semantics(
-      key: isChosen ? _chosen : null,
-      container: true,
-      button: true,
-      selected: isChosen,
-      inMutuallyExclusiveGroup: true,
-      label: f.name,
-      onTap: () => widget.onChosen(f),
-      excludeSemantics: true,
-      child: Tooltip(
-        message: f.name,
-        child: Material(
-          color: isChosen ? scheme.primary : colours.block,
-          borderRadius: BorderRadius.circular(17),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => widget.onChosen(f),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: 48,
-                minHeight: 48,
-                maxWidth: MediaQuery.sizeOf(context).width - 2 * sides,
-              ),
-              child: Padding(
-                padding: EdgeInsets.symmetric(horizontal: isChosen ? 14 : 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 8,
-                  children: [
-                    Icon(lookOf(f).$1.icon, color: ink),
-                    if (isChosen)
-                      Flexible(
-                        child: Text(
-                          f.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontSize: 16, color: ink),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

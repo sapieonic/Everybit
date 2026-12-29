@@ -165,6 +165,40 @@ void main() {
     });
   });
 
+  test('no link is claimed when you never answer no', () {
+    // Water is logged on most days only. Nights after the other days are
+    // shorter, whatever you had, as on a bad day you log less.
+    for (final (logs, shorter) in [(.9, 0), (.7, 40), (.4, 40)]) {
+      var clear = 0, early = 0;
+      for (var run = 0; run < _runs; run++) {
+        final s = SampleDays(last: today, count: _count)
+          ..entries.clear()
+          ..health.clear();
+        var quiet = false;
+        for (var i = 0; i < _count; i++) {
+          final day = first.addDays(i);
+          s.health[day] = {
+            DayMetric.asleepMinutes: 430 + 40 * bell() - (quiet ? shorter : 0),
+          };
+          quiet = !chance(logs);
+          if (!quiet) s.add(s.water, day, 9, number: 250);
+          if (chance(.4)) s.add(s.ateOut, day, 20, number: 1);
+        }
+        final r = findLink(
+          const Habit.yes('ate_out'),
+          DayMetric.asleepMinutes,
+          s.days,
+          s.trackers,
+        );
+        expect(r.silenceIsNo, isTrue);
+        if (r.state == LinkState.clear) clear++;
+        if (r.state == LinkState.tooEarly) early++;
+      }
+      expect(clear / _runs, lessThan(.04), reason: '$logs');
+      expect(early / _runs, lessThan(.2), reason: '$logs');
+    }
+  });
+
   group('a real link is found', () {
     // 28 days, 11 of them with the habit, and nights that vary by 45 minutes.
     double found(int minutes) => links(() {
@@ -231,7 +265,10 @@ void main() {
           length: length,
         );
         if (t.hasChanged) claimed++;
-        if (t.headline.endsWith('no clear change')) usual++;
+        if (t.headline.endsWith('no clear change') ||
+            t.headline.endsWith('about as often as before')) {
+          usual++;
+        }
       }
       return (claimed: claimed / _runs, usual: usual / _runs);
     }
@@ -347,6 +384,55 @@ void main() {
         expect(rate, lessThan(.06), reason: '$length days, $alike alike');
       }
     }
+  });
+
+  group('a weight once a week', () {
+    /// How often a change is claimed over 90 days. Weights vary by half a kilo,
+    /// and fall by [fall] in all. Not each week has one, or has it on the same
+    /// day.
+    double claimed({double fall = 0, double alike = 0}) {
+      var claimed = 0, tested = 0;
+      for (var run = 0; run < _runs; run++) {
+        final s = SampleDays(last: today, count: _count)
+          ..entries.clear()
+          ..health.clear();
+        final y = noise(alike);
+        final off = random.nextInt(7);
+        for (var i = off; i < _count; i += 7) {
+          if (chance(.05)) continue;
+          final at = min(_count - 1, i + random.nextInt(3));
+          final kilos = 80 + .5 * y[at] + fall * (1 - at / (_count - 1));
+          s.health[first.addDays(at)] = {
+            DayMetric.weight: (kilos * 10).round() / 10,
+          };
+        }
+        final t = Trend.of(
+          const HealthTrend(DayMetric.weight),
+          s.days,
+          length: 90,
+        );
+        if (t.hasAverages) tested++;
+        if (t.hasChanged) {
+          claimed++;
+          expect(t.headline, matches('^Weight (rose|fell) from'));
+        }
+      }
+      // Weekly values are enough, or this would test nothing.
+      expect(tested / _runs, greaterThan(.85));
+      return claimed / _runs;
+    }
+
+    test('is hardly ever said to change when it doesn’t', () {
+      for (final alike in [0.0, .5, .7]) {
+        expect(claimed(alike: alike), lessThan(.03), reason: '$alike');
+      }
+      // Weights that wander for weeks.
+      expect(claimed(alike: .95), lessThan(.08));
+    });
+
+    test('is said to fall when it does', () {
+      expect(claimed(fall: 7), greaterThan(.9));
+    });
   });
 
   test('a real change is found, sudden or slow', () {

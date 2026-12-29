@@ -734,7 +734,9 @@ enum Glyph {
     'trip',
   ]),
 
-  // Anything else. The first four stand for the types.
+  // Anything else. The first four stand for the types. The tick used to, until
+  // it looked as if "Yes or no" was always chosen, and is there for who picked
+  // it.
   amount(
     'amount',
     'Numbers',
@@ -743,11 +745,11 @@ enum Glyph {
     Hue.lagoon,
     [],
   ),
-  check(
-    'check',
-    'Tick',
+  yesNo(
+    'yes_no',
+    'Thumbs up and down',
     GlyphGroup.other,
-    Icons.check_circle_rounded,
+    Icons.thumbs_up_down_rounded,
     Hue.leaf,
     [],
   ),
@@ -758,6 +760,14 @@ enum Glyph {
     GlyphGroup.other,
     Icons.notes_rounded,
     Hue.iris,
+    [],
+  ),
+  check(
+    'check',
+    'Tick',
+    GlyphGroup.other,
+    Icons.check_circle_rounded,
+    Hue.leaf,
     [],
   ),
   timer('timer', 'Timer', GlyphGroup.other, Icons.timer_rounded, Hue.coral, [
@@ -798,7 +808,7 @@ enum Glyph {
   /// The stand-in when a name says nothing.
   static Glyph ofType(TrackerType type) => switch (type) {
     TrackerType.amount => amount,
-    TrackerType.yesNo => check,
+    TrackerType.yesNo => yesNo,
     TrackerType.rating => rating,
     TrackerType.words => words,
   };

@@ -17,6 +17,7 @@ import 'ui/home_screen_link.dart';
 import 'ui/medicine_form.dart';
 import 'ui/medicine_providers.dart';
 import 'ui/medicines_screen.dart';
+import 'ui/open_doses_screen.dart';
 import 'ui/phone_week.dart';
 import 'ui/providers.dart';
 import 'ui/score_screen.dart';
@@ -45,6 +46,7 @@ class _EverybitAppState extends ConsumerState<EverybitApp>
     WidgetsBinding.instance.addObserver(this);
     // Fitbit data follows in the background. No screen waits for it.
     ref.read(healthSyncProvider);
+    ref.read(forgetOldProvider);
     followReminders(ref, () {
       if (_router.state.uri.path != '/medicines') {
         _router.push('/medicines');
@@ -139,6 +141,7 @@ GoRouter _buildRouter() => GoRouter(
     _page('/connect', (_) => const ConnectScreen()),
     _page('/health-privacy', (_) => const HealthPrivacyScreen()),
     _page('/medicines', (_) => const MedicinesScreen()),
+    _page('/open-doses', (_) => const OpenDosesScreen()),
     _page('/medicine', (_) => const MedicineForm()),
     _page(
       '/medicine/:id',

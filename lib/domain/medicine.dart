@@ -1,4 +1,5 @@
-import 'tracker_type.dart' show InvalidValue;
+import 'day.dart';
+import 'tracker_type.dart' show InputField, InvalidValue;
 
 /// What happened to a dose. The [code] is stored in the database and in
 /// backups, so never change an existing one.
@@ -44,14 +45,28 @@ class ClockTime implements Comparable<ClockTime> {
 }
 
 /// The one place that decides whether a schedule makes sense. Used when saving
-/// and again when reading a backup. Weekdays run from 1, Monday, to 7.
-void checkSchedule(List<ClockTime> times, Set<int> weekdays) {
-  if (times.isEmpty) throw InvalidValue('Add at least one time.');
+/// and again when reading a backup. Weekdays run from 1, Monday, to 7. No times
+/// at all means "when needed".
+void checkSchedule(
+  List<ClockTime> times,
+  Set<int> weekdays, {
+  int? everyDays,
+  LocalDay? countFrom,
+}) {
   if (times.toSet().length != times.length) {
-    throw InvalidValue('Each time can be there only once.');
+    throw InvalidValue(
+      'Each time can be there only once.',
+      field: InputField.times,
+    );
   }
-  if (weekdays.isEmpty) throw InvalidValue('Choose at least one day.');
+  Never bad(String m) => throw InvalidValue(m, field: InputField.days);
+  if (weekdays.isEmpty) bad('Choose at least one day.');
   if (weekdays.any((d) => d < 1 || d > 7)) {
-    throw InvalidValue('Choose days from Monday to Sunday.');
+    bad('Choose days from Monday to Sunday.');
+  }
+  if ((everyDays == null) != (countFrom == null) ||
+      everyDays != null &&
+          (everyDays < 2 || everyDays > 366 || weekdays.length != 7)) {
+    bad('Choose how many days there are between two doses.');
   }
 }

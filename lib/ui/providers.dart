@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../backup/backup_service.dart';
 import '../data/database.dart';
+import '../data/draft_store.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
 import '../domain/period.dart';
@@ -196,6 +197,14 @@ final dayEntriesProvider = StreamProvider.autoDispose
     .family<List<Entry>, LocalDay>(
       (ref, day) => ref.watch(repositoryProvider).watchDay(day),
     );
+
+/// The newest entry of a tracker, by its ID.
+final lastEntryProvider = StreamProvider.autoDispose.family<Entry?, String>(
+  (ref, id) => ref.watch(repositoryProvider).watchLastEntry(id),
+);
+final entryCountsProvider = StreamProvider<Map<String, int>>(
+  (ref) => ref.watch(repositoryProvider).watchEntryCounts(),
+);
 final lastBackupProvider = StreamProvider<DateTime?>(
   (ref) => ref.watch(repositoryProvider).watchLastBackup(),
 );
@@ -210,6 +219,41 @@ final backupDueProvider = Provider<bool>((ref) {
   ref.watch(todayProvider);
   final since = ref.watch(lastBackupProvider).value ?? first;
   return ref.read(nowProvider)().difference(since) >= const Duration(days: 7);
+});
+
+final draftStoreProvider = Provider(
+  (ref) =>
+      DraftStore(ref.watch(repositoryProvider).db, now: ref.watch(nowProvider)),
+);
+
+/// Removes what is only kept for a day, once that day is over: deleted entries
+/// and unfinished forms. If the app is closed then, at the next start.
+final forgetOldProvider = Provider<void>((ref) {
+  final repo = ref.watch(repositoryProvider);
+  final drafts = ref.watch(draftStoreProvider);
+  final now = ref.watch(nowProvider);
+  void forget() {
+    // If it fails, the next time does it.
+    repo.forgetDeleted().ignore();
+    drafts.forgetOld().ignore();
+  }
+
+  Timer? timer;
+  final next = repo.watchNextToForget().listen((at) {
+    timer?.cancel();
+    timer = at == null
+        ? null
+        // A little later, as a timer may be a moment early.
+        : Timer(at.difference(now()) + const Duration(seconds: 1), forget);
+  });
+  // A timer stands still while the phone sleeps.
+  final life = AppLifecycleListener(onResume: forget);
+  ref.onDispose(() {
+    timer?.cancel();
+    next.cancel();
+    life.dispose();
+  });
+  forget();
 });
 
 /// Reads [provider] before it is needed, and keeps it. Doesn't draw the screen

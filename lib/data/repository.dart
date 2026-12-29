@@ -29,6 +29,7 @@ class TrackerDraft {
     this.goalValue,
     this.showOnToday = true,
     this.icon,
+    this.dayRule,
   });
 
   final String name;
@@ -41,6 +42,9 @@ class TrackerDraft {
 
   /// The code of an icon you picked, or null for the one that suits the name.
   final String? icon;
+
+  /// How a day adds up, or null for what suits the unit and the name.
+  final DayRule? dayRule;
 }
 
 /// Everything the screens may do with your data.
@@ -83,6 +87,45 @@ class Repository {
     return _insert(d, (last ?? -1) + 1);
   });
 
+  /// Makes all of them, or none when one can't be saved.
+  Future<void> createTrackers(List<TrackerDraft> drafts) =>
+      db.transaction(() async {
+        for (final d in drafts) {
+          await createTracker(d);
+        }
+      });
+
+  /// Puts the trackers that are in use in the order of [ids]. The deleted ones
+  /// keep their places between them.
+  Future<Undoable> reorderTrackers(List<String> ids) =>
+      db.transaction(() async {
+        final before = await trackers();
+        final active = {
+          for (final t in before)
+            if (!t.hidden) t.id,
+        };
+        final wanted = {...ids.where(active.contains), ...active}.iterator;
+        String next() => (wanted..moveNext()).current;
+        await _setOrder({
+          for (final (i, t) in before.indexed) t.hidden ? t.id : next(): i,
+        });
+        return Undoable(
+          () => db.transaction(
+            () => _setOrder({for (final t in before) t.id: t.sortOrder}),
+          ),
+        );
+      });
+
+  Future<void> _setOrder(Map<String, int> orders) => db.batch((b) {
+    for (final MapEntry(key: id, value: order) in orders.entries) {
+      b.update(
+        db.trackers,
+        TrackersCompanion(sortOrder: Value(order)),
+        where: (t) => t.id.equals(id),
+      );
+    }
+  });
+
   Future<Tracker> _insert(TrackerDraft d, int sortOrder) async {
     final tracker = Tracker(
       id: newId(),
@@ -97,6 +140,7 @@ class Repository {
       sortOrder: sortOrder,
       createdAt: _stamp(),
       icon: d.icon,
+      dayRule: d.dayRule,
     );
     await db.into(db.trackers).insert(tracker);
     return tracker;
@@ -116,7 +160,7 @@ class Repository {
             if ((await entriesOf(fresh.id)).isNotEmpty) {
               throw InvalidValue('You have logged something since then.');
             }
-            await _erase(fresh.id);
+            await _discard(fresh.id);
             await _checkNameFree(old.name, old.id);
             await _setHidden(old.id, old.hidden);
           }),
@@ -126,14 +170,16 @@ class Repository {
   /// Saves changes to a tracker. When its type or unit changes, everything
   /// already logged moves along as [carryOver] says, all or nothing.
   /// [factor] turns old amounts into the new unit; 1 keeps the numbers. The
-  /// usual amount and the goal follow too, unless [draft] has new ones.
+  /// usual amount and the goal follow too, unless [draft] has new ones or
+  /// [isConverted], when they are in the new unit already.
   Future<Undoable> updateTracker(
     Tracker old,
     TrackerDraft draft, {
     double factor = 1,
+    bool isConverted = false,
   }) => db.transaction(() async {
     await _checkUnchanged(old);
-    final d = await _checked(draft, old: old, factor: factor);
+    final d = await _checked(draft, old: old, factor: isConverted ? 1 : factor);
     final changed = old.copyWith(
       name: d.name,
       type: d.type,
@@ -143,6 +189,7 @@ class Repository {
       goalValue: Value(d.goalValue),
       showOnToday: d.showOnToday,
       icon: Value(d.icon),
+      dayRule: Value(d.dayRule),
     );
     final restated = d.type != old.type || d.unit != old.unit;
     final rewritten = d.type != old.type || factor != 1;
@@ -236,6 +283,7 @@ class Repository {
           showOnToday: Value(t.showOnToday),
           hidden: Value(t.hidden),
           icon: Value(t.icon),
+          dayRule: Value(t.dayRule),
         ),
       );
 
@@ -294,13 +342,13 @@ class Repository {
           return (kept: true, undo: Undoable(() => _bringBack(now)));
         }
         final usuals = await _usualsOf(t.id);
-        await _erase(t.id);
+        await _discard(t.id);
         return (
           kept: false,
           undo: Undoable(
             () => db.transaction(() async {
               await _checkNameFree(now.name, now.id);
-              await db.into(db.trackers).insert(now);
+              await db.into(db.trackers).insertOnConflictUpdate(now);
               for (final u in usuals) {
                 await _putBackUsual(u);
               }
@@ -324,11 +372,68 @@ class Repository {
         TrackersCompanion(hidden: Value(hidden)),
       );
 
-  /// Only for a tracker without entries.
+  /// Only for a tracker without entries. One that you deleted a short while ago
+  /// can still come back, and needs its tracker until then.
+  Future<void> _discard(String id) async {
+    if ((await _deletedEntriesOf(id)).isEmpty) return _erase(id);
+    await _setHidden(id, true);
+  }
+
+  /// Those deleted entries can't be here without their tracker.
   Future<void> _erase(String id) async {
+    await _forget((d) => d.trackerId.equals(id));
     await (db.delete(db.usuals)..where((u) => u.trackerId.equals(id))).go();
     await (db.delete(db.trackers)..where((t) => t.id.equals(id))).go();
   }
+
+  Future<List<DeletedEntry>> _deletedEntriesOf(String trackerId) => (db.select(
+    db.deletedEntries,
+  )..where((e) => e.trackerId.equals(trackerId))).get();
+
+  /// Removes a deleted tracker with everything you logged with it.
+  Future<Undoable> deleteForGood(Tracker t) => db.transaction(() async {
+    final now = await tracker(t.id);
+    if (now == null) throw InvalidValue('${t.name} is no longer here.');
+    if (!now.hidden) {
+      throw InvalidValue('${t.name} is in use again, so it was not deleted.');
+    }
+    final entries = await entriesOf(t.id);
+    final deleted = await _deletedEntriesOf(t.id);
+    final usuals = await _usualsOf(t.id);
+    await (db.delete(db.entries)..where((e) => e.trackerId.equals(t.id))).go();
+    await _erase(t.id);
+    return Undoable(
+      () => db.transaction(() async {
+        await db.into(db.trackers).insert(now);
+        await _putBackAll(entries);
+        for (final d in deleted) {
+          await _putInDeleted(d);
+        }
+        for (final u in usuals) {
+          await _putBackUsual(u);
+        }
+      }),
+    );
+  });
+
+  /// Removes the deleted trackers that hold nothing any more, not even an entry
+  /// you could still get back. For when the app starts: by then no message
+  /// offers an Undo that would need them.
+  Future<void> clearOutTrackers() => db.transaction(() async {
+    await forgetDeleted();
+    for (final t in await trackers()) {
+      if (t.hidden &&
+          (await entriesOf(t.id)).isEmpty &&
+          (await _deletedEntriesOf(t.id)).isEmpty) {
+        await _erase(t.id);
+      }
+    }
+  });
+
+  /// Refuses a change to [old] that can't be saved, before you are asked
+  /// anything about it.
+  Future<void> checkChange(Tracker old, TrackerDraft draft) =>
+      _checked(draft, old: old);
 
   Future<TrackerDraft> _checked(
     TrackerDraft d, {
@@ -336,29 +441,49 @@ class Repository {
     double factor = 1,
   }) async {
     final name = d.name.trim();
-    if (name.isEmpty) throw InvalidValue('Give the tracker a name.');
+    Never bad(String message, InputField field) =>
+        throw InvalidValue(message, field: field);
+    if (name.isEmpty) bad('Give the tracker a name.', InputField.name);
     if (name.characters.length > 40) {
-      throw InvalidValue('Use a name of at most 40 letters.');
+      bad('Use a name of at most 40 letters.', InputField.name);
     }
     if ((d.unit?.trim().length ?? 0) > 15) {
-      throw InvalidValue('Use a unit of at most 15 letters.');
+      bad('Use a unit of at most 15 letters.', InputField.unit);
     }
     // A deleted one may share its name with the one that came after it.
     if (old == null || !old.hidden) await _checkNameFree(name, old?.id);
     final isAmount = d.type == TrackerType.amount;
     final unit = d.unit?.trim() ?? '';
     if (isAmount && isOnlyNumber(unit)) {
-      throw InvalidValue(
+      bad(
         'A unit is a word, such as cup or ml. A number such as $unit goes '
         'under Usual amount.',
+        InputField.unit,
       );
     }
-    double? follow(double? v, double? before) =>
-        v == null || v != before ? v : convert(v, factor);
+    // One that was saved before is no reason to refuse another name.
+    if (isAmount && splitUnit(unit) != null && unit != old?.unit) {
+      bad(
+        'A unit is only a word, such as cup or ml. The number goes under '
+        'Usual amount.',
+        InputField.unit,
+      );
+    }
+    final each = splitUnit(old?.unit)?.amount;
+    double? follow(double? v, double? before) {
+      if (v == null || v != before || factor == 1) return v;
+      // With "250 ml" as the unit, a 250 can only have been meant in ml.
+      return convert(v, each != null && v >= each ? factor / each : factor);
+    }
+
     final usual = follow(d.usualAmount, old?.usualAmount);
     final goal = follow(d.goalValue, old?.goalValue);
     if (isAmount && usual != null) {
-      checkValue(TrackerType.amount, usual, null);
+      try {
+        checkValue(TrackerType.amount, usual, null);
+      } on InvalidValue catch (e) {
+        bad(e.message, InputField.usual);
+      }
     }
     if (isAmount && d.goalKind != null) {
       final zeroOk = d.goalKind == GoalKind.atMost;
@@ -366,7 +491,7 @@ class Repository {
           !goal.isFinite ||
           goal < 0 ||
           (goal == 0 && !zeroOk)) {
-        throw InvalidValue('Enter a number for the daily goal.');
+        bad('Enter a number for the daily goal.', InputField.goal);
       }
     }
     return TrackerDraft(
@@ -378,6 +503,7 @@ class Repository {
       goalValue: isAmount && d.goalKind != null ? goal : null,
       showOnToday: d.showOnToday,
       icon: d.icon,
+      dayRule: isAmount ? d.dayRule : null,
     );
   }
 
@@ -391,10 +517,33 @@ class Repository {
         throw InvalidValue(
           'You already have a tracker called ${t.name}. Rename one of them '
           'first.',
+          field: InputField.name,
         );
       }
     }
   }
+
+  /// How many entries each tracker has. One without any is not in here.
+  Stream<Map<String, int>> watchEntryCounts() {
+    final (id, count) = (db.entries.trackerId, countAll());
+    return (db.selectOnly(db.entries)
+          ..addColumns([id, count])
+          ..groupBy([id]))
+        .watch()
+        .map((rows) => {for (final r in rows) r.read(id)!: r.read(count)!});
+  }
+
+  /// The newest entry of a tracker, on whichever day.
+  Stream<Entry?> watchLastEntry(String trackerId) =>
+      (db.select(db.entries)
+            ..where((e) => e.trackerId.equals(trackerId))
+            ..orderBy([
+              (e) => OrderingTerm.desc(e.day),
+              (e) => OrderingTerm.desc(e.at),
+              (e) => OrderingTerm.desc(e.createdAt),
+            ])
+            ..limit(1))
+          .watchSingleOrNull();
 
   // Entries ----------------------------------------------------------------
 
@@ -492,18 +641,48 @@ class Repository {
     return Undoable(() => _putBack(old));
   });
 
-  Future<Undoable> deleteEntry(Entry entry) async {
-    await _remove(entry.id);
-    return Undoable(() => _putBack(entry));
-  }
+  /// Removes an entry, and keeps it for [keptFor] in case you want it back.
+  Future<Undoable> deleteEntry(Entry entry) => db.transaction(() async {
+    final now = await this.entry(entry.id);
+    final t = await tracker(entry.trackerId);
+    if (now == null || t == null) {
+      throw InvalidValue('This entry is no longer here.');
+    }
+    final deleted = DeletedEntry(
+      id: now.id,
+      trackerId: now.trackerId,
+      at: now.at,
+      offsetMinutes: now.offsetMinutes,
+      day: now.day,
+      number: now.number,
+      words: now.words,
+      note: now.note,
+      tags: now.tags,
+      createdAt: now.createdAt,
+      updatedAt: now.updatedAt,
+      type: t.type,
+      unit: t.unit,
+      deletedAt: _stamp(),
+    );
+    await _putInDeleted(deleted);
+    await _remove(now.id);
+    return Undoable(() => bringBackEntry(deleted));
+  });
+
+  /// Takes back an entry that was logged by mistake a moment ago. As with Undo,
+  /// there is nothing to keep.
+  Future<void> takeBackEntry(Entry entry) => _remove(entry.id);
 
   Future<void> _remove(String id) =>
       (db.delete(db.entries)..where((e) => e.id.equals(id))).go();
 
   /// Writes every column, empty ones too. Passing the entry itself would skip
   /// those, and leave a note that an undone edit had added.
-  Future<void> _putBack(Entry e) =>
-      db.into(db.entries).insertOnConflictUpdate(e.toCompanion(false));
+  Future<void> _putBack(Entry e) => db.transaction(() async {
+    await db.into(db.entries).insertOnConflictUpdate(e.toCompanion(false));
+    // So that it is never both here and deleted.
+    await _forget((d) => d.id.equals(e.id));
+  });
 
   /// The same for many, in one go.
   Future<void> _putBackAll(List<Entry> all) => db.batch(
@@ -511,6 +690,97 @@ class Repository {
       for (final e in all) e.toCompanion(false),
     ]),
   );
+
+  // Deleted entries ----------------------------------------------------------
+
+  /// How long a deleted entry can still come back.
+  static const keptFor = Duration(days: 1);
+
+  /// The entries of [day] that you deleted a short while ago, the last deleted
+  /// first.
+  Stream<List<DeletedEntry>> watchDeleted(LocalDay day) =>
+      (db.select(db.deletedEntries)
+            ..where((d) => d.day.equalsValue(day))
+            ..orderBy([
+              (d) => OrderingTerm.desc(d.deletedAt),
+              (d) => OrderingTerm(expression: d.id),
+            ]))
+          .watch();
+
+  /// When the next deleted entry goes for good, or null without any.
+  Stream<DateTime?> watchNextToForget() {
+    final first = db.deletedEntries.deletedAt.min();
+    return (db.selectOnly(db.deletedEntries)..addColumns([first]))
+        .map((r) => r.read(first))
+        .watchSingle()
+        .map(
+          (ms) => ms == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(
+                  ms,
+                  isUtc: true,
+                ).add(keptFor),
+        )
+        .distinct();
+  }
+
+  /// Removes for good what was deleted [keptFor] ago or longer.
+  Future<void> forgetDeleted() => _forget(
+    (d) => d.deletedAt.isSmallerOrEqualValue(
+      _stamp().subtract(keptFor).millisecondsSinceEpoch,
+    ),
+  );
+
+  Future<void> _forget(
+    Expression<bool> Function($DeletedEntriesTable d) which,
+  ) => (db.delete(db.deletedEntries)..where(which)).go();
+
+  /// Puts a deleted entry back as it was. Not when its tracker counts in
+  /// something else by now, as "250" for ml would then say 250 cups.
+  Future<Undoable> bringBackEntry(DeletedEntry deleted) =>
+      db.transaction(() async {
+        final d = await (db.select(
+          db.deletedEntries,
+        )..where((x) => x.id.equals(deleted.id))).getSingleOrNull();
+        final t = await tracker(deleted.trackerId);
+        if (d == null || t == null) {
+          throw InvalidValue('This entry is no longer here.');
+        }
+        if (!stillFits(d, t)) {
+          throw InvalidValue(
+            '${t.name} has been changed since, so this entry would say '
+            'something else.',
+          );
+        }
+        await _putBack(
+          Entry(
+            id: d.id,
+            trackerId: d.trackerId,
+            at: d.at,
+            offsetMinutes: d.offsetMinutes,
+            day: d.day,
+            number: d.number,
+            words: d.words,
+            note: d.note,
+            tags: d.tags,
+            createdAt: d.createdAt,
+            updatedAt: d.updatedAt,
+          ),
+        );
+        return Undoable(
+          () => db.transaction(() async {
+            await _remove(d.id);
+            await _putInDeleted(d);
+          }),
+        );
+      });
+
+  /// Whether [d] still means the same in [t] as when you deleted it.
+  static bool stillFits(DeletedEntry d, Tracker t) =>
+      d.type == t.type && sameUnit(d.unit, t.unit);
+
+  Future<void> _putInDeleted(DeletedEntry d) =>
+      db.into(db.deletedEntries).insertOnConflictUpdate(d.toCompanion(false));
 
   static String? _blankToNull(String? s) =>
       s == null || s.trim().isEmpty ? null : s.trim();
@@ -536,12 +806,7 @@ class Repository {
     String? words,
     List<String> tags = const [],
   }) => db.transaction(() async {
-    checkValue(tracker.type, number, words);
-    await _checkUnchanged(tracker);
-    if (label.trim().isEmpty) throw InvalidValue('Give the usual a name.');
-    if (label.trim().characters.length > 60) {
-      throw InvalidValue('Use a shorter name for the usual.');
-    }
+    await _checkUsual(tracker, label, number, words);
     final usual = Usual(
       id: newId(),
       trackerId: tracker.id,
@@ -551,17 +816,75 @@ class Repository {
       tags: _cleanTags(tags),
       createdAt: _stamp(),
     );
-    for (final u in await _usualsOf(tracker.id)) {
-      if (u.label == usual.label &&
-          u.number == usual.number &&
-          u.words == usual.words &&
-          '${u.tags}' == '${usual.tags}') {
-        return null;
-      }
-    }
+    if (await _hasSame(usual)) return null;
     await db.into(db.usuals).insert(usual);
     return usual;
   });
+
+  /// Gives a usual another name or value.
+  Future<Undoable> editUsual(
+    Usual old,
+    Tracker tracker, {
+    required String label,
+    double? number,
+    String? words,
+    List<String> tags = const [],
+  }) => db.transaction(() async {
+    await _checkUsual(tracker, label, number, words);
+    final changed = old.copyWith(
+      label: label.trim(),
+      number: Value(number),
+      words: Value(words?.trim()),
+      tags: _cleanTags(tags),
+    );
+    if (await _hasSame(changed)) {
+      throw InvalidValue(
+        'You already have a usual like this.',
+        field: InputField.usualName,
+      );
+    }
+    if (!await db.update(db.usuals).replace(changed)) {
+      throw InvalidValue('This usual is no longer here, so nothing was saved.');
+    }
+    return Undoable(
+      () => db.transaction(() async {
+        // Its number was for the unit of then.
+        await _checkUnchanged(tracker);
+        await _putBackUsual(old);
+      }),
+    );
+  });
+
+  Future<void> _checkUsual(
+    Tracker tracker,
+    String label,
+    double? number,
+    String? words,
+  ) async {
+    checkValue(tracker.type, number, words);
+    await _checkUnchanged(tracker);
+    final length = label.trim().characters.length;
+    if (length == 0) {
+      throw InvalidValue('Give the usual a name.', field: InputField.usualName);
+    }
+    if (length > 60) {
+      throw InvalidValue(
+        'Use a shorter name for the usual.',
+        field: InputField.usualName,
+      );
+    }
+  }
+
+  /// Whether another usual of the same tracker says exactly what [usual] does.
+  Future<bool> _hasSame(Usual usual) async =>
+      (await _usualsOf(usual.trackerId)).any(
+        (u) =>
+            u.id != usual.id &&
+            u.label == usual.label &&
+            u.number == usual.number &&
+            u.words == usual.words &&
+            '${u.tags}' == '${usual.tags}',
+      );
 
   Future<List<Usual>> _usualsOf(String trackerId) =>
       (_usualsInOrder()..where((u) => u.trackerId.equals(trackerId))).get();
@@ -596,10 +919,13 @@ class Repository {
   static const _lastBackup = 'last_backup_at';
   static const _seeded = 'starters_added';
 
-  Stream<DateTime?> watchLastBackup() =>
-      (db.select(db.settings)..where((s) => s.key.equals(_lastBackup)))
-          .watchSingleOrNull()
-          .map((s) => s == null ? null : DateTime.parse(s.value));
+  Stream<DateTime?> watchLastBackup() => _backupDate().watchSingleOrNull();
+  Future<DateTime?> lastBackup() => _backupDate().getSingleOrNull();
+
+  Selectable<DateTime?> _backupDate() =>
+      (db.select(db.settings)..where((s) => s.key.equals(_lastBackup))).map(
+        (s) => DateTime.parse(s.value),
+      );
 
   /// When the oldest thing still here that only a backup can bring back was
   /// saved, or null when there is none.

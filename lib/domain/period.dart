@@ -22,8 +22,8 @@ import 'units.dart';
 //
 // - A day without an entry is not a zero. Averages go by the days that have a
 //   value, and say how many those are.
-// - Today isn't over. Whatever still grows during the day (everything you log,
-//   steps, workouts) counts up to yesterday, and today gets a line of its own.
+// - Today isn't over. Whatever still grows during the day (everything you log
+//   except readings such as your weight, steps, workouts) counts up to yesterday, and today gets a line of its own.
 //   The night and the resting heart rate of today are final, so they count.
 // - An unfinished period is compared with as many days at the start of the one
 //   before. It is called higher or lower only by the test that Trends uses.
@@ -170,7 +170,7 @@ class PeriodSummary {
          health: health,
        ) {
     for (final d in doses) {
-      (_doses[d.day] ??= []).add(d);
+      if (!d.asNeeded) (_doses[d.day] ??= []).add(d);
     }
   }
 
@@ -299,8 +299,10 @@ class PeriodSummary {
 
   // The sentence on top --------------------------------------------------------
 
-  /// The most useful true thing: a clear change, else a goal you mostly
-  /// reached, else your sleep, else how much you logged.
+  /// What stood out most: the clearest change, else a goal you reached on more
+  /// days than before, else the figure that differs most from before, as two
+  /// plain numbers, else nothing special. That is your sleep, or how much you
+  /// logged. A goal you always reach would be the same news every time.
   late final String headline = _headline();
 
   String _headline() {
@@ -315,34 +317,41 @@ class PeriodSummary {
       ...ofHealth,
       ...ofTrackers,
     ].whereType<AverageFigure>().toList();
-    for (final f in averages) {
-      if (f.change case final change?) {
-        final whole = isOver || f._counted.length >= _before.length;
-        final than =
-            ' than ${whole ? '' : 'in the same days of '}the $word before';
-        return switch (f.metric) {
-          HealthTrend(metric: DayMetric.asleepMinutes) =>
-            'You slept $change a night$than',
-          HealthTrend(metric: DayMetric.steps) =>
-            'Your steps were $change a day$than',
-          HealthTrend() =>
-            'Your ${lowerFirst(f.metric.label)} was $change$than',
-          _ => '${f.name} was $change on an average ${f._day}$than',
-        };
-      }
-    }
-    final goals = [
+    final changed = _most([
       for (final f in averages)
-        if (f.goalDays case (final reached, final of)?
-            when of >= 3 && reached * 2 >= of)
-          (name: f.name, atMost: f._isAtMost, reached: reached, of: of),
-    ]..sort((a, b) => (b.reached * a.of).compareTo(a.reached * b.of));
-    if (goals.firstOrNull case final g?) {
+        if (f.change != null) (f, f._comparison.strength),
+    ]);
+    if (changed case final f?) {
+      final than = ' than ${_daysBefore(f)}';
+      return switch (f.metric) {
+        HealthTrend(metric: DayMetric.asleepMinutes) =>
+          'You slept ${f.change} a night$than',
+        HealthTrend(metric: DayMetric.steps) =>
+          'Your steps were ${f.change} a day$than',
+        HealthTrend() =>
+          'Your ${lowerFirst(f.metric.label)} was ${f.change}$than',
+        _ => '${f.name} was ${f.change} on an average ${f._day}$than',
+      };
+    }
+    final goal = _most([
+      for (final f in averages)
+        if (_goalNews(f) case final more?) (f, more),
+    ]);
+    if (goal case final f?) {
+      final (reached, of) = f.goalDays!;
+      final g = (name: f.name, atMost: f._isAtMost, reached: reached, of: of);
       final days = g.reached == g.of
           ? 'all ${g.of} days'
           : '${g.reached} of the ${g.of} days';
       return 'You ${g.atMost ? 'stayed within' : 'reached'} your '
           '${lowerFirst(g.name)} goal on $days you logged it';
+    }
+    final unusual = _most([
+      for (final f in averages)
+        if (f._isUnusual) (f, f._comparison.unusualness),
+    ]);
+    if (unusual case final f?) {
+      return '${f._sentence}, ${f._thenBrief} ${_daysBefore(f)}';
     }
     if (_sleep._now.count >= 3) {
       return 'You slept ${_sleep.big.$1} a night on average';
@@ -354,6 +363,36 @@ class PeriodSummary {
     }
     return '${countOf(_things, 'thing')} logged on '
         '${countOf(_daysLogged, 'day')}$now';
+  }
+
+  /// "the week before", or "in the same days of the week before".
+  String _daysBefore(Figure f) {
+    final whole = isOver || f._counted.length >= _before.length;
+    return '${whole ? '' : 'in the same days of '}the ${period.kind.word} before';
+  }
+
+  /// The one with the largest number. Of equal ones the first.
+  static AverageFigure? _most(List<(AverageFigure, double)> of) {
+    (AverageFigure, double)? most;
+    for (final x in of) {
+      if (most == null || x.$2 > most.$2) most = x;
+    }
+    return most?.$1;
+  }
+
+  /// How much more often than in the period before you reached the goal of [f],
+  /// as a share of the days. Null unless you mostly did, and on at least two
+  /// days more. Without days to compare with, any goal is news.
+  static double? _goalNews(AverageFigure f) {
+    if (f.goalDays case (final reached, final of)?
+        when of >= 3 && reached * 2 >= of) {
+      final share = reached / of;
+      final (was, days) = f._goalDaysIn(f._then);
+      if (days == 0) return share;
+      final more = share - was / days;
+      return reached >= was + 2 && more > 0 ? more : null;
+    }
+    return null;
   }
 
   /// Says which days the figures in [shown] cover, while today isn't over.
@@ -752,6 +791,33 @@ class AverageFigure extends Figure {
   );
   Group get _now => _comparison.after;
 
+  /// Whether the headline may show both averages side by side, without calling
+  /// it a change.
+  bool get _isUnusual {
+    if (!_comparison.isUnusual(atLeast: 3)) return false;
+    // Two cups on each of five days are not two cups on each of two.
+    if (_isAmount && !_isFair(_answers)) return false;
+    final (a, b) = (_comparison.before.average!, _now.average!);
+    // A pulse of 60 and one of 61 look the same to anyone.
+    if (health == DayMetric.restingHeartRate) {
+      return (a.round() - b.round()).abs() > 1;
+    }
+    return metric.describeChange(a, b) != null;
+  }
+
+  /// "13,300 steps a day", "Coffee: 2.4 cups a day".
+  String get _sentence {
+    final (big, small) = _big;
+    return switch (health) {
+      DayMetric.steps => '$big steps $small',
+      DayMetric.asleepMinutes => '$big of sleep $small',
+      _ => ['${metric.label}: $big', ?small].join(' '),
+    };
+  }
+
+  /// The average before, as short as it can be beside the one of now.
+  String get _thenBrief => _brief(_comparison.before.average!, _now.average);
+
   /// "38 min longer", or null unless it is a clear change.
   late final String? change = () {
     final (a, b) = (_comparison.before.average, _now.average);
@@ -770,7 +836,7 @@ class AverageFigure extends Figure {
       DayMetric.asleepMinutes => (_brief(average, beside), 'a night'),
       DayMetric.restingHeartRate => (metric.format(average, beside), null),
       _ when _isRating => (_brief(average, beside), 'of 5'),
-      _ when _isAmount && isReading(tracker!.unit) => (
+      _ when _isAmount && showsLatest(tracker!) => (
         metric.format(average, beside),
         'on average',
       ),
@@ -792,13 +858,16 @@ class AverageFigure extends Figure {
   /// On how many of the days you logged it you kept to the goal.
   late final (int, int)? goalDays = goal == null || _now.count == 0
       ? null
-      : (
-          _counted.where((d) {
-            final s = d.trackers[tracker!.id];
-            return s != null && (s.stillToGo ?? s.overBy) == 0;
-          }).length,
-          _now.count,
-        );
+      : _goalDaysIn(_counted);
+
+  /// How many of these [days] met the goal, of those with an entry.
+  (int, int) _goalDaysIn(List<DailySummary> days) {
+    final logged = [for (final d in days) ?d.trackers[tracker!.id]];
+    return (
+      logged.where((s) => (s.stillToGo ?? s.overBy) == 0).length,
+      logged.length,
+    );
+  }
 
   /// How many days could have a value.
   late final int _possible = tracker == null
@@ -848,12 +917,11 @@ class AverageFigure extends Figure {
 
   @override
   String get _before {
-    final then = _comparison.before;
     // Two cups on each of five days are not two cups on each of two.
     final days = _isAmount && _now.count > 0 && !_isFair(_answers)
-        ? ' on ${countOf(then.count, 'day')}'
+        ? ' on ${countOf(_comparison.before.count, 'day')}'
         : '';
-    return '${_brief(then.average!, _now.average)}$days'
+    return '$_thenBrief$days'
         '${change == null ? '' : ', a clear change'}';
   }
 }
@@ -1148,8 +1216,8 @@ extension on PeriodSummary {
 /// [known] ones, and then it says why there are fewer than [all]. Neither are
 /// those after you deleted it, which its name says already.
 String _onDays(int n, int known, int all, Tracker t) =>
-    '${known < all && !t.hidden ? 'New: on' : 'On'} $n of '
-    '${countOf(known, 'day')}';
+    'On $n of ${countOf(known, 'day')}'
+    '${known < all && !t.hidden ? ' since you added it' : ''}';
 
 /// "7:05" for 7 hours and 5 minutes.
 String shortMinutes(double minutes) {

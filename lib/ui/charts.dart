@@ -1,12 +1,13 @@
 import 'dart:math';
 
 import 'package:fl_chart/fl_chart.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/health.dart';
 import '../domain/metrics.dart';
+import '../domain/score.dart';
 import '../domain/sleep.dart';
-import '../domain/tracker_type.dart';
 import '../domain/trends.dart';
 import 'common.dart';
 import 'theme.dart';
@@ -265,8 +266,11 @@ class LabelledBar extends StatelessWidget {
   return (low: from, high: to, step: step);
 }
 
-/// One metric day by day. The line stops where a day is missing.
-class TrendChart extends StatelessWidget {
+/// One number day by day, or week by week. The line stops where there is none.
+///
+/// A tap picks the nearest day, and sliding sideways goes on to others. Up and
+/// down is left to the page. A screen reader steps from day to day.
+class TrendChart extends StatefulWidget {
   const TrendChart(this.trend, {super.key, required this.hue, this.normal});
   final Trend trend;
   final Hue hue;
@@ -275,28 +279,64 @@ class TrendChart extends StatelessWidget {
   final NormalRange? normal;
 
   @override
+  State<TrendChart> createState() => _TrendChartState();
+}
+
+class _TrendChartState extends State<TrendChart> {
+  /// The place of the picked point in [Trend.points].
+  int? _picked;
+
+  static double _x(TrendPoint p) => (p.from + p.to) / 2;
+
+  String _say(TrendPoint point) {
+    final Trend(:days, :metric) = widget.trend;
+    final now = days.last.day.date;
+    final to = formatDate(days[point.to].day.date, now: now);
+    if (widget.trend.isWeekly) {
+      return 'Week to $to: ${metric.format(point.value)}, from '
+          '${countOf(point.count, 'day')}';
+    }
+    return '$to: ${metric.isYesNo ? (point.value == 1 ? 'Yes' : 'No') : metric.format(point.value)}';
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final p = Palette.of(context);
     final small = theme.textTheme.bodySmall!;
-    final line = p[hue].deep;
+    final line = p[widget.hue].deep;
+    final (trend, normal) = (widget.trend, widget.normal);
     final m = trend.metric;
-    final values = trend.values;
-    final known = values.nonNulls;
-    final onChart = [...known, ?normal?.low, ?normal?.high];
+    final known = trend.values.nonNulls;
+    final points = trend.points;
+    final places = [
+      for (final (i, x) in points.indexed)
+        if (x != null) i,
+    ];
+    // A new entry elsewhere can have taken it away.
+    final picked = places.contains(_picked) ? _picked : null;
     final now = trend.days.last.day.date;
+    final lastX = max(1, trend.days.length - 1);
+
+    double widthOf(String text) {
+      final t = TextPainter(
+        text: TextSpan(text: text, style: small),
+        textDirection: TextDirection.ltr,
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout();
+      final width = t.width;
+      t.dispose();
+      return width;
+    }
 
     // Fewer lines when the numbers beside them are large.
     final parts = largeText(context) ? 2 : 4;
     final axis = switch (m) {
-      TrackerTrend(isYesNo: true) => (low: 0.0, high: 1.0, step: 1.0),
-      TrackerTrend(:final tracker) when tracker.type == TrackerType.rating => (
-        low: 1.0,
-        high: 5.0,
-        step: 1.0,
-      ),
+      _ when m.isYesNo => (low: 0.0, high: 1.0, step: 1.0),
+      _ when m.isRating => (low: 1.0, high: 5.0, step: 1.0),
+      ScoreTrend() => (low: 0.0, high: 100.0, step: 100 / parts),
       HealthTrend(:final metric) => axisFor(
-        onChart,
+        [...known, ?normal?.low, ?normal?.high],
         minutes: metric.unit == 'min',
         parts: parts,
       ),
@@ -305,165 +345,264 @@ class TrendChart extends StatelessWidget {
     // As wide as the widest number needs, at any text size.
     var side = 0.0;
     for (var v = axis.low; v <= axis.high + axis.step / 2; v += axis.step) {
-      final t = TextPainter(
-        text: TextSpan(text: m.formatAxis(v), style: small),
-        textDirection: TextDirection.ltr,
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      side = max(side, t.width);
-      t.dispose();
+      side = max(side, widthOf(m.formatAxis(v)));
     }
+    side += 10;
 
-    final last = values.lastIndexWhere((v) => v != null);
     bool alone(int i) =>
-        (i == 0 || values[i - 1] == null) &&
-        (i == values.length - 1 || values[i + 1] == null);
+        (i == 0 || points[i - 1] == null) &&
+        (i == points.length - 1 || points[i + 1] == null);
+    final dots = {
+      for (final i in places)
+        if (m.isYesNo ||
+            trend.isWeekly ||
+            points.length <= 7 ||
+            i == places.last ||
+            i == picked ||
+            alone(i))
+          _x(points[i]!),
+    };
     String day(int i) => formatDate(trend.days[i].day.date, now: now);
+    final at = places.indexOf(picked ?? places.last);
+    String? sayNext(int by) => places.elementAtOrNull(at + by) == null
+        ? null
+        : _say(points[places[at + by]]!);
+    void step(int by) => setState(() => _picked = places[at + by]);
 
-    return Semantics(
-      container: true,
-      label:
-          '${m.label} from ${day(0)} to ${day(values.length - 1)}. '
-          '${trend.averageText}. Lowest ${m.format(known.reduce(min))}, '
-          'highest ${m.format(known.reduce(max))}, '
-          'latest ${m.format(values[last]!)} on ${day(last)}.',
-      excludeSemantics: true,
-      child: Column(
-        children: [
-          SizedBox(
-            height: 180,
-            child: LineChart(
-              duration: Duration.zero,
-              LineChartData(
-                minX: 0,
-                maxX: max(1, values.length - 1),
-                minY: axis.low,
-                maxY: axis.high,
-                borderData: FlBorderData(show: false),
-                gridData: FlGridData(
-                  drawVerticalLine: false,
-                  horizontalInterval: axis.step,
-                  getDrawingHorizontalLine: (_) =>
-                      FlLine(color: p.line, strokeWidth: 1),
-                ),
-                titlesData: FlTitlesData(
-                  topTitles: const AxisTitles(),
-                  rightTitles: const AxisTitles(),
-                  bottomTitles: const AxisTitles(),
-                  leftTitles: AxisTitles(
-                    sideTitles: SideTitles(
-                      showTitles: true,
-                      reservedSize: side + 10,
-                      interval: axis.step,
-                      getTitlesWidget: (v, _) => Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(m.formatAxis(v), style: small),
-                      ),
-                    ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final width = box.maxWidth - side;
+        final marks = _marksThatFit(trend, side, width, lastX, widthOf);
+        void pick(Offset touched) {
+          final x = (touched.dx - side) / width * lastX;
+          double off(int i) => (_x(points[i]!) - x).abs();
+          setState(
+            () => _picked = places.reduce((a, b) => off(b) < off(a) ? b : a),
+          );
+        }
+
+        return Semantics(
+          container: true,
+          excludeSemantics: true,
+          label:
+              '${m.label} from ${day(0)} to ${day(trend.days.length - 1)}. '
+              '${trend.averageText}. Lowest ${m.format(known.reduce(min))}, '
+              'highest ${m.format(known.reduce(max))}.',
+          value: _say(points[places[at]]!),
+          increasedValue: at < places.length - 1 ? sayNext(1) : null,
+          decreasedValue: at > 0 ? sayNext(-1) : null,
+          onIncrease: at < places.length - 1 ? () => step(1) : null,
+          onDecrease: at > 0 ? () => step(-1) : null,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Both take their room, so that a tap moves nothing.
+              IndexedStack(
+                index: picked == null ? 0 : 1,
+                children: [
+                  Text(
+                    'Tap or slide to read a '
+                    '${trend.isWeekly ? 'week' : 'day'}.',
+                    style: small,
                   ),
-                ),
-                rangeAnnotations: RangeAnnotations(
-                  horizontalRangeAnnotations: [
-                    if (normal case final n?)
-                      HorizontalRangeAnnotation(
-                        y1: n.low,
-                        y2: n.high,
-                        color: p[hue].pale,
-                      ),
-                  ],
-                ),
-                extraLinesData: ExtraLinesData(
-                  extraLinesOnTop: false,
-                  horizontalLines: [
-                    if (!m.isYesNo)
-                      HorizontalLine(
-                        y: trend.average!,
-                        color: p.soft,
-                        strokeWidth: 1.5,
-                        dashArray: const [6, 4],
-                      ),
-                  ],
-                ),
-                lineTouchData: LineTouchData(
-                  getTouchedSpotIndicator: (bar, spots) => [
-                    for (final _ in spots)
-                      TouchedSpotIndicatorData(
-                        FlLine(color: p.edge, strokeWidth: 1),
-                        FlDotData(getDotPainter: (_, _, _, _) => _dot(line, p)),
-                      ),
-                  ],
-                  touchTooltipData: LineTouchTooltipData(
-                    fitInsideHorizontally: true,
-                    fitInsideVertically: true,
-                    maxContentWidth: 200,
-                    getTooltipColor: (_) => p.tint,
-                    getTooltipItems: (spots) => [
-                      for (final s in spots)
-                        LineTooltipItem(
-                          '${day(s.x.round())}\n',
-                          small.copyWith(color: p.softOnTint),
-                          children: [
-                            TextSpan(
-                              text: m.isYesNo
-                                  ? (s.y == 1 ? 'Yes' : 'No')
-                                  : m.format(s.y),
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                color: theme.colorScheme.onSurface,
+                  Text(
+                    _say(points[picked ?? places.last]!),
+                    style: theme.textTheme.titleMedium!.copyWith(fontSize: 16),
+                  ),
+                ],
+              ),
+              // Half of the topmost number stands out above the chart.
+              SizedBox(height: 4 + MediaQuery.textScalerOf(context).scale(8)),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTapUp: (d) => pick(d.localPosition),
+                onHorizontalDragStart: (d) => pick(d.localPosition),
+                onHorizontalDragUpdate: (d) => pick(d.localPosition),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 180,
+                      child: LineChart(
+                        duration: Duration.zero,
+                        LineChartData(
+                          minX: 0,
+                          maxX: lastX.toDouble(),
+                          minY: axis.low,
+                          maxY: axis.high,
+                          borderData: FlBorderData(show: false),
+                          // Its own bubble goes away with the finger.
+                          lineTouchData: const LineTouchData(enabled: false),
+                          gridData: FlGridData(
+                            drawVerticalLine: false,
+                            horizontalInterval: axis.step,
+                            getDrawingHorizontalLine: (_) =>
+                                FlLine(color: p.line, strokeWidth: 1),
+                          ),
+                          titlesData: FlTitlesData(
+                            topTitles: const AxisTitles(),
+                            rightTitles: const AxisTitles(),
+                            bottomTitles: const AxisTitles(),
+                            leftTitles: AxisTitles(
+                              sideTitles: SideTitles(
+                                showTitles: true,
+                                reservedSize: side,
+                                interval: axis.step,
+                                getTitlesWidget: (v, _) => Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Text(m.formatAxis(v), style: small),
+                                ),
+                              ),
+                            ),
+                          ),
+                          rangeAnnotations: RangeAnnotations(
+                            horizontalRangeAnnotations: [
+                              if (normal case final n?)
+                                HorizontalRangeAnnotation(
+                                  y1: n.low,
+                                  y2: n.high,
+                                  color: p[widget.hue].pale,
+                                ),
+                            ],
+                          ),
+                          extraLinesData: ExtraLinesData(
+                            extraLinesOnTop: false,
+                            horizontalLines: [
+                              if (!m.isYesNo)
+                                HorizontalLine(
+                                  y: trend.average!,
+                                  color: p.soft,
+                                  strokeWidth: 1.5,
+                                  dashArray: const [6, 4],
+                                ),
+                            ],
+                            verticalLines: [
+                              for (final mark in marks)
+                                VerticalLine(
+                                  x: mark.day.toDouble(),
+                                  color: p.line,
+                                  strokeWidth: 1,
+                                ),
+                              if (picked != null)
+                                VerticalLine(
+                                  x: _x(points[picked]!),
+                                  color: p.soft,
+                                  strokeWidth: 1.5,
+                                ),
+                            ],
+                          ),
+                          lineBarsData: [
+                            LineChartBarData(
+                              spots: [
+                                for (final x in points)
+                                  x == null
+                                      ? FlSpot.nullSpot
+                                      : FlSpot(_x(x), x.value),
+                              ],
+                              color: line,
+                              // Between a yes and a no there is nothing to
+                              // join.
+                              barWidth: m.isYesNo ? 0 : 2.5,
+                              isStrokeCapRound: true,
+                              isStrokeJoinRound: true,
+                              dotData: FlDotData(
+                                checkToShowDot: (s, _) => dots.contains(s.x),
+                                getDotPainter: (_, _, _, i) =>
+                                    FlDotCirclePainter(
+                                      radius: i == picked ? 7 : 4.5,
+                                      color: line,
+                                      strokeWidth: 2,
+                                      strokeColor: p.card,
+                                    ),
                               ),
                             ),
                           ],
                         ),
-                    ],
-                  ),
-                ),
-                lineBarsData: [
-                  LineChartBarData(
-                    spots: [
-                      for (final (i, v) in values.indexed)
-                        v == null ? FlSpot.nullSpot : FlSpot(i.toDouble(), v),
-                    ],
-                    color: line,
-                    // Between a yes and a no there is nothing to join.
-                    barWidth: m.isYesNo ? 0 : 2.5,
-                    isStrokeCapRound: true,
-                    isStrokeJoinRound: true,
-                    dotData: FlDotData(
-                      checkToShowDot: (s, _) {
-                        final i = s.x.round();
-                        return m.isYesNo ||
-                            values.length <= 7 ||
-                            i == last ||
-                            alone(i);
-                      },
-                      getDotPainter: (s, _, _, _) => _dot(line, p),
+                      ),
                     ),
-                  ),
-                ],
+                    // And so does half of the lowest one below it.
+                    SizedBox(
+                      height: MediaQuery.textScalerOf(context).scale(8) - 4,
+                    ),
+                    Stack(
+                      children: [
+                        // As high as one line, and as wide as the chart.
+                        SizedBox(
+                          width: double.infinity,
+                          child: Text('', style: small),
+                        ),
+                        for (final mark in marks)
+                          Padding(
+                            padding: EdgeInsets.only(left: mark.left),
+                            child: Text(
+                              mark.text,
+                              style: small,
+                              maxLines: 1,
+                              softWrap: false,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Padding(
-            padding: EdgeInsets.only(left: side + 10),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                for (final i in [0, if (values.length > 1) values.length - 1])
-                  Flexible(child: Text(day(i), style: small)),
-              ],
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  static FlDotPainter _dot(Color colour, Palette p) => FlDotCirclePainter(
-    radius: 4.5,
-    color: colour,
-    strokeWidth: 2,
-    strokeColor: p.card,
-  );
+  /// Days to name below the chart, and how far from its left side: months when
+  /// it is long, else days a week apart, or each day of a week. Only as many as
+  /// have room side by side.
+  static List<({int day, String text, double left, double width})>
+  _marksThatFit(
+    Trend trend,
+    double side,
+    double width,
+    int lastX,
+    double Function(String) widthOf,
+  ) {
+    final days = trend.days;
+    final (isLong, isWeek) = (days.length > 60, days.length <= 7);
+    final format = DateFormat(
+      isLong
+          ? 'MMM'
+          : isWeek
+          ? 'EEE'
+          : 'd MMM',
+    );
+    ({int day, String text, double left, double width}) mark(int i) {
+      final text = format.format(days[i].day.date);
+      final own = widthOf(text);
+      final left = side + i / lastX * width - own / 2;
+      return (
+        day: i,
+        text: text,
+        left: left.clamp(0, max(0, side + width - own)).toDouble(),
+        width: own,
+      );
+    }
+
+    final all = [
+      for (final (i, d) in days.indexed)
+        if (isLong
+            ? d.day.date.day == 1
+            : isWeek || (days.length - 1 - i) % 7 == 0)
+          mark(i),
+    ];
+    for (var every = 1; ; every++) {
+      final some = [
+        for (final (i, x) in all.indexed)
+          if ((all.length - 1 - i) % every == 0) x,
+      ];
+      var fits = true;
+      for (var i = 1; i < some.length; i++) {
+        fits &= some[i - 1].left + some[i - 1].width + 4 <= some[i].left;
+      }
+      if (fits) return some;
+    }
+  }
 }
 
 /// A line of text about a chart, with [mark] as its key.

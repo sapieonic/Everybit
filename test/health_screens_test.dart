@@ -9,6 +9,7 @@ import 'package:everybit/ui/health_privacy.dart';
 import 'package:everybit/ui/health_providers.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -458,6 +459,128 @@ void main() {
     await expectRow(tester, 'Steps', 'Today, 10:05');
   });
 
+  testWidgets('Today says that no Fitbit data has come, until some has', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, find.text('Today'));
+    final silent = find.text('No Fitbit data yet');
+    // The way to connect says enough.
+    expect(silent, findsNothing);
+    await tap(tester, find.textContaining('Connect your Fitbit'));
+    await tap(tester, button('Continue to Health Connect'));
+    // It can't know whether anything is coming.
+    expect(find.textContaining('on its way'), findsNothing);
+    expect(
+      find.text('Connected. Looking for your Fitbit data…'),
+      findsOneWidget,
+    );
+    expect(silent, findsOneWidget);
+    await tap(tester, silent);
+    expect(find.text('Your data'), findsOneWidget);
+    await show(tester, find.text('Nothing from Google Health yet'));
+    await show(tester, find.textContaining('Partner apps'));
+
+    // Steps of the phone itself are not from the Fitbit.
+    source.put(walk('phone', app: phoneItself));
+    await show(tester, button('Sync now'));
+    await tap(tester, button('Sync now'));
+    await tap(tester, find.text('Today'));
+    expect(silent, findsOneWidget);
+
+    source.put(walk('a'));
+    await tap(tester, find.text('Data'));
+    await show(tester, button('Sync now'));
+    await tap(tester, button('Sync now'));
+    await tap(tester, find.text('Today'));
+    expect(silent, findsNothing);
+    // Data came once, so the set-up works.
+    source.delete('a');
+    await tap(tester, find.text('Data'));
+    await show(tester, button('Sync now'));
+    await tap(tester, button('Sync now'));
+    await tap(tester, find.text('Today'));
+    expect(silent, findsNothing);
+  });
+
+  testWidgets('Today doesn’t say so while it still looks at older days', (
+    tester,
+  ) async {
+    // Not worn for the last ten days.
+    source.put(walk('a', day: 10));
+    final gate = Completer<void>();
+    var steps = 0;
+    source.before = (call) async {
+      if (call == 'read steps' && ++steps > 1) await gate.future;
+    };
+    await start(tester);
+    await tap(tester, find.text('Today'));
+    final silent = find.text('No Fitbit data yet');
+    await tester.tap(find.textContaining('Connect your Fitbit'));
+    await tester.pumpAndSettle();
+    await tester.tap(button('Continue to Health Connect'));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(silent, findsNothing, reason: '$i');
+    }
+    expect(steps, 2);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect((await store.connection())!.seen, contains(googleHealthApp));
+    expect(silent, findsNothing);
+  });
+
+  testWidgets('a change of source that was interrupted says to choose again', (
+    tester,
+  ) async {
+    source.put(walk('a'));
+    source.put(walk('phone', app: phoneItself));
+    await start(tester, connected: true);
+    await tap(tester, find.text('Use another app’s data'));
+    await tap(tester, find.text('This phone’s step counter'));
+    source.before = (_) async =>
+        throw const HealthSourceException(HealthTrouble.busy);
+    await tap(tester, button('Use this app'));
+    expect(find.textContaining('The change didn’t finish'), findsOneWidget);
+    expect(find.textContaining('carries on'), findsNothing);
+    expect(find.textContaining('last sync'), findsNothing);
+    // The app is still chosen, so one tap is enough.
+    source.before = null;
+    await tap(tester, button('Use this app'));
+    expect((await store.connection())!.app, phoneItself);
+  });
+
+  testWidgets('a change of source can be cancelled while it reads', (
+    tester,
+  ) async {
+    source.put(walk('a'));
+    source.put(walk('phone', app: phoneItself));
+    await start(tester, connected: true);
+    for (final cancel in [
+      () => tester.tap(find.text('Cancel')),
+      tester.binding.handlePopRoute,
+    ]) {
+      await tap(tester, find.text('Use another app’s data'));
+      await tap(tester, find.text('This phone’s step counter'));
+      final gate = Completer<void>();
+      source.before = (call) async {
+        if (call == 'read steps') await gate.future;
+      };
+      await tester.tap(button('Use this app'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await cancel();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byType(AlertDialog), findsNothing);
+      gate.complete();
+      source.before = null;
+      await tester.pumpAndSettle();
+      expect((await store.connection())!.app, googleHealthApp);
+      await expectRow(tester, 'Steps', 'Today, 10:05');
+    }
+  });
+
   testWidgets('what happens to the data is a page of its own', (tester) async {
     await start(tester);
     await tap(tester, find.text('Connect'));
@@ -473,6 +596,13 @@ void main() {
     await start(tester, small: true);
     await tap(tester, find.text('Connect'));
     await tap(tester, find.text('What happens to my data?'));
+    final title = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.text('Your health data'),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(title.didExceedMaxLines, isFalse);
     await show(tester, find.text('You stay in charge'));
     await tester.pageBack();
     await tester.pumpAndSettle();

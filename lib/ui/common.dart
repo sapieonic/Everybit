@@ -1,11 +1,12 @@
 import 'dart:math';
 
 import 'package:intl/intl.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/medicine.dart';
 import '../domain/period.dart';
 import '../domain/tracker_type.dart';
 import 'theme.dart';
@@ -13,8 +14,10 @@ import 'theme.dart';
 export '../domain/quick_items.dart' show shorten;
 
 String formatTime(BuildContext context, DateTime wall) =>
-    DateFormat(MediaQuery.alwaysUse24HourFormatOf(context) ? 'HH:mm' : 'h:mm a')
-        .format(wall);
+    writeTime(wall, hours24: MediaQuery.alwaysUse24HourFormatOf(context));
+
+String formatClock(BuildContext context, ClockTime t) =>
+    formatTime(context, DateTime.utc(2000, 1, 1, t.hour, t.minute));
 
 /// "16:00" or "4 pm", short enough to sit under the day line.
 String formatHour(BuildContext context, int hour) {
@@ -35,6 +38,17 @@ String dayName(LocalDay day, LocalDay today) => switch (today.daysSince(day)) {
   1 => 'Yesterday',
   _ => formatDate(day.date, now: today.date),
 };
+
+/// "Today, Sat 26 Dec" or "Thu 24 Dec".
+String dayNameAndDate(LocalDay day, LocalDay today) {
+  final name = dayName(day, today);
+  final date = formatDate(day.date, now: today.date);
+  return name == date ? date : '$name, $date';
+}
+
+/// "1 entry" or "1,250 entries".
+String counted(int n, String one, String many) =>
+    '${NumberFormat('#,##0', 'en').format(n)} ${n == 1 ? one : many}';
 
 /// Added to a message when the entry is not for the current day.
 String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
@@ -124,9 +138,9 @@ const _tightest = 1.3;
 Widget tightText(Widget child) =>
     MediaQuery.withClampedTextScaling(maxScaleFactor: _tightest, child: child);
 
-/// The keyboard for an amount with decimals, and what may be typed there.
+/// The keyboard for an amount with decimals. It holds nothing back: a field that
+/// drops the sign of "120/80" shows another number than you meant.
 const decimalPad = TextInputType.numberWithOptions(decimal: true);
-final decimalInput = FilteringTextInputFormatter.allow(RegExp('[0-9.,]'));
 
 /// A page on its side or on a large screen: no wider than reads well, and in the
 /// middle.
@@ -202,37 +216,129 @@ class FittedTitle extends StatelessWidget {
 /// A name that may take several lines, made smaller only when a word of it
 /// would otherwise be broken in two, which happens with large text. A word that
 /// would get too small to read is broken after all.
-///
-/// It can't be used where something asks for its height in advance, such as in
-/// an [IntrinsicHeight].
 class WholeWords extends StatelessWidget {
-  const WholeWords(this.text, {super.key, required this.style});
+  const WholeWords(this.text, {super.key, required this.style, this.maxLines});
   final String text;
   final TextStyle? style;
 
+  /// What is too long for these ends in "…".
+  final int? maxLines;
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) {
-      final style = DefaultTextStyle.of(context).style.merge(this.style);
-      final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
-        textDirection: Directionality.of(context),
-        textScaler: MediaQuery.textScalerOf(context),
-      )..layout();
-      final widest = painter.minIntrinsicWidth;
-      painter.dispose();
-      final size = style.fontSize ?? 14;
-      return Text(
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style.merge(this.style);
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+    )..layout();
+    final widest = painter.minIntrinsicWidth;
+    painter.dispose();
+    return _ShrinkToFit(
+      widest: widest,
+      child: Text(
         text,
-        // A little less than fits, as text sizes don't scale evenly.
-        style: widest <= box.maxWidth
-            ? style
-            : style.copyWith(
-                fontSize: size * max(.6, box.maxWidth / widest * .97),
-              ),
+        style: style,
+        maxLines: maxLines,
+        overflow: maxLines == null ? null : TextOverflow.ellipsis,
+      ),
+    );
+  }
+}
+
+/// Draws its child smaller when there is less room than [widest], as far as it
+/// stays readable. Unlike a [LayoutBuilder], it also works where something
+/// asks for its height in advance, such as in a [TileGrid].
+class _ShrinkToFit extends SingleChildRenderObjectWidget {
+  const _ShrinkToFit({required this.widest, required super.child});
+  final double widest;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderShrinkToFit(widest);
+  @override
+  void updateRenderObject(BuildContext context, _RenderShrinkToFit box) =>
+      box.widest = widest;
+}
+
+class _RenderShrinkToFit extends RenderProxyBox {
+  _RenderShrinkToFit(this._widest);
+
+  double _widest;
+  set widest(double v) {
+    if (v == _widest) return;
+    _widest = v;
+    markNeedsLayout();
+  }
+
+  double _scale = 1;
+  double _scaleIn(double width) =>
+      _widest <= width ? 1 : max(.6, width / _widest);
+
+  Size _layout(BoxConstraints box, Size Function(BoxConstraints) child) {
+    final scale = _scaleIn(box.maxWidth);
+    final inside = BoxConstraints(
+      minWidth: box.minWidth / scale,
+      maxWidth: box.maxWidth / scale,
+    );
+    return box.constrain(child(inside) * scale);
+  }
+
+  @override
+  void performLayout() {
+    _scale = _scaleIn(constraints.maxWidth);
+    size = _layout(constraints, (box) {
+      child!.layout(box, parentUsesSize: true);
+      return child!.size;
+    });
+  }
+
+  @override
+  Size computeDryLayout(BoxConstraints constraints) =>
+      _layout(constraints, child!.getDryLayout);
+
+  double _height(double width) {
+    final scale = _scaleIn(width);
+    return child!.getMaxIntrinsicHeight(width / scale) * scale;
+  }
+
+  @override
+  double computeMinIntrinsicHeight(double width) => _height(width);
+  @override
+  double computeMaxIntrinsicHeight(double width) => _height(width);
+
+  @override
+  double? computeDistanceToActualBaseline(TextBaseline baseline) =>
+      switch (child!.getDistanceToActualBaseline(baseline)) {
+        null => null,
+        final y => y * _scale,
+      };
+
+  Matrix4 get _transform => Matrix4.diagonal3Values(_scale, _scale, 1);
+
+  @override
+  void paint(PaintingContext context, Offset offset) => _scale == 1
+      ? super.paint(context, offset)
+      : layer = context.pushTransform(
+          needsCompositing,
+          offset,
+          _transform,
+          super.paint,
+          oldLayer: layer as TransformLayer?,
+        );
+
+  @override
+  void applyPaintTransform(RenderBox child, Matrix4 transform) =>
+      transform.multiply(_transform);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      result.addWithPaintTransform(
+        transform: _transform,
+        position: position,
+        hitTest: (result, position) =>
+            super.hitTestChildren(result, position: position),
       );
-    },
-  );
 }
 
 /// The title of a part of a screen, with an optional line below it.
@@ -361,14 +467,13 @@ class Tile extends StatelessWidget {
                       children: [
                         // Names that only differ at the end must not look the
                         // same.
-                        Text(
+                        WholeWords(
                           title,
                           style: text.bodyLarge?.copyWith(
                             fontSize: 16,
                             color: colours?.on,
                           ),
                           maxLines: 3,
-                          overflow: TextOverflow.ellipsis,
                         ),
                         if (detail != null)
                           Text(
@@ -482,7 +587,7 @@ class DayRow extends StatelessWidget {
         child: Semantics(
           button: true,
           // Read out when the arrows or the switch change it.
-          liveRegion: period != null,
+          liveRegion: true,
           hint: _hint,
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
@@ -491,7 +596,7 @@ class DayRow extends StatelessWidget {
                 context,
                 day,
                 today: today,
-                title: _hint,
+                title: 'Which day?',
               );
               if (picked != null && context.mounted) onChanged(picked);
             },
@@ -536,37 +641,86 @@ class DayRow extends StatelessWidget {
   );
 }
 
-/// Shows a calendar without the days still to come. Null if you cancel.
+/// Shows a calendar, without the days still to come unless there is a [last]
+/// day. Null if you cancel. Every day in the app is chosen here.
+///
+/// The [title] has one line, and on a phone on its side no more room than for
+/// "Which day?".
 Future<LocalDay?> pickDay(
   BuildContext context,
   LocalDay day, {
   required LocalDay today,
   required String title,
+  LocalDay? first,
+  LocalDay? last,
 }) async {
   DateTime plain(LocalDay d) => DateTime(d.date.year, d.date.month, d.date.day);
   final picked = await showDatePicker(
     context: context,
     initialDate: plain(day),
-    firstDate: DateTime(2000),
-    lastDate: plain(day.compareTo(today) > 0 ? day : today),
+    firstDate: first == null ? DateTime(2000) : plain(first),
+    lastDate: plain(last ?? (day.compareTo(today) > 0 ? day : today)),
     // Until 04:00 the phone is a date ahead.
     currentDate: plain(today),
     helpText: title,
     // Typing a date would mean month first, unlike the rest of the app.
     initialEntryMode: DatePickerEntryMode.calendarOnly,
     // Larger than this, the days no longer fit side by side and lose a digit.
-    builder: (_, child) => tightText(child!),
+    builder: (context, child) {
+      if (MediaQuery.widthOf(context) >= 360) return tightText(child!);
+      // On a narrow screen, "September 2026" only fits beside the arrows as long
+      // as it doesn't grow at all.
+      final theme = Theme.of(context);
+      final month = DatePickerTheme.defaults(context).toggleButtonTextStyle;
+      final grown = MediaQuery.textScalerOf(context).scale(10) / 10;
+      return Theme(
+        data: theme.copyWith(
+          datePickerTheme: theme.datePickerTheme.copyWith(
+            toggleButtonTextStyle: month?.apply(
+              fontSizeFactor: 1 / grown.clamp(1, _tightest),
+            ),
+          ),
+        ),
+        child: tightText(child!),
+      );
+    },
   );
   return picked == null
       ? null
       : LocalDay(picked.year, picked.month, picked.day);
 }
 
+/// Shows a clock to choose a time on. Null if you cancel. Every time in the app
+/// is chosen here.
+Future<TimeOfDay?> pickTime(
+  BuildContext context, {
+  required int hour,
+  required int minute,
+}) => showTimePicker(
+  context: context,
+  initialTime: TimeOfDay(hour: hour, minute: minute),
+  builder: (context, child) {
+    // Larger than this, the numbers of the two rings lie on top of each other.
+    if (MediaQuery.widthOf(context) >= 360) return tightText(child!);
+    // On a narrow screen the clock itself gets smaller, so it needs all the
+    // room there is.
+    final theme = Theme.of(context);
+    return Theme(
+      data: theme.copyWith(
+        timePickerTheme: theme.timePickerTheme.copyWith(
+          padding: const EdgeInsets.fromLTRB(8, 24, 8, 12),
+        ),
+      ),
+      child: MediaQuery.withNoTextScaling(child: child!),
+    );
+  },
+);
+
 /// Picks the day and the time of an entry.
 ///
 /// You choose the day it counts towards, then the clock time. A time before
 /// 04:00 is the night after that day, and the field says so.
-class WhenField extends StatelessWidget {
+class WhenField extends StatefulWidget {
   const WhenField({
     super.key,
     required this.moment,
@@ -584,12 +738,44 @@ class WhenField extends StatelessWidget {
   /// Shows "Now" in place of the time.
   final bool isNow;
 
+  static const notYet = 'That time hasn’t happened yet.';
+
+  /// Allows a minute of slack, as the pickers have no seconds.
+  static bool isInFuture(Moment m, DateTime now) =>
+      m.utc.isAfter(now.toUtc().add(const Duration(minutes: 1)));
+
+  @override
+  State<WhenField> createState() => _WhenFieldState();
+}
+
+class _WhenFieldState extends State<WhenField> {
+  /// The day you chose, or null while it is the one shown. A time picked by
+  /// mistake can move the entry to the day before, and the right one has to
+  /// move it back.
+  LocalDay? _chosenDay;
+
+  /// The last time that came from here. Any other starts afresh.
+  DateTime? _given;
+
+  @override
+  void didUpdateWidget(WhenField old) {
+    super.didUpdateWidget(old);
+    if (widget.isNow || widget.moment.wall != _given) _chosenDay = null;
+  }
+
+  void _give(LocalDay chosen, DateTime wall) {
+    _chosenDay = chosen;
+    _given = wall;
+    widget.onChanged(wall);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final (moment, now) = (widget.moment, widget.now);
     final wall = moment.wall;
     final today = LocalDay.ofWall(now);
     final afterMidnight = wall.hour < dayStartHour;
-    final future = isInFuture(moment, now);
+    final future = WhenField.isInFuture(moment, now);
     final error = Theme.of(context).colorScheme.error;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -602,13 +788,13 @@ class WhenField extends StatelessWidget {
               avatar: const Icon(Icons.calendar_today_outlined, size: 18),
               label: Text(dayName(moment.day, today)),
               tooltip: 'Change the day',
-              onPressed: () => _pickDay(context, today),
+              onPressed: () => _pickDay(today),
             ),
             ActionChip(
               avatar: const Icon(Icons.schedule, size: 18),
-              label: Text(isNow ? 'Now' : formatTime(context, wall)),
+              label: Text(widget.isNow ? 'Now' : formatTime(context, wall)),
               tooltip: 'Change the time',
-              onPressed: () => _pickTime(context),
+              onPressed: _pickTime,
             ),
           ],
         ),
@@ -616,7 +802,7 @@ class WhenField extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              notYet,
+              WhenField.notYet,
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: error),
             ),
@@ -635,45 +821,41 @@ class WhenField extends StatelessWidget {
     );
   }
 
-  static const notYet = 'That time hasn’t happened yet.';
-
-  /// Allows a minute of slack, as the pickers have no seconds.
-  static bool isInFuture(Moment m, DateTime now) =>
-      m.utc.isAfter(now.toUtc().add(const Duration(minutes: 1)));
-
-  Future<void> _pickDay(BuildContext context, LocalDay today) async {
+  Future<void> _pickDay(LocalDay today) async {
+    final moment = widget.moment;
     final day = await pickDay(
       context,
       moment.day,
       today: today,
-      title: 'Which day does it count towards?',
+      title: 'Which day?',
     );
-    if (day == null) return;
-    if (day == moment.day) return; // "Now" stays "Now".
-    onChanged(day.wallAt(moment.wall.hour, moment.wall.minute));
-  }
-
-  Future<void> _pickTime(BuildContext context) async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: moment.wall.hour,
-        minute: moment.wall.minute,
-      ),
-    );
-    if (picked == null) return;
-    if (picked.hour == moment.wall.hour &&
-        picked.minute == moment.wall.minute) {
+    if (day == null || !mounted) return;
+    if (day == moment.day) {
+      // "Now" stays "Now", and a day the app moved to is yours from here on.
+      _chosenDay = day;
       return;
     }
-    var wall = moment.day.wallAt(picked.hour, picked.minute);
+    _give(day, day.wallAt(moment.wall.hour, moment.wall.minute));
+  }
+
+  Future<void> _pickTime() async {
+    final wall = widget.moment.wall;
+    final picked = await pickTime(
+      context,
+      hour: wall.hour,
+      minute: wall.minute,
+    );
+    if (picked == null || !mounted) return;
+    if (picked.hour == wall.hour && picked.minute == wall.minute) return;
+    final chosen = _chosenDay ?? widget.moment.day;
+    var next = chosen.wallAt(picked.hour, picked.minute);
     // At 08:00, "01:00" means last night, not the night still to come.
-    final phoneNow = Moment.fromLocal(now).wall;
-    if (picked.hour < dayStartHour && wall.isAfter(phoneNow)) {
-      final before = moment.day.addDays(-1).wallAt(picked.hour, picked.minute);
-      if (!before.isAfter(phoneNow)) wall = before;
+    final phoneNow = Moment.fromLocal(widget.now).wall;
+    if (picked.hour < dayStartHour && next.isAfter(phoneNow)) {
+      final before = chosen.addDays(-1).wallAt(picked.hour, picked.minute);
+      if (!before.isAfter(phoneNow)) next = before;
     }
-    onChanged(wall);
+    _give(chosen, next);
   }
 }
 

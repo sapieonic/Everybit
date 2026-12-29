@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:everybit/backup/backup_codec.dart';
 import 'package:everybit/backup/backup_service.dart';
 import 'package:everybit/data/database.dart';
+import 'package:everybit/data/draft_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
@@ -196,13 +197,80 @@ void main() {
     expect(await a.select(a.entries).get(), isNotEmpty);
   });
 
-  test('says it is version 4, so that 0.2.1 refuses it', () async {
-    // 0.2.1 would restore it, and lose the icons you picked.
+  test('says it is version 5, so that 0.3.2 refuses it', () async {
+    // 0.3.2 would restore it, and ask for every other day's dose daily.
     final file = await BackupService(
       source,
       cost: quick,
     ).export(password, at: madeAt);
-    expect((await BackupCodec.unlock(file, password))['data_version'], 4);
+    expect((await BackupCodec.unlock(file, password))['data_version'], 5);
+  });
+
+  test('keeps schedules that skip days or have no times', () async {
+    await fill(source);
+    await fillMore(source);
+    final db = source.db;
+    await db
+        .update(db.trackers)
+        .write(const TrackersCompanion(dayRule: Value(DayRule.latest)));
+    Schedule schedule(String id, List<ClockTime> times, {int? every}) =>
+        Schedule(
+          id: id,
+          medicineId: 'm1',
+          firstDay: LocalDay(2026, 12, 25),
+          times: times,
+          weekdays: const {1, 2, 3, 4, 5, 6, 7},
+          dose: '1 tablet',
+          everyDays: every,
+          countFrom: every == null ? null : LocalDay(2026, 12, 24),
+        );
+    await db.batch(
+      (b) => b.insertAll(db.schedules, [
+        schedule('s3', const [ClockTime(9, 0)], every: 2),
+        schedule('s4', const []),
+      ]),
+    );
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    final service = BackupService(target);
+    await service.restore(await service.open(file, password));
+    expect(await dump(target), await dump(source));
+  });
+
+  test('unfinished forms stay only for what is still there', () async {
+    await fill(source);
+    await fillMore(source);
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    final water = (await source.trackers()).first.id;
+    final entry = (await source.db.select(source.db.entries).get()).first.id;
+    final drafts = DraftStore(target.db);
+    for (final path in [
+      '/entry/gone',
+      '/entry/$entry',
+      '/log/$water',
+      '/log/gone',
+      '/medicine',
+      '/medicine/gone',
+      '/medicine/m1',
+    ]) {
+      await drafts.keep((path: path, title: 'A form', fields: const {}));
+    }
+    final service = BackupService(target);
+    await service.restore(await service.open(file, password));
+    expect(
+      [for (final d in await drafts.watch().first) d.path],
+      unorderedEquals([
+        '/entry/$entry',
+        '/log/$water',
+        '/medicine',
+        '/medicine/m1',
+      ]),
+    );
   });
 
   test('Fitbit data stays when you restore', () async {
@@ -224,6 +292,96 @@ void main() {
     final service = BackupService(target);
     await service.restore(await service.open(file, password));
     expect(await db.select(db.healthDays).get(), hasLength(1));
+  });
+
+  group('what a restore would take away', () {
+    final made = DateTime.utc(2027);
+    final later = made.add(const Duration(hours: 1));
+
+    /// When [change] happens after the backup was made.
+    Future<BackupLoss?> loss(
+      Future<void> Function(EverybitDatabase db) change,
+    ) async {
+      await fill(source);
+      await fillMore(source);
+      final service = BackupService(source, cost: quick);
+      final file = await service.export(password, at: made);
+      final backup = await service.open(file, password);
+      await change(source.db);
+      return service.lossFrom(backup);
+    }
+
+    test('is nothing when nothing was added', () async {
+      expect(await loss((_) async {}), isNull);
+    });
+
+    test('is nothing on a new phone, which has its first trackers', () async {
+      await fill(source);
+      final file = await BackupService(
+        source,
+        cost: quick,
+      ).export(password, at: made);
+      await target.addStarters();
+      final service = BackupService(target);
+      expect(
+        await service.lossFrom(await service.open(file, password)),
+        isNull,
+      );
+    });
+
+    test('is an entry that was changed', () async {
+      final l = await loss((db) async {
+        final e = (await db.select(db.entries).get()).first;
+        await db
+            .update(db.entries)
+            .replace(e.copyWith(updatedAt: later, note: const Value('new')));
+      });
+      expect((l!.doses, l.onlySince), (false, true));
+    });
+
+    test('is a dose that was marked, and then it says so', () async {
+      final l = await loss(
+        (db) => db
+            .update(db.doses)
+            .write(
+              DosesCompanion(
+                updatedAt: Value(later),
+                status: const Value(DoseStatus.taken),
+              ),
+            ),
+      );
+      expect((l!.doses, l.onlySince), (true, true));
+    });
+
+    test('is a medicine with another name', () async {
+      final l = await loss(
+        (db) => db
+            .update(db.medicines)
+            .write(const MedicinesCompanion(name: Value('Iron'))),
+      );
+      expect((l!.doses, l.onlySince), (false, true));
+    });
+
+    test('is a medicine with other times', () async {
+      final l = await loss(
+        (db) => db
+            .update(db.schedules)
+            .write(const SchedulesCompanion(times: Value([ClockTime(7, 0)]))),
+      );
+      expect((l!.doses, l.onlySince), (false, true));
+    });
+
+    test('is no matter of dates when the backup never had it', () async {
+      await fill(source);
+      await fillMore(source);
+      final file = await BackupService(
+        target,
+        cost: quick,
+      ).export(password, at: made);
+      final service = BackupService(source);
+      final l = await service.lossFrom(await service.open(file, password));
+      expect((l!.doses, l.onlySince), (true, false));
+    });
   });
 
   test('a wrong password says so and changes nothing', () async {

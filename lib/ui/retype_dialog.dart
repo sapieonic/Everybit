@@ -75,12 +75,26 @@ Future<ValueChange?> askAboutValues(
   );
 }
 
-String _count(int n, String one, String many) => n == 1 ? '1 $one' : '$n $many';
-
 String _howMany(List<Entry> entries, List<Usual> usuals) => [
-  if (entries.isNotEmpty) _count(entries.length, 'entry', 'entries'),
-  if (usuals.isNotEmpty) _count(usuals.length, 'usual', 'usuals'),
+  if (entries.isNotEmpty) counted(entries.length, 'entry', 'entries'),
+  if (usuals.isNotEmpty) counted(usuals.length, 'usual', 'usuals'),
 ].join(' and ');
+
+/// What no other type has room for: "Its goal (at most 3 cups) and its usual
+/// amount (1 cup) go." Null when there is neither.
+String? _leftBehind(Tracker old) {
+  if (old.type != TrackerType.amount) return null;
+  final parts = [
+    if (old.goalKind case final kind?)
+      'goal (${kind.label.toLowerCase()} '
+          '${formatAmount(old.goalValue!, old.unit)})',
+    if (old.usualAmount case final usual?)
+      'usual amount (${formatAmount(usual, old.unit)})',
+  ];
+  return parts.isEmpty
+      ? null
+      : 'Its ${parts.join(' and its ')} ${parts.length == 1 ? 'goes' : 'go'}.';
+}
 
 class _TypeDialog extends StatelessWidget {
   const _TypeDialog(this.old, this.next, this.entries, this.usuals);
@@ -93,6 +107,7 @@ class _TypeDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final to = next.type.label.toLowerCase();
+    final leftBehind = _leftBehind(old);
     final stuck = <String>[];
     final examples = <String, String>{};
     for (final e in entries) {
@@ -116,10 +131,11 @@ class _TypeDialog extends StatelessWidget {
         scrollable: true,
         title: Text('Start a new ${next.name}?'),
         content: Text(
-          '${_count(stuck.length, 'entry', 'entries')} can’t be changed to '
+          '${counted(stuck.length, 'entry', 'entries')} can’t be changed to '
           '$to, such as “${stuck.first}”.\n\n'
           'So the ${old.name} you have now is deleted, and a new one takes its '
-          'place. What you logged stays in your history as it is.',
+          'place. What you logged stays in your history as it is.'
+          '${leftBehind == null ? '' : ' $leftBehind'}',
         ),
         actions: [
           TextButton(
@@ -157,7 +173,7 @@ class _TypeDialog extends StatelessWidget {
           if (entries.isNotEmpty) ...[
             Text(
               'Nothing you logged is lost. '
-              '${_count(entries.length, 'entry changes', 'entries change')} '
+              '${counted(entries.length, 'entry changes', 'entries change')} '
               'like this:',
             ),
             const SizedBox(height: 12),
@@ -186,6 +202,11 @@ class _TypeDialog extends StatelessWidget {
             Text(
               'The ${usuals.length == 1 ? 'usual changes' : 'usuals change'} '
               'along with it.',
+            ),
+          if (leftBehind != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(leftBehind),
             ),
         ],
       ),
@@ -320,11 +341,13 @@ class _UnitDialogState extends State<_UnitDialog> {
                   controller: _many,
                   autofocus: true,
                   keyboardType: decimalPad,
-                  inputFormatters: [decimalInput],
                   onChanged: (_) => setState(() => _wrong = false),
                   onSubmitted: (_) => _done(),
                   decoration: InputDecoration(
-                    labelText: '1 $one is how many $other?',
+                    // "250 ml" has a number of its own.
+                    labelText:
+                        '${splitUnit(one) == null ? '1 $one' : one} is how '
+                        'many $other?',
                     suffixText: other,
                     errorText: _wrong ? 'Enter a number such as 150' : null,
                   ),

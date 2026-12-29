@@ -39,7 +39,11 @@ class TrendsScreen extends ConsumerWidget {
         rules == null) {
       return const SizedBox();
     }
-    final metrics = metricsWithData(days, trackers);
+    final score = rules.on ? ScoreTrend(rules, days) : null;
+    final metrics = <Series>[
+      ...metricsWithData(days, trackers),
+      if (score != null && !score.isEmpty) score,
+    ];
     final measured = days.any((d) => d.health.isNotEmpty);
     return ListView(
       padding: const EdgeInsets.fromLTRB(sides, 16, sides, belowList),
@@ -101,9 +105,10 @@ class TrendsScreen extends ConsumerWidget {
 }
 
 /// The icon and the colour of what a trend shows.
-Glyph _glyphOf(TrendMetric metric) => switch (metric) {
+Glyph _glyphOf(Series metric) => switch (metric) {
   HealthTrend(:final metric) => glyphOfMetric(metric),
   TrackerTrend(:final tracker) => Glyph.ofTracker(tracker),
+  _ => Glyph.flag,
 };
 
 class _TrendSection extends ConsumerWidget {
@@ -115,13 +120,12 @@ class _TrendSection extends ConsumerWidget {
   });
   final List<DailySummary> days;
   final List<Tracker> trackers;
-  final List<TrendMetric> metrics;
+  final List<Series> metrics;
   final TrendChoice choice;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    TrendMetric? find(String? id) =>
-        metrics.where((m) => m.id == id).firstOrNull;
+    Series? find(String? id) => metrics.where((m) => m.id == id).firstOrNull;
     final metric =
         find(choice.metricId) ??
         find(const HealthTrend(DayMetric.asleepMinutes).id) ??
@@ -158,8 +162,14 @@ class _TrendSection extends ConsumerWidget {
           normal: metric is HealthTrend
               ? NormalRange.before(days.last.day, days, metric.metric)
               : null,
-          topic: () =>
-              topicFromTrend(metric, days, trackers, length: choice.length),
+          topic: metric is TrendMetric
+              ? () => topicFromTrend(
+                  metric,
+                  days,
+                  trackers,
+                  length: choice.length,
+                )
+              : null,
         ),
       ],
     );
@@ -178,7 +188,9 @@ class _TrendCard extends StatefulWidget {
   final Trend trend;
   final Hue hue;
   final NormalRange? normal;
-  final ExplainTopic Function() topic;
+
+  /// Null where Explain has another place, as for your score.
+  final ExplainTopic Function()? topic;
 
   @override
   State<_TrendCard> createState() => _TrendCardState();
@@ -195,7 +207,8 @@ class _TrendCardState extends State<_TrendCard> {
     final metric = trend.metric;
     final hasDays = trend.all.count > 0;
     final buttons = [
-      if (trend.enoughToCompare) ExplainButton(widget.topic),
+      if (widget.topic case final topic? when trend.enoughToCompare)
+        ExplainButton(topic),
       if (hasDays)
         Semantics(
           expanded: _everyDay,
@@ -225,7 +238,13 @@ class _TrendCardState extends State<_TrendCard> {
           Text(trend.detail, style: text.bodySmall),
           if (hasDays) ...[
             const SizedBox(height: 18),
-            TrendChart(trend, hue: widget.hue, normal: widget.normal),
+            TrendChart(
+              // What you picked on another line means nothing here.
+              key: ValueKey((metric.id, trend.length)),
+              trend,
+              hue: widget.hue,
+              normal: widget.normal,
+            ),
             const SizedBox(height: 14),
             ChartKey(
               trend.averageText,
@@ -238,6 +257,18 @@ class _TrendCardState extends State<_TrendCard> {
                 _normalText(metric, normal),
                 mark: ChartKey.band(p[widget.hue].pale),
               ),
+            ],
+            if (trend.isWeekly) ...[
+              const SizedBox(height: 4),
+              Text('Each dot is the average of a week.', style: text.bodySmall),
+            ],
+            if (metric is ScoreTrend) ...[
+              const SizedBox(height: 4),
+              Text(ScoreTrend.note, style: text.bodySmall),
+            ],
+            if (trend.leftOutText case final why?) ...[
+              const SizedBox(height: 4),
+              Text(why, style: text.bodySmall),
             ],
             if (metric.growsDuringDay) ...[
               const SizedBox(height: 4),
@@ -270,7 +301,7 @@ class _TrendCardState extends State<_TrendCard> {
     );
   }
 
-  static String _normalText(TrendMetric m, NormalRange n) {
+  static String _normalText(Series m, NormalRange n) {
     final (low, high) = (m.format(n.low), m.format(n.high));
     final range = low == high ? low : '$low to $high';
     // There can be far fewer workouts than days.
@@ -313,7 +344,12 @@ class _EveryDay extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Text(switch (trend.values[i]) {
-                    null => 'Nothing',
+                    null => switch (m) {
+                      HealthTrend(:final metric)
+                          when d.leftOut.containsKey(metric) =>
+                        '${m.format(d.leftOut[metric]!)}, left out',
+                      _ => 'Nothing',
+                    },
                     final v when m.isYesNo => v == 1 ? 'Yes' : 'No',
                     final v => m.format(v),
                   }),
@@ -408,7 +444,11 @@ class _ScoreSection extends StatelessWidget {
           colour: p[glyphOfMetric(s.part.measure.metric).hue].deep,
         ),
       const SizedBox(height: 8),
-      Text(ScoreRules.notGoogles, style: text.bodySmall),
+      Text(
+        'To see it over time, choose “Your own score” at the top.\n\n'
+        '${ScoreRules.notGoogles}',
+        style: text.bodySmall,
+      ),
       if (topicFromScore(score, shown, today) case final topic?) ...[
         const SizedBox(height: 14),
         ExplainButton(() => topic),

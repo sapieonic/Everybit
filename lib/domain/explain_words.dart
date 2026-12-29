@@ -68,6 +68,35 @@ final _health = RegExp('$medicineWords|$illnessWords', unicode: true);
 /// "Healthy lunch" and "Bad night" are fine.
 bool isAboutHealth(String text) => _health.hasMatch(plainWords(text));
 
+/// [plain] with one typing slip put right in the words for what Everybit
+/// measures: "wieght" is "weight". Only ever used to find out which number is
+/// meant, after the rules for emergencies, doctors and medicine have seen the
+/// question as it was typed.
+String withoutSlips(String plain) => plain
+    .split(' ')
+    .map(
+      (w) => _noSlips.contains(w)
+          ? w
+          : _measured.firstWhere((m) => sameWord(w, m), orElse: () => w),
+    )
+    .join(' ');
+
+const _measured = [
+  'weight', 'sleep', 'steps', 'heart', 'pulse', 'calories', 'exercise', //
+  'workout', 'breathing', 'distance', 'floors', 'variability', 'resting',
+];
+
+/// Real words that are one letter away from those.
+const _noSlips = {
+  'height', 'eight', 'weights', 'weighs', 'freight', 'sheep', 'steep', //
+  'sleek', 'sleet', 'sleeps', 'sleepy', 'bleep', 'step', 'stops', 'steeps',
+  'stews', 'stems', 'heard', 'hears', 'hearts', 'hearty', 'hearth', 'hear',
+  'heat', 'heats', 'earth', 'pulses', 'purse', 'impulse', 'exercises',
+  'exercised', 'exorcise', 'workouts', 'breaching', 'breathings', 'distances',
+  'distanced', 'floor', 'flours', 'flood', 'floods', 'flows', 'testing',
+  'nesting', 'jesting', 'vesting', 'besting', 'wresting', 'restring',
+};
+
 // Your own names ---------------------------------------------------------------
 
 /// All the ways to say that you ate out.
@@ -96,6 +125,8 @@ const _weak = {
   'this', 'that', 'what', 'does', 'change', 'changed', 'morning', 'evening',
   'noon', 'daily', 'mg', 'mcg', 'ml', 'iu', 'one', 'two', 'half', 'my', 'in',
   'on', 'of', 'to', 'at', 'or', 'an', 'no', 'per', 'number', 'numbers',
+  // Blood sugar is no answer about blood pressure, nor pulse about breathing.
+  'blood', 'rate',
 };
 
 /// Too common to be a slip in a short name: "was" isn't "gas".

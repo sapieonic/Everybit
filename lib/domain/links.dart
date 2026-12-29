@@ -102,9 +102,10 @@ class Habit {
 
   /// True or false when the day tells, or null when it doesn't.
   ///
-  /// "Not logged" is not "no". A yes/no or rating tracker needs an answer. For
-  /// the others, a day counts as "without" only if you logged something else
-  /// that day, so that a day without the app is never taken for a good day.
+  /// "Not logged" is not "no". A yes/no or rating tracker needs an answer, but
+  /// see [neverSaysNo]. For the others, a day counts as "without" only if you
+  /// logged something else that day, so that a day without the app is never
+  /// taken for a good day.
   bool? happenedOn(DailySummary day) {
     final s = day.trackers[trackerId];
     final silent = day.loggedAnything ? false : null;
@@ -237,26 +238,30 @@ typedef _Night = ({int day, double value, bool happened, bool weekend});
 
 /// Nights after days with a habit, next to nights after days without it.
 class LinkResult {
-  LinkResult._(this.outcome, this.withHabit, this.withoutHabit, this.state)
-    : _whyNot = null;
-  LinkResult._notComparable(
+  LinkResult._(
+    this.habit,
     this.outcome,
     this.withHabit,
     this.withoutHabit,
+    this.state, {
+    required this.silenceIsNo,
     this._whyNot,
-  ) : state = LinkState.notComparable;
+  });
 
   factory LinkResult._of(
+    Habit habit,
     (String, String) names,
     DayMetric outcome,
-    List<_Night> nights,
-  ) {
+    List<_Night> nights, {
+    required bool silenceIsNo,
+  }) {
     List<double> values(bool happened) => [
       for (final n in nights)
         if (n.happened == happened) n.value,
     ];
     final (yes, no) = (Group(values(true)), Group(values(false)));
     LinkResult result(LinkState state, _Matched? m) => LinkResult._(
+      habit,
       outcome,
       LinkSide._(
         names.$1,
@@ -271,17 +276,21 @@ class LinkResult {
         m == null ? no.average : m.averageWithout,
       ),
       state,
+      silenceIsNo: silenceIsNo,
     );
     if (yes.count < needed || no.count < needed) {
       return result(LinkState.tooEarly, null);
     }
     final matched = _Matched(nights, (n) => (_stretch(n), n.weekend));
     if (matched.strength < _strengthNeeded) {
-      return LinkResult._notComparable(
+      return LinkResult._(
+        habit,
         outcome,
         LinkSide._(names.$1, yes.values, yes.count, null),
         LinkSide._(names.$2, no.values, no.count, null),
-        _explainMismatch(nights),
+        LinkState.notComparable,
+        silenceIsNo: silenceIsNo,
+        whyNot: _explainMismatch(nights),
       );
     }
     final gap = shownGap(outcome, matched.averageWithout, matched.averageWith);
@@ -333,9 +342,13 @@ class LinkResult {
               'the working week apart.';
   }
 
+  final Habit habit;
   final DayMetric outcome;
   final LinkSide withHabit;
   final LinkSide withoutHabit;
+
+  /// Whether a day without an answer counts as a no, see [neverSaysNo].
+  final bool silenceIsNo;
   final LinkState state;
   final String? _whyNot;
 
@@ -345,11 +358,19 @@ class LinkResult {
   int get stillNeededWith => max(0, needed - withHabit.values.length);
   int get stillNeededWithout => max(0, needed - withoutHabit.values.length);
 
+  /// Whether nearly all days have the habit. At this pace there will never be
+  /// enough days without it, as only the last [nights] count.
+  bool get isNearlyAlways {
+    final (yes, no) = (withHabit.values.length, withoutHabit.values.length);
+    return yes >= needed && no * nights < needed * (yes + no);
+  }
+
   /// Whether there are two averages that may be put side by side.
   bool get isCompared =>
       state == LinkState.clear || state == LinkState.noClearGap;
 
   String get headline => switch (state) {
+    LinkState.tooEarly when isNearlyAlways => 'Too few days without it',
     LinkState.tooEarly => 'Too early to say',
     LinkState.notComparable => 'Can’t be compared fairly',
     LinkState.noClearGap => 'No clear difference',
@@ -377,10 +398,25 @@ class LinkResult {
       ? describeGap(outcome, withoutHabit.average!, withHabit.average!)
       : null;
 
-  String get detail => switch (state) {
+  String get detail => silenceIsNo ? '$_judgement $_silence' : _judgement;
+
+  /// The name of a tag has its own quotes.
+  String _more(int count, String name) => habit.kind == HabitKind.tag
+      ? '$count more ${lowerFirst(name)}'
+      : '$count more for “$name”';
+
+  static const _silence =
+      'You never answer no. So each day on which you logged something '
+      'else, but no yes, counts as a no. Days with nothing else are left out.';
+
+  String get _judgement => switch (state) {
+    LinkState.tooEarly when isNearlyAlways =>
+      'This was so on ${withHabit.values.length} of '
+          '${withHabit.values.length + withoutHabit.values.length} days. A '
+          'fair comparison needs $needed days without it.',
     LinkState.tooEarly =>
       'A fair comparison needs $needed days on each side. Still needed: '
-          '${[if (stillNeededWith > 0) '$stillNeededWith more for “$withName”', if (stillNeededWithout > 0) '$stillNeededWithout more for “$withoutName”'].join(', and ')}.',
+          '${[if (stillNeededWith > 0) _more(stillNeededWith, withName), if (stillNeededWithout > 0) _more(stillNeededWithout, withoutName)].join(', and ')}.',
     LinkState.notComparable => _whyNot!,
     LinkState.noClearGap when _gap == 0 =>
       'Both averages are the same on these days.',
@@ -469,13 +505,20 @@ LinkResult findLink(
   ClockFormat clock = clock24,
 }) {
   final known = knownDays(habit, days, trackers);
+  final silenceIsNo = neverSaysNo(habit, days);
   final nights = <_Night>[];
   final first = days.length - LinkResult.nights;
   for (var i = first < 1 ? 1 : first; i < days.length; i++) {
     final evening = days[i - 1];
     final value = days[i].health[outcome];
     if (value == null || !known(evening.day)) continue;
-    final happened = habit.happenedOn(evening);
+    // Days with a yes and nothing else are left out as well. You may log little
+    // on a bad day, and then such days would be found on one side only.
+    final happened = silenceIsNo
+        ? evening.trackers.keys.any((id) => id != habit.trackerId)
+              ? evening.trackers.containsKey(habit.trackerId)
+              : null
+        : habit.happenedOn(evening);
     if (happened == null) continue;
     nights.add((
       // Stretches are counted back from the current day.
@@ -486,7 +529,76 @@ LinkResult findLink(
       weekend: days[i].day.date.weekday >= DateTime.saturday,
     ));
   }
-  return LinkResult._of(habit.names(trackers, clock), outcome, nights);
+  return LinkResult._of(
+    habit,
+    habit.names(trackers, clock),
+    outcome,
+    nights,
+    silenceIsNo: silenceIsNo,
+  );
+}
+
+/// Whether you answer a yes/no tracker with yes only, as is natural for a
+/// headache. Then a day on which you logged only other things counts as a no, as
+/// it does for coffee. A single no in [days] means that you do say no, and
+/// that a day without an answer can be either.
+bool neverSaysNo(Habit habit, List<DailySummary> days) =>
+    habit.kind == HabitKind.yes &&
+    !days.any(
+      (d) =>
+          d.trackers[habit.trackerId]?.entries.any((e) => e.number == 0) ??
+          false,
+    );
+
+/// The question to start with about a tracker.
+///
+/// Whether you had coffee tells nothing about someone who has it every day. So
+/// it then asks about a time or an amount. Only the number of days on each side
+/// decides that, and never which question shows a difference.
+Habit startingHabit(
+  Tracker t,
+  DayMetric outcome,
+  List<DailySummary> days,
+  List<Tracker> trackers,
+) {
+  final usual = switch (t.type) {
+    TrackerType.yesNo => Habit.yes(t.id),
+    TrackerType.rating => Habit.rated(t.id, 4),
+    _ => Habit.logged(t.id),
+  };
+  return findLink(usual, outcome, days, trackers).isNearlyAlways
+      ? narrowerHabits(t, outcome, days, trackers).firstOrNull ?? usual
+      : usual;
+}
+
+/// Where a time starts from, before you choose another one.
+const usualHabitMinute = 15 * 60;
+
+/// Questions about a time or an amount that have enough days on both sides, a
+/// time first.
+List<Habit> narrowerHabits(
+  Tracker t,
+  DayMetric outcome,
+  List<DailySummary> days,
+  List<Tracker> trackers,
+) => [
+  for (final h in [
+    Habit.after(t.id, usualHabitMinute),
+    Habit.atLeast(t.id, usualAmount(t, days)),
+  ])
+    if (Habit.kindsFor(t.type).contains(h.kind) &&
+        findLink(h, outcome, days, trackers).state != LinkState.tooEarly)
+      h,
+];
+
+/// A sensible amount to start from: your goal, or an ordinary day.
+double usualAmount(Tracker t, List<DailySummary> days) {
+  if (t.goalValue case final goal? when goal > 0) return goal;
+  final totals = [
+    for (final d in days)
+      if (d.trackers[t.id] case final s?) s.total,
+  ]..sort();
+  return totals.isEmpty ? 1 : totals[totals.length ~/ 2];
 }
 
 /// Before you had a tracker or used a tag, and after you hid the tracker, its

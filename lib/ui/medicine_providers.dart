@@ -9,6 +9,8 @@ import '../data/medicine_store.dart';
 import '../data/reminder_sync.dart';
 import '../domain/day.dart';
 import '../domain/doses.dart';
+import '../domain/marking.dart';
+import '../domain/reminder_plan.dart';
 import '../platform/reminders.dart';
 import 'providers.dart';
 
@@ -26,6 +28,18 @@ final medicinesProvider = StreamProvider<List<Medicine>>(
 final schedulesProvider = StreamProvider<List<Schedule>>(
   (ref) => ref.watch(medicineStoreProvider).watchSchedules(),
 );
+
+/// Those you take now: not stopped, and not past their last day.
+final runningMedicinesProvider = Provider.autoDispose<List<Medicine>>((ref) {
+  final today = ref.watch(todayProvider);
+  final schedules = ref.watch(schedulesProvider).value ?? const [];
+  return [
+    for (final m in ref.watch(medicinesProvider).value ?? const <Medicine>[])
+      if (!m.stopped &&
+          !isFinished(m, schedules.where((s) => s.medicineId == m.id), today))
+        m,
+  ];
+});
 
 final _answersProvider = StreamProvider.autoDispose.family<List<Dose>, DaySpan>(
   (ref, days) =>
@@ -93,18 +107,73 @@ final daysDosesProvider = Provider.autoDispose.family<List<DueDose>?, DaySpan>(
   (ref, days) => _dosesOf(ref, days.from, days.to),
 );
 
+final _weekProvider = Provider.autoDispose<List<DueDose>?>((ref) {
+  final today = ref.watch(todayProvider);
+  return _dosesOf(ref, today.addDays(-6), today);
+});
+
 /// How the current day and the six before it went.
 final weekDosesProvider = Provider.autoDispose<DoseCount?>((ref) {
-  final today = ref.watch(todayProvider);
-  final doses = _dosesOf(ref, today.addDays(-6), today);
+  final doses = ref.watch(_weekProvider);
   return doses == null ? null : DoseCount(doses);
 });
 
+/// The doses of those days that you haven't marked, by day. The newest day
+/// comes first, as you remember it best.
+final openDosesProvider = Provider.autoDispose<Map<LocalDay, List<DueDose>>?>((
+  ref,
+) {
+  final doses = ref.watch(_weekProvider);
+  if (doses == null) return null;
+  final open = openDoses(doses);
+  return {
+    for (final day in {for (final d in open.reversed) d.day})
+      day: [
+        for (final d in open)
+          if (d.day == day) d,
+      ],
+  };
+});
+
 /// The day shown on Medicines. Goes back to the current day like the one on
-/// Today does.
-final medicineDayProvider = NotifierProvider<ShownDayNotifier, LocalDay>(
-  ShownDayNotifier.new,
+/// Today does, except to the day of a reminder that you have just tapped.
+final medicineDayProvider = NotifierProvider<MedicineDayNotifier, LocalDay>(
+  MedicineDayNotifier.new,
 );
+
+class MedicineDayNotifier extends ShownDayNotifier {
+  /// Your tap also brings the app back, and may be the first it hears of a new
+  /// day. Either can come just after the tap, and must not undo it.
+  static const _coming = Duration(seconds: 5);
+  ({LocalDay day, DateTime at})? _tapped;
+
+  @override
+  LocalDay build() {
+    final today = super.build();
+    final tapped = _tapped;
+    if (tapped == null) return today;
+    final since = ref.read(nowProvider)().difference(tapped.at);
+    return since.abs() < _coming ? tapped.day : today;
+  }
+
+  /// Shows the day that a tapped reminder is about, or the current one when it
+  /// can't be read.
+  void showFor(Reminder? reminder) {
+    final now = ref.read(nowProvider)();
+    final wall = Moment.fromLocal(now).wall;
+    final today = LocalDay.ofWall(wall);
+    final day = reminder?.dayShownAt(wall) ?? today;
+    // After a flight west, its day may still be to come.
+    state = day.compareTo(today) > 0 ? today : day;
+    _tapped = (day: state, at: now);
+  }
+
+  @override
+  void show(LocalDay day) {
+    _tapped = null;
+    super.show(day);
+  }
+}
 
 /// What the phone allows.
 final reminderAccessProvider = FutureProvider.autoDispose<ReminderAccess>((
@@ -126,8 +195,7 @@ Future<void> askToShowReminders(Reminders phone) async {
 
 /// True when you want to be reminded and the phone shows no notifications.
 final remindersBlockedProvider = Provider.autoDispose<bool>((ref) {
-  final medicines = ref.watch(medicinesProvider).value ?? const [];
-  return medicines.any((m) => m.remind && !m.stopped) &&
+  return ref.watch(runningMedicinesProvider).any((m) => m.remind) &&
       ref.watch(reminderAccessProvider).value?.allowed == false;
 });
 
@@ -186,13 +254,11 @@ class ReminderKeeper extends Notifier<bool> {
   }
 }
 
-/// Counts the taps on a reminder, the one that started the app included.
-final _reminderTapsProvider = StreamProvider<int>((ref) async* {
-  final phone = ref.watch(remindersProvider);
+/// The reminders you tap, with a number so that no two taps are the same.
+final _reminderTapsProvider = StreamProvider<(int, Reminder?)>((ref) async* {
   var n = 0;
-  if (await phone.openedApp()) yield ++n;
-  await for (final _ in phone.taps) {
-    yield ++n;
+  await for (final reminder in ref.watch(remindersProvider).taps) {
+    yield (++n, reminder);
   }
 });
 
@@ -200,8 +266,9 @@ final _reminderTapsProvider = StreamProvider<int>((ref) async* {
 void followReminders(WidgetRef ref, VoidCallback open) {
   ref.listenManual(reminderKeeperProvider, (_, _) {});
   ref.listenManual(_reminderTapsProvider, (_, tap) {
-    if (!tap.hasValue) return;
-    ref.read(medicineDayProvider.notifier).show(ref.read(todayProvider));
-    open();
+    if (tap.value case (_, final reminder)) {
+      ref.read(medicineDayProvider.notifier).showFor(reminder);
+      open();
+    }
   });
 }

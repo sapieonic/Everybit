@@ -1,6 +1,7 @@
 import 'package:everybit/data/database.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/doses.dart';
+import 'package:everybit/domain/marking.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -128,6 +129,28 @@ void main() {
     );
   });
 
+  test('every other day goes on over weeks and months', () {
+    final s = Schedule(
+      id: 's',
+      medicineId: 'a',
+      // Changed on a day without a dose, which must not shift the rhythm.
+      firstDay: LocalDay(2026, 12, 25),
+      times: const [ClockTime(9, 0)],
+      weekdays: const {1, 2, 3, 4, 5, 6, 7},
+      dose: '1 tablet',
+      everyDays: 2,
+      countFrom: LocalDay(2026, 12, 24),
+    );
+    expect(
+      [
+        for (var i = -2; i < 10; i++)
+          if (appliesOn(s, today.addDays(i)))
+            '${today.addDays(i)}'.substring(5),
+      ],
+      ['12-26', '12-28', '12-30', '01-01', '01-03'],
+    );
+  });
+
   test('an answer shows even when the schedule no longer has its time', () {
     final doses = on(
       today,
@@ -202,6 +225,74 @@ void main() {
     expect(texts(26), ['a two']);
     // An answer on a day that no schedule covers any more.
     expect(texts(25, [dose('a', '2026-12-25', '09:00')]), ['a half']);
+  });
+
+  test('one taken when needed shows on its day, and was never due', () {
+    // On the 26th it changed from set times to "when needed".
+    final s = [
+      schedule('a', ['09:00', '11:00'], last: '2026-12-26'),
+      schedule('a', [], first: '2026-12-26', dose: '500 mg'),
+    ];
+    final doses = on(
+      today,
+      now: at(26, 23),
+      schedules: s,
+      doses: [
+        dose('a', '2026-12-26', '09:00'),
+        dose('a', '2026-12-26', '10:10'),
+        dose('a', '2026-12-26', '01:00'),
+      ],
+    );
+    expect(
+      [for (final d in doses) '${d.due} ${d.dose} ${d.asNeeded}'],
+      [
+        '09:00 1 tablet false',
+        '10:10 500 mg true',
+        '11:00 1 tablet false',
+        '01:00 500 mg true',
+      ],
+    );
+    final c = DoseCount(doses);
+    expect((c.taken, c.unanswered, c.percent), (1, 1, 50));
+    expect(openDoses(doses).map((d) => '${d.due}'), ['11:00']);
+    expect(currentSchedule(s), s.last);
+    expect(currentSchedule(s.reversed), s.last);
+    // Reminders are for set times.
+    expect(doseOn(today, s.reversed), '1 tablet');
+    expect(neededDoseOn(today, s), '500 mg');
+  });
+
+  test('the next dose is found through gaps, last days and answers', () {
+    final now = at(26, 12);
+    String? next(List<Schedule> s, [List<Dose> doses = const []]) =>
+        switch (nextDose(s, doses, now)) {
+          null => null,
+          (:final day, :final due) => '$day $due',
+        };
+    final daily = [
+      schedule('a', ['09:00', '21:00', '01:00']),
+    ];
+    expect(next(daily), '2026-12-26 21:00');
+    expect(
+      next(daily, [
+        dose('a', '2026-12-26', '21:00'),
+        dose('a', '2026-12-26', '01:00'),
+      ]),
+      '2026-12-27 09:00',
+    );
+    expect(
+      next([
+        schedule('a', ['09:00'], first: '2027-02-01', weekdays: {7}),
+      ]),
+      '2027-02-07 09:00',
+    );
+    expect(
+      next([
+        schedule('a', ['09:00'], last: '2026-12-26'),
+      ]),
+      null,
+    );
+    expect(next([schedule('a', [])]), null);
   });
 
   test('skipped and not answered stay apart', () {

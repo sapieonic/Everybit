@@ -204,8 +204,7 @@ void main() {
       }
     });
 
-    test('an evening part joins the night from 20:00, up to two hours before '
-        'the rest', () {
+    test('an evening part joins the night it belongs to', () {
       LocalDay dayOfEarly(DateTime start, DateTime end, DateTime rest) =>
           sums.daysOfSleep([
             saved(berlin, HealthKind.sleep, rest, t(26, 7), id: 'rest'),
@@ -213,9 +212,37 @@ void main() {
           ])['early']!;
       final evening = LocalDay(2026, 12, 25);
       expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 1)), day);
-      expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 1, 1)), evening);
-      expect(dayOfEarly(t(25, 19, 59), t(25, 23), t(26, 1)), evening);
+      expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 5)), day);
+      expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 5, 1)), evening);
+      // A short sleep only when the rest follows soon.
+      expect(dayOfEarly(t(25, 20), t(25, 20, 40), t(25, 22, 40)), day);
+      expect(dayOfEarly(t(25, 20), t(25, 20, 40), t(25, 22, 41)), evening);
+      // Before 20:00, only a long one.
+      expect(dayOfEarly(t(25, 19, 59), t(25, 22, 59), t(26, 1)), day);
+      expect(dayOfEarly(t(25, 19, 59), t(25, 22, 58), t(26, 0)), evening);
+      expect(dayOfEarly(t(25, 17, 59), t(25, 23), t(26, 1)), evening);
       expect(dayOfEarly(t(25, 19), t(26, 0, 10), t(26, 1)), day);
+    });
+
+    test('a day of dozing in bed moves no evening past its own morning', () {
+      final days = sums.daysOfSleep([
+        for (final (i, (from, to)) in [
+          (t(24, 21, 30), t(24, 23, 30)),
+          (t(25, 0, 15), t(25, 7)),
+          (t(25, 8, 30), t(25, 10, 30)),
+          (t(25, 12), t(25, 14)),
+          (t(25, 15, 30), t(25, 17, 30)),
+          (t(25, 19), t(25, 20, 30)),
+          (t(25, 21, 30), t(26, 6)),
+        ].indexed)
+          saved(berlin, HealthKind.sleep, from, to, id: '$i'),
+      ]);
+      expect(
+        [for (final d in days.values) d.date.day],
+        [
+          25, 25, 25, 25, 25, 26, 26, //
+        ],
+      );
     });
 
     test('readings before midnight belong to the morning after', () {

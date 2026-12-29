@@ -130,7 +130,12 @@ class Explain extends Notifier<ExplainState> {
   }
 
   /// Answers a question you typed. False when your data could not be read.
-  Future<bool> askTyped(String question, {ClockFormat clock = clock24}) async {
+  /// A week begins on [firstWeekday], 0 for Sunday to 6 for Saturday.
+  Future<bool> askTyped(
+    String question, {
+    ClockFormat clock = clock24,
+    int firstWeekday = DateTime.sunday % 7,
+  }) async {
     final turn = _start();
     // Help can't wait for the database.
     if (sortQuestion(question) == QuestionKind.emergency) {
@@ -140,10 +145,23 @@ class Explain extends Notifier<ExplainState> {
     final store = ref.read(explainStoreProvider);
     final today = ref.read(todayProvider);
     try {
-      final reply = replyTo(question, await store.read(today), clock: clock);
+      final reply = replyTo(
+        question,
+        await store.read(today),
+        clock: clock,
+        firstWeekday: firstWeekday,
+      );
       if (reply is AboutDoses) {
-        final facts = await store.doses(question, today);
+        final facts = await store.doses(
+          question,
+          today,
+          firstWeekday: firstWeekday,
+          clock: clock,
+        );
         if (turn == _turn) state = ExplainDoses(question, facts);
+      } else if (reply is AboutNaps) {
+        final topic = await store.naps(question, reply, today, clock: clock);
+        if (turn == _turn) _show(question, Said(topic));
       } else if (turn == _turn) {
         if (reply is Unclear) {
           state = ExplainChoose(question, reply, Helper.none);

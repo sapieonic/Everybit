@@ -133,6 +133,15 @@ class $TrackersTable extends Trackers with TableInfo<$TrackersTable, Tracker> {
     requiredDuringInsert: false,
   );
   @override
+  late final GeneratedColumnWithTypeConverter<DayRule?, String> dayRule =
+      GeneratedColumn<String>(
+        'day_rule',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<DayRule?>($TrackersTable.$converterdayRulen);
+  @override
   List<GeneratedColumn> get $columns => [
     id,
     name,
@@ -146,6 +155,7 @@ class $TrackersTable extends Trackers with TableInfo<$TrackersTable, Tracker> {
     sortOrder,
     createdAt,
     icon,
+    dayRule,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -285,6 +295,12 @@ class $TrackersTable extends Trackers with TableInfo<$TrackersTable, Tracker> {
         DriftSqlType.string,
         data['${effectivePrefix}icon'],
       ),
+      dayRule: $TrackersTable.$converterdayRulen.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}day_rule'],
+        ),
+      ),
     );
   }
 
@@ -301,6 +317,10 @@ class $TrackersTable extends Trackers with TableInfo<$TrackersTable, Tracker> {
       NullAwareTypeConverter.wrap($convertergoalKind);
   static TypeConverter<DateTime, int> $convertercreatedAt =
       const InstantConverter();
+  static TypeConverter<DayRule, String> $converterdayRule =
+      const DayRuleConverter();
+  static TypeConverter<DayRule?, String?> $converterdayRulen =
+      NullAwareTypeConverter.wrap($converterdayRule);
 }
 
 class Tracker extends DataClass implements Insertable<Tracker> {
@@ -312,12 +332,19 @@ class Tracker extends DataClass implements Insertable<Tracker> {
   final GoalKind? goalKind;
   final double? goalValue;
   final bool showOnToday;
+
+  /// Deleted in the app: no longer offered, while its entries stay in the
+  /// history. The name is from when the app called that "Hide".
   final bool hidden;
   final int sortOrder;
   final DateTime createdAt;
 
   /// The code of an icon you picked. Empty means the one that suits the name.
   final String? icon;
+
+  /// How the entries of one day make one number, if you chose. Empty means
+  /// what suits the unit. See `showsLatest` in domain/summary.dart.
+  final DayRule? dayRule;
   const Tracker({
     required this.id,
     required this.name,
@@ -331,6 +358,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     required this.sortOrder,
     required this.createdAt,
     this.icon,
+    this.dayRule,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -365,6 +393,11 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     if (!nullToAbsent || icon != null) {
       map['icon'] = Variable<String>(icon);
     }
+    if (!nullToAbsent || dayRule != null) {
+      map['day_rule'] = Variable<String>(
+        $TrackersTable.$converterdayRulen.toSql(dayRule),
+      );
+    }
     return map;
   }
 
@@ -388,6 +421,9 @@ class Tracker extends DataClass implements Insertable<Tracker> {
       sortOrder: Value(sortOrder),
       createdAt: Value(createdAt),
       icon: icon == null && nullToAbsent ? const Value.absent() : Value(icon),
+      dayRule: dayRule == null && nullToAbsent
+          ? const Value.absent()
+          : Value(dayRule),
     );
   }
 
@@ -409,6 +445,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
       sortOrder: serializer.fromJson<int>(json['sortOrder']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       icon: serializer.fromJson<String?>(json['icon']),
+      dayRule: serializer.fromJson<DayRule?>(json['dayRule']),
     );
   }
   @override
@@ -427,6 +464,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
       'sortOrder': serializer.toJson<int>(sortOrder),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'icon': serializer.toJson<String?>(icon),
+      'dayRule': serializer.toJson<DayRule?>(dayRule),
     };
   }
 
@@ -443,6 +481,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     int? sortOrder,
     DateTime? createdAt,
     Value<String?> icon = const Value.absent(),
+    Value<DayRule?> dayRule = const Value.absent(),
   }) => Tracker(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -456,6 +495,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     sortOrder: sortOrder ?? this.sortOrder,
     createdAt: createdAt ?? this.createdAt,
     icon: icon.present ? icon.value : this.icon,
+    dayRule: dayRule.present ? dayRule.value : this.dayRule,
   );
   Tracker copyWithCompanion(TrackersCompanion data) {
     return Tracker(
@@ -475,6 +515,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
       sortOrder: data.sortOrder.present ? data.sortOrder.value : this.sortOrder,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       icon: data.icon.present ? data.icon.value : this.icon,
+      dayRule: data.dayRule.present ? data.dayRule.value : this.dayRule,
     );
   }
 
@@ -492,7 +533,8 @@ class Tracker extends DataClass implements Insertable<Tracker> {
           ..write('hidden: $hidden, ')
           ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
-          ..write('icon: $icon')
+          ..write('icon: $icon, ')
+          ..write('dayRule: $dayRule')
           ..write(')'))
         .toString();
   }
@@ -511,6 +553,7 @@ class Tracker extends DataClass implements Insertable<Tracker> {
     sortOrder,
     createdAt,
     icon,
+    dayRule,
   );
   @override
   bool operator ==(Object other) =>
@@ -527,7 +570,8 @@ class Tracker extends DataClass implements Insertable<Tracker> {
           other.hidden == this.hidden &&
           other.sortOrder == this.sortOrder &&
           other.createdAt == this.createdAt &&
-          other.icon == this.icon);
+          other.icon == this.icon &&
+          other.dayRule == this.dayRule);
 }
 
 class TrackersCompanion extends UpdateCompanion<Tracker> {
@@ -543,6 +587,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
   final Value<int> sortOrder;
   final Value<DateTime> createdAt;
   final Value<String?> icon;
+  final Value<DayRule?> dayRule;
   final Value<int> rowid;
   const TrackersCompanion({
     this.id = const Value.absent(),
@@ -557,6 +602,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     this.sortOrder = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.icon = const Value.absent(),
+    this.dayRule = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   TrackersCompanion.insert({
@@ -572,6 +618,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     required int sortOrder,
     required DateTime createdAt,
     this.icon = const Value.absent(),
+    this.dayRule = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        name = Value(name),
@@ -591,6 +638,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     Expression<int>? sortOrder,
     Expression<int>? createdAt,
     Expression<String>? icon,
+    Expression<String>? dayRule,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -606,6 +654,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
       if (sortOrder != null) 'sort_order': sortOrder,
       if (createdAt != null) 'created_at': createdAt,
       if (icon != null) 'icon': icon,
+      if (dayRule != null) 'day_rule': dayRule,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -623,6 +672,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     Value<int>? sortOrder,
     Value<DateTime>? createdAt,
     Value<String?>? icon,
+    Value<DayRule?>? dayRule,
     Value<int>? rowid,
   }) {
     return TrackersCompanion(
@@ -638,6 +688,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
       sortOrder: sortOrder ?? this.sortOrder,
       createdAt: createdAt ?? this.createdAt,
       icon: icon ?? this.icon,
+      dayRule: dayRule ?? this.dayRule,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -687,6 +738,11 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
     if (icon.present) {
       map['icon'] = Variable<String>(icon.value);
     }
+    if (dayRule.present) {
+      map['day_rule'] = Variable<String>(
+        $TrackersTable.$converterdayRulen.toSql(dayRule.value),
+      );
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -708,6 +764,7 @@ class TrackersCompanion extends UpdateCompanion<Tracker> {
           ..write('sortOrder: $sortOrder, ')
           ..write('createdAt: $createdAt, ')
           ..write('icon: $icon, ')
+          ..write('dayRule: $dayRule, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -1363,6 +1420,806 @@ class EntriesCompanion extends UpdateCompanion<Entry> {
           ..write('tags: $tags, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $DeletedEntriesTable extends DeletedEntries
+    with TableInfo<$DeletedEntriesTable, DeletedEntry> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $DeletedEntriesTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _trackerIdMeta = const VerificationMeta(
+    'trackerId',
+  );
+  @override
+  late final GeneratedColumn<String> trackerId = GeneratedColumn<String>(
+    'tracker_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES trackers (id)',
+    ),
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, int> at =
+      GeneratedColumn<int>(
+        'at',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: true,
+      ).withConverter<DateTime>($DeletedEntriesTable.$converterat);
+  static const VerificationMeta _offsetMinutesMeta = const VerificationMeta(
+    'offsetMinutes',
+  );
+  @override
+  late final GeneratedColumn<int> offsetMinutes = GeneratedColumn<int>(
+    'offset_minutes',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<LocalDay, String> day =
+      GeneratedColumn<String>(
+        'day',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<LocalDay>($DeletedEntriesTable.$converterday);
+  static const VerificationMeta _numberMeta = const VerificationMeta('number');
+  @override
+  late final GeneratedColumn<double> number = GeneratedColumn<double>(
+    'number',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _wordsMeta = const VerificationMeta('words');
+  @override
+  late final GeneratedColumn<String> words = GeneratedColumn<String>(
+    'words',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _noteMeta = const VerificationMeta('note');
+  @override
+  late final GeneratedColumn<String> note = GeneratedColumn<String>(
+    'note',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<List<String>, String> tags =
+      GeneratedColumn<String>(
+        'tags',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('[]'),
+      ).withConverter<List<String>>($DeletedEntriesTable.$convertertags);
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, int> createdAt =
+      GeneratedColumn<int>(
+        'created_at',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: true,
+      ).withConverter<DateTime>($DeletedEntriesTable.$convertercreatedAt);
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, int> updatedAt =
+      GeneratedColumn<int>(
+        'updated_at',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: true,
+      ).withConverter<DateTime>($DeletedEntriesTable.$converterupdatedAt);
+  @override
+  late final GeneratedColumnWithTypeConverter<TrackerType, String> type =
+      GeneratedColumn<String>(
+        'type',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: true,
+      ).withConverter<TrackerType>($DeletedEntriesTable.$convertertype);
+  static const VerificationMeta _unitMeta = const VerificationMeta('unit');
+  @override
+  late final GeneratedColumn<String> unit = GeneratedColumn<String>(
+    'unit',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<DateTime, int> deletedAt =
+      GeneratedColumn<int>(
+        'deleted_at',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: true,
+      ).withConverter<DateTime>($DeletedEntriesTable.$converterdeletedAt);
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    trackerId,
+    at,
+    offsetMinutes,
+    day,
+    number,
+    words,
+    note,
+    tags,
+    createdAt,
+    updatedAt,
+    type,
+    unit,
+    deletedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'deleted_entries';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<DeletedEntry> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('tracker_id')) {
+      context.handle(
+        _trackerIdMeta,
+        trackerId.isAcceptableOrUnknown(data['tracker_id']!, _trackerIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_trackerIdMeta);
+    }
+    if (data.containsKey('offset_minutes')) {
+      context.handle(
+        _offsetMinutesMeta,
+        offsetMinutes.isAcceptableOrUnknown(
+          data['offset_minutes']!,
+          _offsetMinutesMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_offsetMinutesMeta);
+    }
+    if (data.containsKey('number')) {
+      context.handle(
+        _numberMeta,
+        number.isAcceptableOrUnknown(data['number']!, _numberMeta),
+      );
+    }
+    if (data.containsKey('words')) {
+      context.handle(
+        _wordsMeta,
+        words.isAcceptableOrUnknown(data['words']!, _wordsMeta),
+      );
+    }
+    if (data.containsKey('note')) {
+      context.handle(
+        _noteMeta,
+        note.isAcceptableOrUnknown(data['note']!, _noteMeta),
+      );
+    }
+    if (data.containsKey('unit')) {
+      context.handle(
+        _unitMeta,
+        unit.isAcceptableOrUnknown(data['unit']!, _unitMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  DeletedEntry map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return DeletedEntry(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      trackerId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}tracker_id'],
+      )!,
+      at: $DeletedEntriesTable.$converterat.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}at'],
+        )!,
+      ),
+      offsetMinutes: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}offset_minutes'],
+      )!,
+      day: $DeletedEntriesTable.$converterday.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}day'],
+        )!,
+      ),
+      number: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}number'],
+      ),
+      words: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}words'],
+      ),
+      note: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}note'],
+      ),
+      tags: $DeletedEntriesTable.$convertertags.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}tags'],
+        )!,
+      ),
+      createdAt: $DeletedEntriesTable.$convertercreatedAt.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}created_at'],
+        )!,
+      ),
+      updatedAt: $DeletedEntriesTable.$converterupdatedAt.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}updated_at'],
+        )!,
+      ),
+      type: $DeletedEntriesTable.$convertertype.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}type'],
+        )!,
+      ),
+      unit: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}unit'],
+      ),
+      deletedAt: $DeletedEntriesTable.$converterdeletedAt.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.int,
+          data['${effectivePrefix}deleted_at'],
+        )!,
+      ),
+    );
+  }
+
+  @override
+  $DeletedEntriesTable createAlias(String alias) {
+    return $DeletedEntriesTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<DateTime, int> $converterat = const InstantConverter();
+  static TypeConverter<LocalDay, String> $converterday = const DayConverter();
+  static TypeConverter<List<String>, String> $convertertags =
+      const TagsConverter();
+  static TypeConverter<DateTime, int> $convertercreatedAt =
+      const InstantConverter();
+  static TypeConverter<DateTime, int> $converterupdatedAt =
+      const InstantConverter();
+  static TypeConverter<TrackerType, String> $convertertype =
+      const TrackerTypeConverter();
+  static TypeConverter<DateTime, int> $converterdeletedAt =
+      const InstantConverter();
+}
+
+class DeletedEntry extends DataClass implements Insertable<DeletedEntry> {
+  /// The rest is the entry as it was, under the same names as in [Entries].
+  final String id;
+  final String trackerId;
+  final DateTime at;
+  final int offsetMinutes;
+  final LocalDay day;
+  final double? number;
+  final String? words;
+  final String? note;
+  final List<String> tags;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+
+  /// What its tracker was then. A "250" for ml means something else in cups.
+  final TrackerType type;
+  final String? unit;
+  final DateTime deletedAt;
+  const DeletedEntry({
+    required this.id,
+    required this.trackerId,
+    required this.at,
+    required this.offsetMinutes,
+    required this.day,
+    this.number,
+    this.words,
+    this.note,
+    required this.tags,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.type,
+    this.unit,
+    required this.deletedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['tracker_id'] = Variable<String>(trackerId);
+    {
+      map['at'] = Variable<int>($DeletedEntriesTable.$converterat.toSql(at));
+    }
+    map['offset_minutes'] = Variable<int>(offsetMinutes);
+    {
+      map['day'] = Variable<String>(
+        $DeletedEntriesTable.$converterday.toSql(day),
+      );
+    }
+    if (!nullToAbsent || number != null) {
+      map['number'] = Variable<double>(number);
+    }
+    if (!nullToAbsent || words != null) {
+      map['words'] = Variable<String>(words);
+    }
+    if (!nullToAbsent || note != null) {
+      map['note'] = Variable<String>(note);
+    }
+    {
+      map['tags'] = Variable<String>(
+        $DeletedEntriesTable.$convertertags.toSql(tags),
+      );
+    }
+    {
+      map['created_at'] = Variable<int>(
+        $DeletedEntriesTable.$convertercreatedAt.toSql(createdAt),
+      );
+    }
+    {
+      map['updated_at'] = Variable<int>(
+        $DeletedEntriesTable.$converterupdatedAt.toSql(updatedAt),
+      );
+    }
+    {
+      map['type'] = Variable<String>(
+        $DeletedEntriesTable.$convertertype.toSql(type),
+      );
+    }
+    if (!nullToAbsent || unit != null) {
+      map['unit'] = Variable<String>(unit);
+    }
+    {
+      map['deleted_at'] = Variable<int>(
+        $DeletedEntriesTable.$converterdeletedAt.toSql(deletedAt),
+      );
+    }
+    return map;
+  }
+
+  DeletedEntriesCompanion toCompanion(bool nullToAbsent) {
+    return DeletedEntriesCompanion(
+      id: Value(id),
+      trackerId: Value(trackerId),
+      at: Value(at),
+      offsetMinutes: Value(offsetMinutes),
+      day: Value(day),
+      number: number == null && nullToAbsent
+          ? const Value.absent()
+          : Value(number),
+      words: words == null && nullToAbsent
+          ? const Value.absent()
+          : Value(words),
+      note: note == null && nullToAbsent ? const Value.absent() : Value(note),
+      tags: Value(tags),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+      type: Value(type),
+      unit: unit == null && nullToAbsent ? const Value.absent() : Value(unit),
+      deletedAt: Value(deletedAt),
+    );
+  }
+
+  factory DeletedEntry.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return DeletedEntry(
+      id: serializer.fromJson<String>(json['id']),
+      trackerId: serializer.fromJson<String>(json['trackerId']),
+      at: serializer.fromJson<DateTime>(json['at']),
+      offsetMinutes: serializer.fromJson<int>(json['offsetMinutes']),
+      day: serializer.fromJson<LocalDay>(json['day']),
+      number: serializer.fromJson<double?>(json['number']),
+      words: serializer.fromJson<String?>(json['words']),
+      note: serializer.fromJson<String?>(json['note']),
+      tags: serializer.fromJson<List<String>>(json['tags']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+      updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
+      type: serializer.fromJson<TrackerType>(json['type']),
+      unit: serializer.fromJson<String?>(json['unit']),
+      deletedAt: serializer.fromJson<DateTime>(json['deletedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'trackerId': serializer.toJson<String>(trackerId),
+      'at': serializer.toJson<DateTime>(at),
+      'offsetMinutes': serializer.toJson<int>(offsetMinutes),
+      'day': serializer.toJson<LocalDay>(day),
+      'number': serializer.toJson<double?>(number),
+      'words': serializer.toJson<String?>(words),
+      'note': serializer.toJson<String?>(note),
+      'tags': serializer.toJson<List<String>>(tags),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+      'updatedAt': serializer.toJson<DateTime>(updatedAt),
+      'type': serializer.toJson<TrackerType>(type),
+      'unit': serializer.toJson<String?>(unit),
+      'deletedAt': serializer.toJson<DateTime>(deletedAt),
+    };
+  }
+
+  DeletedEntry copyWith({
+    String? id,
+    String? trackerId,
+    DateTime? at,
+    int? offsetMinutes,
+    LocalDay? day,
+    Value<double?> number = const Value.absent(),
+    Value<String?> words = const Value.absent(),
+    Value<String?> note = const Value.absent(),
+    List<String>? tags,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+    TrackerType? type,
+    Value<String?> unit = const Value.absent(),
+    DateTime? deletedAt,
+  }) => DeletedEntry(
+    id: id ?? this.id,
+    trackerId: trackerId ?? this.trackerId,
+    at: at ?? this.at,
+    offsetMinutes: offsetMinutes ?? this.offsetMinutes,
+    day: day ?? this.day,
+    number: number.present ? number.value : this.number,
+    words: words.present ? words.value : this.words,
+    note: note.present ? note.value : this.note,
+    tags: tags ?? this.tags,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    type: type ?? this.type,
+    unit: unit.present ? unit.value : this.unit,
+    deletedAt: deletedAt ?? this.deletedAt,
+  );
+  DeletedEntry copyWithCompanion(DeletedEntriesCompanion data) {
+    return DeletedEntry(
+      id: data.id.present ? data.id.value : this.id,
+      trackerId: data.trackerId.present ? data.trackerId.value : this.trackerId,
+      at: data.at.present ? data.at.value : this.at,
+      offsetMinutes: data.offsetMinutes.present
+          ? data.offsetMinutes.value
+          : this.offsetMinutes,
+      day: data.day.present ? data.day.value : this.day,
+      number: data.number.present ? data.number.value : this.number,
+      words: data.words.present ? data.words.value : this.words,
+      note: data.note.present ? data.note.value : this.note,
+      tags: data.tags.present ? data.tags.value : this.tags,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+      type: data.type.present ? data.type.value : this.type,
+      unit: data.unit.present ? data.unit.value : this.unit,
+      deletedAt: data.deletedAt.present ? data.deletedAt.value : this.deletedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DeletedEntry(')
+          ..write('id: $id, ')
+          ..write('trackerId: $trackerId, ')
+          ..write('at: $at, ')
+          ..write('offsetMinutes: $offsetMinutes, ')
+          ..write('day: $day, ')
+          ..write('number: $number, ')
+          ..write('words: $words, ')
+          ..write('note: $note, ')
+          ..write('tags: $tags, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('type: $type, ')
+          ..write('unit: $unit, ')
+          ..write('deletedAt: $deletedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    trackerId,
+    at,
+    offsetMinutes,
+    day,
+    number,
+    words,
+    note,
+    tags,
+    createdAt,
+    updatedAt,
+    type,
+    unit,
+    deletedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is DeletedEntry &&
+          other.id == this.id &&
+          other.trackerId == this.trackerId &&
+          other.at == this.at &&
+          other.offsetMinutes == this.offsetMinutes &&
+          other.day == this.day &&
+          other.number == this.number &&
+          other.words == this.words &&
+          other.note == this.note &&
+          other.tags == this.tags &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt &&
+          other.type == this.type &&
+          other.unit == this.unit &&
+          other.deletedAt == this.deletedAt);
+}
+
+class DeletedEntriesCompanion extends UpdateCompanion<DeletedEntry> {
+  final Value<String> id;
+  final Value<String> trackerId;
+  final Value<DateTime> at;
+  final Value<int> offsetMinutes;
+  final Value<LocalDay> day;
+  final Value<double?> number;
+  final Value<String?> words;
+  final Value<String?> note;
+  final Value<List<String>> tags;
+  final Value<DateTime> createdAt;
+  final Value<DateTime> updatedAt;
+  final Value<TrackerType> type;
+  final Value<String?> unit;
+  final Value<DateTime> deletedAt;
+  final Value<int> rowid;
+  const DeletedEntriesCompanion({
+    this.id = const Value.absent(),
+    this.trackerId = const Value.absent(),
+    this.at = const Value.absent(),
+    this.offsetMinutes = const Value.absent(),
+    this.day = const Value.absent(),
+    this.number = const Value.absent(),
+    this.words = const Value.absent(),
+    this.note = const Value.absent(),
+    this.tags = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.type = const Value.absent(),
+    this.unit = const Value.absent(),
+    this.deletedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  DeletedEntriesCompanion.insert({
+    required String id,
+    required String trackerId,
+    required DateTime at,
+    required int offsetMinutes,
+    required LocalDay day,
+    this.number = const Value.absent(),
+    this.words = const Value.absent(),
+    this.note = const Value.absent(),
+    this.tags = const Value.absent(),
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    required TrackerType type,
+    this.unit = const Value.absent(),
+    required DateTime deletedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       trackerId = Value(trackerId),
+       at = Value(at),
+       offsetMinutes = Value(offsetMinutes),
+       day = Value(day),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt),
+       type = Value(type),
+       deletedAt = Value(deletedAt);
+  static Insertable<DeletedEntry> custom({
+    Expression<String>? id,
+    Expression<String>? trackerId,
+    Expression<int>? at,
+    Expression<int>? offsetMinutes,
+    Expression<String>? day,
+    Expression<double>? number,
+    Expression<String>? words,
+    Expression<String>? note,
+    Expression<String>? tags,
+    Expression<int>? createdAt,
+    Expression<int>? updatedAt,
+    Expression<String>? type,
+    Expression<String>? unit,
+    Expression<int>? deletedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (trackerId != null) 'tracker_id': trackerId,
+      if (at != null) 'at': at,
+      if (offsetMinutes != null) 'offset_minutes': offsetMinutes,
+      if (day != null) 'day': day,
+      if (number != null) 'number': number,
+      if (words != null) 'words': words,
+      if (note != null) 'note': note,
+      if (tags != null) 'tags': tags,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (type != null) 'type': type,
+      if (unit != null) 'unit': unit,
+      if (deletedAt != null) 'deleted_at': deletedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  DeletedEntriesCompanion copyWith({
+    Value<String>? id,
+    Value<String>? trackerId,
+    Value<DateTime>? at,
+    Value<int>? offsetMinutes,
+    Value<LocalDay>? day,
+    Value<double?>? number,
+    Value<String?>? words,
+    Value<String?>? note,
+    Value<List<String>>? tags,
+    Value<DateTime>? createdAt,
+    Value<DateTime>? updatedAt,
+    Value<TrackerType>? type,
+    Value<String?>? unit,
+    Value<DateTime>? deletedAt,
+    Value<int>? rowid,
+  }) {
+    return DeletedEntriesCompanion(
+      id: id ?? this.id,
+      trackerId: trackerId ?? this.trackerId,
+      at: at ?? this.at,
+      offsetMinutes: offsetMinutes ?? this.offsetMinutes,
+      day: day ?? this.day,
+      number: number ?? this.number,
+      words: words ?? this.words,
+      note: note ?? this.note,
+      tags: tags ?? this.tags,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      type: type ?? this.type,
+      unit: unit ?? this.unit,
+      deletedAt: deletedAt ?? this.deletedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (trackerId.present) {
+      map['tracker_id'] = Variable<String>(trackerId.value);
+    }
+    if (at.present) {
+      map['at'] = Variable<int>(
+        $DeletedEntriesTable.$converterat.toSql(at.value),
+      );
+    }
+    if (offsetMinutes.present) {
+      map['offset_minutes'] = Variable<int>(offsetMinutes.value);
+    }
+    if (day.present) {
+      map['day'] = Variable<String>(
+        $DeletedEntriesTable.$converterday.toSql(day.value),
+      );
+    }
+    if (number.present) {
+      map['number'] = Variable<double>(number.value);
+    }
+    if (words.present) {
+      map['words'] = Variable<String>(words.value);
+    }
+    if (note.present) {
+      map['note'] = Variable<String>(note.value);
+    }
+    if (tags.present) {
+      map['tags'] = Variable<String>(
+        $DeletedEntriesTable.$convertertags.toSql(tags.value),
+      );
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<int>(
+        $DeletedEntriesTable.$convertercreatedAt.toSql(createdAt.value),
+      );
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<int>(
+        $DeletedEntriesTable.$converterupdatedAt.toSql(updatedAt.value),
+      );
+    }
+    if (type.present) {
+      map['type'] = Variable<String>(
+        $DeletedEntriesTable.$convertertype.toSql(type.value),
+      );
+    }
+    if (unit.present) {
+      map['unit'] = Variable<String>(unit.value);
+    }
+    if (deletedAt.present) {
+      map['deleted_at'] = Variable<int>(
+        $DeletedEntriesTable.$converterdeletedAt.toSql(deletedAt.value),
+      );
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('DeletedEntriesCompanion(')
+          ..write('id: $id, ')
+          ..write('trackerId: $trackerId, ')
+          ..write('at: $at, ')
+          ..write('offsetMinutes: $offsetMinutes, ')
+          ..write('day: $day, ')
+          ..write('number: $number, ')
+          ..write('words: $words, ')
+          ..write('note: $note, ')
+          ..write('tags: $tags, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('type: $type, ')
+          ..write('unit: $unit, ')
+          ..write('deletedAt: $deletedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -3546,6 +4403,26 @@ class $SchedulesTable extends Schedules
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _everyDaysMeta = const VerificationMeta(
+    'everyDays',
+  );
+  @override
+  late final GeneratedColumn<int> everyDays = GeneratedColumn<int>(
+    'every_days',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<LocalDay?, String> countFrom =
+      GeneratedColumn<String>(
+        'count_from',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      ).withConverter<LocalDay?>($SchedulesTable.$convertercountFromn);
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -3555,6 +4432,8 @@ class $SchedulesTable extends Schedules
     times,
     weekdays,
     dose,
+    everyDays,
+    countFrom,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -3588,6 +4467,12 @@ class $SchedulesTable extends Schedules
       );
     } else if (isInserting) {
       context.missing(_doseMeta);
+    }
+    if (data.containsKey('every_days')) {
+      context.handle(
+        _everyDaysMeta,
+        everyDays.isAcceptableOrUnknown(data['every_days']!, _everyDaysMeta),
+      );
     }
     return context;
   }
@@ -3634,6 +4519,16 @@ class $SchedulesTable extends Schedules
         DriftSqlType.string,
         data['${effectivePrefix}dose'],
       )!,
+      everyDays: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}every_days'],
+      ),
+      countFrom: $SchedulesTable.$convertercountFromn.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}count_from'],
+        ),
+      ),
     );
   }
 
@@ -3652,6 +4547,10 @@ class $SchedulesTable extends Schedules
       const ClockTimesConverter();
   static TypeConverter<Set<int>, String> $converterweekdays =
       const WeekdaysConverter();
+  static TypeConverter<LocalDay, String> $convertercountFrom =
+      const DayConverter();
+  static TypeConverter<LocalDay?, String?> $convertercountFromn =
+      NullAwareTypeConverter.wrap($convertercountFrom);
 }
 
 class Schedule extends DataClass implements Insertable<Schedule> {
@@ -3661,11 +4560,21 @@ class Schedule extends DataClass implements Insertable<Schedule> {
 
   /// The last day it applies to, or empty while it still does.
   final LocalDay? lastDay;
+
+  /// Empty for a medicine you take only when you need it.
   final List<ClockTime> times;
   final Set<int> weekdays;
 
   /// How much each time, such as "1 tablet".
   final String dose;
+
+  /// For "every other day" this is 2, counted from [countFrom], and [weekdays]
+  /// has all seven. Both are empty when the weekdays say it all.
+  ///
+  /// [firstDay] can't be what it counts from: it moves when you change the
+  /// dose or the times, and the rhythm must not.
+  final int? everyDays;
+  final LocalDay? countFrom;
   const Schedule({
     required this.id,
     required this.medicineId,
@@ -3674,6 +4583,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     required this.times,
     required this.weekdays,
     required this.dose,
+    this.everyDays,
+    this.countFrom,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -3701,6 +4612,14 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       );
     }
     map['dose'] = Variable<String>(dose);
+    if (!nullToAbsent || everyDays != null) {
+      map['every_days'] = Variable<int>(everyDays);
+    }
+    if (!nullToAbsent || countFrom != null) {
+      map['count_from'] = Variable<String>(
+        $SchedulesTable.$convertercountFromn.toSql(countFrom),
+      );
+    }
     return map;
   }
 
@@ -3715,6 +4634,12 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       times: Value(times),
       weekdays: Value(weekdays),
       dose: Value(dose),
+      everyDays: everyDays == null && nullToAbsent
+          ? const Value.absent()
+          : Value(everyDays),
+      countFrom: countFrom == null && nullToAbsent
+          ? const Value.absent()
+          : Value(countFrom),
     );
   }
 
@@ -3731,6 +4656,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       times: serializer.fromJson<List<ClockTime>>(json['times']),
       weekdays: serializer.fromJson<Set<int>>(json['weekdays']),
       dose: serializer.fromJson<String>(json['dose']),
+      everyDays: serializer.fromJson<int?>(json['everyDays']),
+      countFrom: serializer.fromJson<LocalDay?>(json['countFrom']),
     );
   }
   @override
@@ -3744,6 +4671,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       'times': serializer.toJson<List<ClockTime>>(times),
       'weekdays': serializer.toJson<Set<int>>(weekdays),
       'dose': serializer.toJson<String>(dose),
+      'everyDays': serializer.toJson<int?>(everyDays),
+      'countFrom': serializer.toJson<LocalDay?>(countFrom),
     };
   }
 
@@ -3755,6 +4684,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     List<ClockTime>? times,
     Set<int>? weekdays,
     String? dose,
+    Value<int?> everyDays = const Value.absent(),
+    Value<LocalDay?> countFrom = const Value.absent(),
   }) => Schedule(
     id: id ?? this.id,
     medicineId: medicineId ?? this.medicineId,
@@ -3763,6 +4694,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
     times: times ?? this.times,
     weekdays: weekdays ?? this.weekdays,
     dose: dose ?? this.dose,
+    everyDays: everyDays.present ? everyDays.value : this.everyDays,
+    countFrom: countFrom.present ? countFrom.value : this.countFrom,
   );
   Schedule copyWithCompanion(SchedulesCompanion data) {
     return Schedule(
@@ -3775,6 +4708,8 @@ class Schedule extends DataClass implements Insertable<Schedule> {
       times: data.times.present ? data.times.value : this.times,
       weekdays: data.weekdays.present ? data.weekdays.value : this.weekdays,
       dose: data.dose.present ? data.dose.value : this.dose,
+      everyDays: data.everyDays.present ? data.everyDays.value : this.everyDays,
+      countFrom: data.countFrom.present ? data.countFrom.value : this.countFrom,
     );
   }
 
@@ -3787,14 +4722,25 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           ..write('lastDay: $lastDay, ')
           ..write('times: $times, ')
           ..write('weekdays: $weekdays, ')
-          ..write('dose: $dose')
+          ..write('dose: $dose, ')
+          ..write('everyDays: $everyDays, ')
+          ..write('countFrom: $countFrom')
           ..write(')'))
         .toString();
   }
 
   @override
-  int get hashCode =>
-      Object.hash(id, medicineId, firstDay, lastDay, times, weekdays, dose);
+  int get hashCode => Object.hash(
+    id,
+    medicineId,
+    firstDay,
+    lastDay,
+    times,
+    weekdays,
+    dose,
+    everyDays,
+    countFrom,
+  );
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -3805,7 +4751,9 @@ class Schedule extends DataClass implements Insertable<Schedule> {
           other.lastDay == this.lastDay &&
           other.times == this.times &&
           other.weekdays == this.weekdays &&
-          other.dose == this.dose);
+          other.dose == this.dose &&
+          other.everyDays == this.everyDays &&
+          other.countFrom == this.countFrom);
 }
 
 class SchedulesCompanion extends UpdateCompanion<Schedule> {
@@ -3816,6 +4764,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
   final Value<List<ClockTime>> times;
   final Value<Set<int>> weekdays;
   final Value<String> dose;
+  final Value<int?> everyDays;
+  final Value<LocalDay?> countFrom;
   final Value<int> rowid;
   const SchedulesCompanion({
     this.id = const Value.absent(),
@@ -3825,6 +4775,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     this.times = const Value.absent(),
     this.weekdays = const Value.absent(),
     this.dose = const Value.absent(),
+    this.everyDays = const Value.absent(),
+    this.countFrom = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   SchedulesCompanion.insert({
@@ -3835,6 +4787,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     required List<ClockTime> times,
     required Set<int> weekdays,
     required String dose,
+    this.everyDays = const Value.absent(),
+    this.countFrom = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        medicineId = Value(medicineId),
@@ -3850,6 +4804,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     Expression<String>? times,
     Expression<String>? weekdays,
     Expression<String>? dose,
+    Expression<int>? everyDays,
+    Expression<String>? countFrom,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -3860,6 +4816,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
       if (times != null) 'times': times,
       if (weekdays != null) 'weekdays': weekdays,
       if (dose != null) 'dose': dose,
+      if (everyDays != null) 'every_days': everyDays,
+      if (countFrom != null) 'count_from': countFrom,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -3872,6 +4830,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     Value<List<ClockTime>>? times,
     Value<Set<int>>? weekdays,
     Value<String>? dose,
+    Value<int?>? everyDays,
+    Value<LocalDay?>? countFrom,
     Value<int>? rowid,
   }) {
     return SchedulesCompanion(
@@ -3882,6 +4842,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
       times: times ?? this.times,
       weekdays: weekdays ?? this.weekdays,
       dose: dose ?? this.dose,
+      everyDays: everyDays ?? this.everyDays,
+      countFrom: countFrom ?? this.countFrom,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -3918,6 +4880,14 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
     if (dose.present) {
       map['dose'] = Variable<String>(dose.value);
     }
+    if (everyDays.present) {
+      map['every_days'] = Variable<int>(everyDays.value);
+    }
+    if (countFrom.present) {
+      map['count_from'] = Variable<String>(
+        $SchedulesTable.$convertercountFromn.toSql(countFrom.value),
+      );
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -3934,6 +4904,8 @@ class SchedulesCompanion extends UpdateCompanion<Schedule> {
           ..write('times: $times, ')
           ..write('weekdays: $weekdays, ')
           ..write('dose: $dose, ')
+          ..write('everyDays: $everyDays, ')
+          ..write('countFrom: $countFrom, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -4870,6 +5842,7 @@ abstract class _$EverybitDatabase extends GeneratedDatabase {
   $EverybitDatabaseManager get managers => $EverybitDatabaseManager(this);
   late final $TrackersTable trackers = $TrackersTable(this);
   late final $EntriesTable entries = $EntriesTable(this);
+  late final $DeletedEntriesTable deletedEntries = $DeletedEntriesTable(this);
   late final $UsualsTable usuals = $UsualsTable(this);
   late final $SettingsTable settings = $SettingsTable(this);
   late final $PreferencesTable preferences = $PreferencesTable(this);
@@ -4886,6 +5859,10 @@ abstract class _$EverybitDatabase extends GeneratedDatabase {
   late final Index entriesByTracker = Index(
     'entries_by_tracker',
     'CREATE INDEX entries_by_tracker ON entries (tracker_id, day)',
+  );
+  late final Index deletedEntriesByDay = Index(
+    'deleted_entries_by_day',
+    'CREATE INDEX deleted_entries_by_day ON deleted_entries (day)',
   );
   late final Index healthRecordsByDay = Index(
     'health_records_by_day',
@@ -4910,6 +5887,7 @@ abstract class _$EverybitDatabase extends GeneratedDatabase {
   List<DatabaseSchemaEntity> get allSchemaEntities => [
     trackers,
     entries,
+    deletedEntries,
     usuals,
     settings,
     preferences,
@@ -4921,6 +5899,7 @@ abstract class _$EverybitDatabase extends GeneratedDatabase {
     explanations,
     entriesByDay,
     entriesByTracker,
+    deletedEntriesByDay,
     healthRecordsByDay,
     healthRecordsByTime,
     schedulesByMedicine,
@@ -4941,6 +5920,7 @@ typedef $$TrackersTableCreateCompanionBuilder = TrackersCompanion Function({
   required int sortOrder,
   required DateTime createdAt,
   Value<String?> icon,
+  Value<DayRule?> dayRule,
   Value<int> rowid,
 });
 typedef $$TrackersTableUpdateCompanionBuilder = TrackersCompanion Function({
@@ -4956,6 +5936,7 @@ typedef $$TrackersTableUpdateCompanionBuilder = TrackersCompanion Function({
   Value<int> sortOrder,
   Value<DateTime> createdAt,
   Value<String?> icon,
+  Value<DayRule?> dayRule,
   Value<int> rowid,
 });
 
@@ -4977,6 +5958,25 @@ final class $$TrackersTableReferences
     ).filter((f) => f.trackerId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_entriesRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$DeletedEntriesTable, List<DeletedEntry>>
+  _deletedEntriesRefsTable(_$EverybitDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.deletedEntries,
+        aliasName: 'trackers__id__deleted_entries__tracker_id',
+      );
+
+  $$DeletedEntriesTableProcessedTableManager get deletedEntriesRefs {
+    final manager = $$DeletedEntriesTableTableManager(
+      $_db,
+      $_db.deletedEntries,
+    ).filter((f) => f.trackerId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_deletedEntriesRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -5074,6 +6074,12 @@ class $$TrackersTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnWithTypeConverterFilters<DayRule?, DayRule, String> get dayRule =>
+      $composableBuilder(
+        column: $table.dayRule,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
   Expression<bool> entriesRefs(
     Expression<bool> Function($$EntriesTableFilterComposer f) f,
   ) {
@@ -5090,6 +6096,31 @@ class $$TrackersTableFilterComposer
           }) => $$EntriesTableFilterComposer(
             $db: $db,
             $table: $db.entries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> deletedEntriesRefs(
+    Expression<bool> Function($$DeletedEntriesTableFilterComposer f) f,
+  ) {
+    final $$DeletedEntriesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.deletedEntries,
+      getReferencedColumn: (t) => t.trackerId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DeletedEntriesTableFilterComposer(
+            $db: $db,
+            $table: $db.deletedEntries,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5193,6 +6224,11 @@ class $$TrackersTableOrderingComposer
     column: $table.icon,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get dayRule => $composableBuilder(
+    column: $table.dayRule,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$TrackersTableAnnotationComposer
@@ -5244,6 +6280,9 @@ class $$TrackersTableAnnotationComposer
   GeneratedColumn<String> get icon =>
       $composableBuilder(column: $table.icon, builder: (column) => column);
 
+  GeneratedColumnWithTypeConverter<DayRule?, String> get dayRule =>
+      $composableBuilder(column: $table.dayRule, builder: (column) => column);
+
   Expression<T> entriesRefs<T extends Object>(
     Expression<T> Function($$EntriesTableAnnotationComposer a) f,
   ) {
@@ -5260,6 +6299,31 @@ class $$TrackersTableAnnotationComposer
           }) => $$EntriesTableAnnotationComposer(
             $db: $db,
             $table: $db.entries,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<T> deletedEntriesRefs<T extends Object>(
+    Expression<T> Function($$DeletedEntriesTableAnnotationComposer a) f,
+  ) {
+    final $$DeletedEntriesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.deletedEntries,
+      getReferencedColumn: (t) => t.trackerId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$DeletedEntriesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.deletedEntries,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5308,7 +6372,11 @@ class $$TrackersTableTableManager
           $$TrackersTableUpdateCompanionBuilder,
           (Tracker, $$TrackersTableReferences),
           Tracker,
-          PrefetchHooks Function({bool entriesRefs, bool usualsRefs})
+          PrefetchHooks Function({
+            bool entriesRefs,
+            bool deletedEntriesRefs,
+            bool usualsRefs,
+          })
         > {
   $$TrackersTableTableManager(_$EverybitDatabase db, $TrackersTable table)
     : super(
@@ -5335,6 +6403,7 @@ class $$TrackersTableTableManager
                 Value<int> sortOrder = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<String?> icon = const Value.absent(),
+                Value<DayRule?> dayRule = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TrackersCompanion(
                 id: id,
@@ -5349,6 +6418,7 @@ class $$TrackersTableTableManager
                 sortOrder: sortOrder,
                 createdAt: createdAt,
                 icon: icon,
+                dayRule: dayRule,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -5365,6 +6435,7 @@ class $$TrackersTableTableManager
                 required int sortOrder,
                 required DateTime createdAt,
                 Value<String?> icon = const Value.absent(),
+                Value<DayRule?> dayRule = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => TrackersCompanion.insert(
                 id: id,
@@ -5379,6 +6450,7 @@ class $$TrackersTableTableManager
                 sortOrder: sortOrder,
                 createdAt: createdAt,
                 icon: icon,
+                dayRule: dayRule,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -5389,52 +6461,86 @@ class $$TrackersTableTableManager
                 ),
               )
               .toList(),
-          prefetchHooksCallback: ({entriesRefs = false, usualsRefs = false}) {
-            return PrefetchHooks(
-              db: db,
-              explicitlyWatchedTables: [
-                if (entriesRefs) db.entries,
-                if (usualsRefs) db.usuals,
-              ],
-              addJoins: null,
-              getPrefetchedDataCallback: (items) async {
-                return [
-                  if (entriesRefs)
-                    await $_getPrefetchedDataByColumns<
-                      Tracker,
-                      $TrackersTable,
-                      Entry,
-                      $EntriesTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$TrackersTableReferences
-                          ._entriesRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$TrackersTableReferences(db, table, p0).entriesRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'tracker_id',
-                      typedResults: items,
-                    ),
-                  if (usualsRefs)
-                    await $_getPrefetchedDataByColumns<
-                      Tracker,
-                      $TrackersTable,
-                      Usual,
-                      $UsualsTable
-                    >(
-                      currentTable: table,
-                      referencedTable: $$TrackersTableReferences
-                          ._usualsRefsTable(db),
-                      managerFromTypedResult: (p0) =>
-                          $$TrackersTableReferences(db, table, p0).usualsRefs,
-                      currentColumn: 'id',
-                      referencedColumn: 'tracker_id',
-                      typedResults: items,
-                    ),
-                ];
+          prefetchHooksCallback:
+              ({
+                entriesRefs = false,
+                deletedEntriesRefs = false,
+                usualsRefs = false,
+              }) {
+                return PrefetchHooks(
+                  db: db,
+                  explicitlyWatchedTables: [
+                    if (entriesRefs) db.entries,
+                    if (deletedEntriesRefs) db.deletedEntries,
+                    if (usualsRefs) db.usuals,
+                  ],
+                  addJoins: null,
+                  getPrefetchedDataCallback: (items) async {
+                    return [
+                      if (entriesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Tracker,
+                          $TrackersTable,
+                          Entry,
+                          $EntriesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TrackersTableReferences
+                              ._entriesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TrackersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).entriesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'tracker_id',
+                          typedResults: items,
+                        ),
+                      if (deletedEntriesRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Tracker,
+                          $TrackersTable,
+                          DeletedEntry,
+                          $DeletedEntriesTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TrackersTableReferences
+                              ._deletedEntriesRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TrackersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).deletedEntriesRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'tracker_id',
+                          typedResults: items,
+                        ),
+                      if (usualsRefs)
+                        await $_getPrefetchedDataByColumns<
+                          Tracker,
+                          $TrackersTable,
+                          Usual,
+                          $UsualsTable
+                        >(
+                          currentTable: table,
+                          referencedTable: $$TrackersTableReferences
+                              ._usualsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$TrackersTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).usualsRefs,
+                          currentColumn: 'id',
+                          referencedColumn: 'tracker_id',
+                          typedResults: items,
+                        ),
+                    ];
+                  },
+                );
               },
-            );
-          },
         ),
       );
 }
@@ -5451,7 +6557,11 @@ typedef $$TrackersTableProcessedTableManager =
       $$TrackersTableUpdateCompanionBuilder,
       (Tracker, $$TrackersTableReferences),
       Tracker,
-      PrefetchHooks Function({bool entriesRefs, bool usualsRefs})
+      PrefetchHooks Function({
+        bool entriesRefs,
+        bool deletedEntriesRefs,
+        bool usualsRefs,
+      })
     >;
 typedef $$EntriesTableCreateCompanionBuilder = EntriesCompanion Function({
   required String id,
@@ -5885,6 +6995,508 @@ typedef $$EntriesTableProcessedTableManager =
       $$EntriesTableUpdateCompanionBuilder,
       (Entry, $$EntriesTableReferences),
       Entry,
+      PrefetchHooks Function({bool trackerId})
+    >;
+typedef $$DeletedEntriesTableCreateCompanionBuilder =
+    DeletedEntriesCompanion Function({
+      required String id,
+      required String trackerId,
+      required DateTime at,
+      required int offsetMinutes,
+      required LocalDay day,
+      Value<double?> number,
+      Value<String?> words,
+      Value<String?> note,
+      Value<List<String>> tags,
+      required DateTime createdAt,
+      required DateTime updatedAt,
+      required TrackerType type,
+      Value<String?> unit,
+      required DateTime deletedAt,
+      Value<int> rowid,
+    });
+typedef $$DeletedEntriesTableUpdateCompanionBuilder =
+    DeletedEntriesCompanion Function({
+      Value<String> id,
+      Value<String> trackerId,
+      Value<DateTime> at,
+      Value<int> offsetMinutes,
+      Value<LocalDay> day,
+      Value<double?> number,
+      Value<String?> words,
+      Value<String?> note,
+      Value<List<String>> tags,
+      Value<DateTime> createdAt,
+      Value<DateTime> updatedAt,
+      Value<TrackerType> type,
+      Value<String?> unit,
+      Value<DateTime> deletedAt,
+      Value<int> rowid,
+    });
+
+final class $$DeletedEntriesTableReferences
+    extends
+        BaseReferences<_$EverybitDatabase, $DeletedEntriesTable, DeletedEntry> {
+  $$DeletedEntriesTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $TrackersTable _trackerIdTable(_$EverybitDatabase db) =>
+      db.trackers.createAlias('deleted_entries__tracker_id__trackers__id');
+
+  $$TrackersTableProcessedTableManager get trackerId {
+    final $_column = $_itemColumn<String>('tracker_id')!;
+
+    final manager = $$TrackersTableTableManager(
+      $_db,
+      $_db.trackers,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_trackerIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$DeletedEntriesTableFilterComposer
+    extends Composer<_$EverybitDatabase, $DeletedEntriesTable> {
+  $$DeletedEntriesTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<DateTime, DateTime, int> get at =>
+      $composableBuilder(
+        column: $table.at,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnFilters<int> get offsetMinutes => $composableBuilder(
+    column: $table.offsetMinutes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<LocalDay, LocalDay, String> get day =>
+      $composableBuilder(
+        column: $table.day,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnFilters<double> get number => $composableBuilder(
+    column: $table.number,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get words => $composableBuilder(
+    column: $table.words,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<String>, List<String>, String> get tags =>
+      $composableBuilder(
+        column: $table.tags,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnWithTypeConverterFilters<DateTime, DateTime, int> get createdAt =>
+      $composableBuilder(
+        column: $table.createdAt,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnWithTypeConverterFilters<DateTime, DateTime, int> get updatedAt =>
+      $composableBuilder(
+        column: $table.updatedAt,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnWithTypeConverterFilters<TrackerType, TrackerType, String> get type =>
+      $composableBuilder(
+        column: $table.type,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  ColumnFilters<String> get unit => $composableBuilder(
+    column: $table.unit,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<DateTime, DateTime, int> get deletedAt =>
+      $composableBuilder(
+        column: $table.deletedAt,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
+  $$TrackersTableFilterComposer get trackerId {
+    final $$TrackersTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackerId,
+      referencedTable: $db.trackers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TrackersTableFilterComposer(
+            $db: $db,
+            $table: $db.trackers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DeletedEntriesTableOrderingComposer
+    extends Composer<_$EverybitDatabase, $DeletedEntriesTable> {
+  $$DeletedEntriesTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get at => $composableBuilder(
+    column: $table.at,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get offsetMinutes => $composableBuilder(
+    column: $table.offsetMinutes,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get day => $composableBuilder(
+    column: $table.day,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get number => $composableBuilder(
+    column: $table.number,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get words => $composableBuilder(
+    column: $table.words,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get note => $composableBuilder(
+    column: $table.note,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get tags => $composableBuilder(
+    column: $table.tags,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get type => $composableBuilder(
+    column: $table.type,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get unit => $composableBuilder(
+    column: $table.unit,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get deletedAt => $composableBuilder(
+    column: $table.deletedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  $$TrackersTableOrderingComposer get trackerId {
+    final $$TrackersTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackerId,
+      referencedTable: $db.trackers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TrackersTableOrderingComposer(
+            $db: $db,
+            $table: $db.trackers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DeletedEntriesTableAnnotationComposer
+    extends Composer<_$EverybitDatabase, $DeletedEntriesTable> {
+  $$DeletedEntriesTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<DateTime, int> get at =>
+      $composableBuilder(column: $table.at, builder: (column) => column);
+
+  GeneratedColumn<int> get offsetMinutes => $composableBuilder(
+    column: $table.offsetMinutes,
+    builder: (column) => column,
+  );
+
+  GeneratedColumnWithTypeConverter<LocalDay, String> get day =>
+      $composableBuilder(column: $table.day, builder: (column) => column);
+
+  GeneratedColumn<double> get number =>
+      $composableBuilder(column: $table.number, builder: (column) => column);
+
+  GeneratedColumn<String> get words =>
+      $composableBuilder(column: $table.words, builder: (column) => column);
+
+  GeneratedColumn<String> get note =>
+      $composableBuilder(column: $table.note, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<List<String>, String> get tags =>
+      $composableBuilder(column: $table.tags, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<DateTime, int> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<DateTime, int> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<TrackerType, String> get type =>
+      $composableBuilder(column: $table.type, builder: (column) => column);
+
+  GeneratedColumn<String> get unit =>
+      $composableBuilder(column: $table.unit, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<DateTime, int> get deletedAt =>
+      $composableBuilder(column: $table.deletedAt, builder: (column) => column);
+
+  $$TrackersTableAnnotationComposer get trackerId {
+    final $$TrackersTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.trackerId,
+      referencedTable: $db.trackers,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$TrackersTableAnnotationComposer(
+            $db: $db,
+            $table: $db.trackers,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$DeletedEntriesTableTableManager
+    extends
+        RootTableManager<
+          _$EverybitDatabase,
+          $DeletedEntriesTable,
+          DeletedEntry,
+          $$DeletedEntriesTableFilterComposer,
+          $$DeletedEntriesTableOrderingComposer,
+          $$DeletedEntriesTableAnnotationComposer,
+          $$DeletedEntriesTableCreateCompanionBuilder,
+          $$DeletedEntriesTableUpdateCompanionBuilder,
+          (DeletedEntry, $$DeletedEntriesTableReferences),
+          DeletedEntry,
+          PrefetchHooks Function({bool trackerId})
+        > {
+  $$DeletedEntriesTableTableManager(
+    _$EverybitDatabase db,
+    $DeletedEntriesTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$DeletedEntriesTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$DeletedEntriesTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$DeletedEntriesTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> trackerId = const Value.absent(),
+                Value<DateTime> at = const Value.absent(),
+                Value<int> offsetMinutes = const Value.absent(),
+                Value<LocalDay> day = const Value.absent(),
+                Value<double?> number = const Value.absent(),
+                Value<String?> words = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<List<String>> tags = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<DateTime> updatedAt = const Value.absent(),
+                Value<TrackerType> type = const Value.absent(),
+                Value<String?> unit = const Value.absent(),
+                Value<DateTime> deletedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => DeletedEntriesCompanion(
+                id: id,
+                trackerId: trackerId,
+                at: at,
+                offsetMinutes: offsetMinutes,
+                day: day,
+                number: number,
+                words: words,
+                note: note,
+                tags: tags,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                type: type,
+                unit: unit,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String trackerId,
+                required DateTime at,
+                required int offsetMinutes,
+                required LocalDay day,
+                Value<double?> number = const Value.absent(),
+                Value<String?> words = const Value.absent(),
+                Value<String?> note = const Value.absent(),
+                Value<List<String>> tags = const Value.absent(),
+                required DateTime createdAt,
+                required DateTime updatedAt,
+                required TrackerType type,
+                Value<String?> unit = const Value.absent(),
+                required DateTime deletedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => DeletedEntriesCompanion.insert(
+                id: id,
+                trackerId: trackerId,
+                at: at,
+                offsetMinutes: offsetMinutes,
+                day: day,
+                number: number,
+                words: words,
+                note: note,
+                tags: tags,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                type: type,
+                unit: unit,
+                deletedAt: deletedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$DeletedEntriesTable, DeletedEntry>(table),
+                  $$DeletedEntriesTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({trackerId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (trackerId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.trackerId,
+                        referencedTable: $$DeletedEntriesTableReferences
+                            ._trackerIdTable(db),
+                        referencedColumn: $$DeletedEntriesTableReferences
+                            ._trackerIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$DeletedEntriesTableProcessedTableManager =
+    ProcessedTableManager<
+      _$EverybitDatabase,
+      $DeletedEntriesTable,
+      DeletedEntry,
+      $$DeletedEntriesTableFilterComposer,
+      $$DeletedEntriesTableOrderingComposer,
+      $$DeletedEntriesTableAnnotationComposer,
+      $$DeletedEntriesTableCreateCompanionBuilder,
+      $$DeletedEntriesTableUpdateCompanionBuilder,
+      (DeletedEntry, $$DeletedEntriesTableReferences),
+      DeletedEntry,
       PrefetchHooks Function({bool trackerId})
     >;
 typedef $$UsualsTableCreateCompanionBuilder = UsualsCompanion Function({
@@ -7408,6 +9020,8 @@ typedef $$SchedulesTableCreateCompanionBuilder = SchedulesCompanion Function({
   required List<ClockTime> times,
   required Set<int> weekdays,
   required String dose,
+  Value<int?> everyDays,
+  Value<LocalDay?> countFrom,
   Value<int> rowid,
 });
 typedef $$SchedulesTableUpdateCompanionBuilder = SchedulesCompanion Function({
@@ -7418,6 +9032,8 @@ typedef $$SchedulesTableUpdateCompanionBuilder = SchedulesCompanion Function({
   Value<List<ClockTime>> times,
   Value<Set<int>> weekdays,
   Value<String> dose,
+  Value<int?> everyDays,
+  Value<LocalDay?> countFrom,
   Value<int> rowid,
 });
 
@@ -7486,6 +9102,17 @@ class $$SchedulesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<int> get everyDays => $composableBuilder(
+    column: $table.everyDays,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<LocalDay?, LocalDay, String> get countFrom =>
+      $composableBuilder(
+        column: $table.countFrom,
+        builder: (column) => ColumnWithTypeConverterFilters(column),
+      );
+
   $$MedicinesTableFilterComposer get medicineId {
     final $$MedicinesTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -7549,6 +9176,16 @@ class $$SchedulesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get everyDays => $composableBuilder(
+    column: $table.everyDays,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get countFrom => $composableBuilder(
+    column: $table.countFrom,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$MedicinesTableOrderingComposer get medicineId {
     final $$MedicinesTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -7599,6 +9236,12 @@ class $$SchedulesTableAnnotationComposer
 
   GeneratedColumn<String> get dose =>
       $composableBuilder(column: $table.dose, builder: (column) => column);
+
+  GeneratedColumn<int> get everyDays =>
+      $composableBuilder(column: $table.everyDays, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<LocalDay?, String> get countFrom =>
+      $composableBuilder(column: $table.countFrom, builder: (column) => column);
 
   $$MedicinesTableAnnotationComposer get medicineId {
     final $$MedicinesTableAnnotationComposer composer = $composerBuilder(
@@ -7659,6 +9302,8 @@ class $$SchedulesTableTableManager
                 Value<List<ClockTime>> times = const Value.absent(),
                 Value<Set<int>> weekdays = const Value.absent(),
                 Value<String> dose = const Value.absent(),
+                Value<int?> everyDays = const Value.absent(),
+                Value<LocalDay?> countFrom = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SchedulesCompanion(
                 id: id,
@@ -7668,6 +9313,8 @@ class $$SchedulesTableTableManager
                 times: times,
                 weekdays: weekdays,
                 dose: dose,
+                everyDays: everyDays,
+                countFrom: countFrom,
                 rowid: rowid,
               ),
           createCompanionCallback:
@@ -7679,6 +9326,8 @@ class $$SchedulesTableTableManager
                 required List<ClockTime> times,
                 required Set<int> weekdays,
                 required String dose,
+                Value<int?> everyDays = const Value.absent(),
+                Value<LocalDay?> countFrom = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => SchedulesCompanion.insert(
                 id: id,
@@ -7688,6 +9337,8 @@ class $$SchedulesTableTableManager
                 times: times,
                 weekdays: weekdays,
                 dose: dose,
+                everyDays: everyDays,
+                countFrom: countFrom,
                 rowid: rowid,
               ),
           withReferenceMapper: (p0) => p0
@@ -8372,6 +10023,8 @@ class $EverybitDatabaseManager {
       $$TrackersTableTableManager(_db, _db.trackers);
   $$EntriesTableTableManager get entries =>
       $$EntriesTableTableManager(_db, _db.entries);
+  $$DeletedEntriesTableTableManager get deletedEntries =>
+      $$DeletedEntriesTableTableManager(_db, _db.deletedEntries);
   $$UsualsTableTableManager get usuals =>
       $$UsualsTableTableManager(_db, _db.usuals);
   $$SettingsTableTableManager get settings =>
