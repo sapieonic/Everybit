@@ -332,6 +332,9 @@ ThemeData everybitTheme(Brightness brightness) {
     headlineMedium: plain(b.headlineMedium),
   );
   const pill = StadiumBorder();
+  Color chosen(Color otherwise) => WidgetStateColor.resolveWith(
+    (s) => s.contains(WidgetState.selected) ? p.tint : otherwise,
+  );
   // The theme has no sizes of its own yet, so these have to name theirs.
   final button = weight(t.titleMedium, FontWeight.w600).copyWith(fontSize: 16);
   return base.copyWith(
@@ -425,6 +428,18 @@ ThemeData everybitTheme(Brightness brightness) {
           (s) => s.contains(WidgetState.selected) ? onMain : ink,
         ),
       ),
+    ),
+    // Material's own clock has a light blue and a mint that nothing else has.
+    timePickerTheme: TimePickerThemeData(
+      dialBackgroundColor: ground,
+      dialTextColor: WidgetStateColor.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? onMain : ink,
+      ),
+      hourMinuteColor: chosen(p.track),
+      hourMinuteTextColor: ink,
+      dayPeriodColor: chosen(Colors.transparent),
+      dayPeriodTextColor: ink,
+      dayPeriodBorderSide: BorderSide(color: p.edge),
     ),
     bottomSheetTheme: BottomSheetThemeData(
       backgroundColor: ground,

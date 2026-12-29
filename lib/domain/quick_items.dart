@@ -48,7 +48,7 @@ List<QuickItem> quickItems(List<Tracker> trackers, List<Usual> usuals) {
         ),
     for (final t in active)
       for (final u in usuals)
-        if (u.trackerId == t.id)
+        if (u.trackerId == t.id && !_isTheTrackerItself(t, u))
           (
             tracker: t,
             usual: u,
@@ -62,6 +62,17 @@ List<QuickItem> quickItems(List<Tracker> trackers, List<Usual> usuals) {
           ),
   ];
 }
+
+/// Whether [u] is what [t] already logs with one tap. A second button for it
+/// would only be in the way, unless you gave it a name or tags of its own.
+bool _isTheTrackerItself(Tracker t, Usual u) =>
+    u.tags.isEmpty &&
+    isNamedAfterValue(t, u) &&
+    switch (t.type) {
+      TrackerType.amount => u.number == t.usualAmount,
+      TrackerType.yesNo => u.number == 1,
+      _ => false,
+    };
 
 /// Long words cut to one line's worth, for messages and names of usuals.
 String shorten(String words) {

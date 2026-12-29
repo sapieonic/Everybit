@@ -212,7 +212,6 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     final usual = TextField(
       controller: _usual,
       keyboardType: decimalPad,
-      inputFormatters: [decimalInput],
       decoration: const InputDecoration(
         labelText: 'Usual amount',
         hintText: '1',
@@ -349,7 +348,6 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
                         builder: (_, unit, _) => TextField(
                           controller: _goal,
                           keyboardType: decimalPad,
-                          inputFormatters: [decimalInput],
                           decoration: InputDecoration(
                             labelText: '${_goalKind!.label}, each day',
                             suffixText: unit.text,

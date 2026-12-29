@@ -46,6 +46,7 @@ class _EverybitAppState extends ConsumerState<EverybitApp>
     WidgetsBinding.instance.addObserver(this);
     // Fitbit data follows in the background. No screen waits for it.
     ref.read(healthSyncProvider);
+    ref.read(forgetOldProvider);
     followReminders(ref, () {
       if (_router.state.uri.path != '/medicines') {
         _router.push('/medicines');
