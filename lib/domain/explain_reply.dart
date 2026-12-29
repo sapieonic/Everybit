@@ -195,6 +195,84 @@ Reply replyTo(
   ClockFormat clock = clock24,
   int firstWeekday = DateTime.sunday % 7,
 }) {
+  Reply to(String q) =>
+      _replyTo(q, data, clock: clock, firstWeekday: firstWeekday);
+  final reply = to(question);
+  final foundNothing =
+      reply is Unclear ||
+      reply is Pointed && reply.kind == QuestionKind.offTopic;
+  final slip = foundNothing ? _slipIn(question, data) : null;
+  if (slip == null) return reply;
+  // The rules for a doctor and for emergencies see the name in its place too.
+  return switch (to(slip.meant)) {
+    Said(:final topic, :final caveat) when topic.statements.isNotEmpty => Said(
+      ExplainTopic(
+        question: question,
+        statements: [
+          Statement(
+            subject: 'note',
+            period: 'slip',
+            text:
+                'Everybit took “${slip.typed}” for your tracker '
+                '“${slip.name}”.',
+          ),
+          ...topic.statements,
+        ],
+        facts: topic.facts,
+      ),
+      caveat: caveat,
+    ),
+    final Pointed other => other,
+    final NotCovered other => other,
+    _ => reply,
+  };
+}
+
+/// "How much cofee did I drink?", when only one of your trackers fits. Null for
+/// a question that isn't plainly about you, for short names, and for a slip in
+/// the first letter: "food" is not "mood", and "later" is not "water".
+({String typed, String name, String meant})? _slipIn(
+  String question,
+  ExplainData data,
+) {
+  final plain = plainWords(question);
+  if (isAboutHealth(plain) || !RegExp(r'\b(i|my)\b').hasMatch(plain)) {
+    return null;
+  }
+  bool isSlip(String typed, String word) =>
+      typed != word &&
+      typed[0] == word[0] &&
+      !isCommonWord(typed) &&
+      sameWord(typed, word);
+  final found = [
+    for (final typed in {...plain.split(' ')})
+      for (final t in data.book.trackers)
+        for (final word in tellingWords(t.name))
+          if (isSlip(nameWords(typed).firstOrNull ?? typed, word))
+            (typed: typed, name: t.name, word: word),
+  ];
+  if (found.length != 1) return null;
+  final (:typed, :name, :word) = found.single;
+  if (data.medicines.any((m) => tellingWords(m).any((w) => isSlip(typed, w)))) {
+    return null;
+  }
+  final meant = question.replaceAll(
+    RegExp(
+      '(?<![\\p{L}\\p{N}])${RegExp.escape(typed)}(?![\\p{L}\\p{N}])',
+      unicode: true,
+      caseSensitive: false,
+    ),
+    word,
+  );
+  return (typed: typed, name: name, meant: meant);
+}
+
+Reply _replyTo(
+  String question,
+  ExplainData data, {
+  required ClockFormat clock,
+  required int firstWeekday,
+}) {
   final book = data.book, readings = OwnReadings(data.trackers);
   final names = [for (final t in book.trackers) t.name, ...data.tags];
   QuestionKind sort(List<String> names) =>
@@ -217,6 +295,7 @@ Reply replyTo(
     case QuestionKind.doses:
       return asksLastDose(question, book.today) ||
               !_lastTime.hasMatch(plainWords(question)) &&
+                  !_firstTime.hasMatch(plainWords(question)) &&
                   _countsDoses(question, book.today, firstWeekday)
           ? const AboutDoses()
           : const NotCovered(Uncovered.doses);
@@ -259,6 +338,10 @@ Reply replyTo(
   final asksLast = _lastTime.hasMatch(plainWords(named));
   if (asksLast) {
     named = plainWords(named).replaceAll(_lastTime, ' ').trim();
+  }
+  final asksFirst = !asksLast && _firstTime.hasMatch(plainWords(named));
+  if (asksFirst) {
+    named = plainWords(named).replaceAll(_firstTime, ' ').trim();
   }
   final time = AskedTime.of(named, book.today, firstWeekday: firstWeekday);
   // Trends has no tags, no words and no oxygen.
@@ -310,7 +393,8 @@ Reply replyTo(
       : null;
 
   final link =
-      !asksLast && (time.days.isEmpty && time.periods.isEmpty) || asksForLink(q)
+      !asksLast && !asksFirst && (time.days.isEmpty && time.periods.isEmpty) ||
+          asksForLink(q)
       ? askedLink(question, data.days, data.trackers, clock: clock)
       : null;
   if (link != null) {
@@ -350,11 +434,16 @@ Reply replyTo(
     );
   }
   final metrics = metricsNamed(q).difference(instead);
-  if (asksLast && (own.isNotEmpty || metrics.isNotEmpty)) {
+  if ((asksLast || asksFirst) && (own.isNotEmpty || metrics.isNotEmpty)) {
     // "When did I last sleep 8 hours?" looks for a number, and so does "When
     // did I last reach my goal?". "When was my
     // last headache in October?" for the last one of some days.
     if (!time.isNone || RegExp(r'\d').hasMatch(q) || asksAboutGoal(q)) {
+      return notCovered(Uncovered.search);
+    }
+    // The Fitbit measured before its numbers reached the app.
+    if (asksFirst &&
+        metrics.any((m) => !StatementBook.isReading(HealthSubject(m)))) {
       return notCovered(Uncovered.search);
     }
     return Said(
@@ -362,7 +451,7 @@ Reply replyTo(
         question: question,
         statements: [
           for (final s in [...own, for (final m in metrics) HealthSubject(m)])
-            data.history.lastTime(s, clock: clock),
+            data.history.lastTime(s, clock: clock, isFirst: asksFirst),
         ],
       ),
       caveat: caveat,
@@ -588,6 +677,15 @@ final _lastTime = RegExp(
   r'( last)?\b',
 );
 
+/// "What was my first weight?" Not "my first week", which is a time.
+final _firstTime = RegExp(
+  r'\b(what|when|which) (was|were|is|did)( (my|the|i))*( very)? first( time)?'
+  r'( i)?\b(?! (day|night|week|month|year|morning|evening)s?\b)',
+);
+
+/// "How often did I weigh myself?"
+final _howOften = RegExp(r'\bhow (often|many (days|times))\b');
+
 /// "When did I last take Crocin?" asks for the last dose of all, and for no
 /// count. Not for one that you skipped, or for the last of some days.
 bool asksLastDose(String question, LocalDay today) {
@@ -727,7 +825,8 @@ List<Statement> _answer(
 
   add([for (final during in periods.values) ?during.whichDays]);
   for (final s in subjects) {
-    add(about(s));
+    final countsDays = _howOften.hasMatch(time.rest);
+    add(about(s).where((x) => countsDays || !StatementBook.saysHowOften(s, x)));
     // A night has more to tell, when it was measured. Over a week, that is
     // only worth a word when it changed.
     if (s is HealthSubject && s.metric == DayMetric.asleepMinutes) {

@@ -1290,6 +1290,13 @@ void main() {
       ('My Fitbit is not working', 'Your Fitbit'),
       ('How do I delete all my data?', 'Where your data is'),
       ('How do I get a deleted entry back?', 'Changing an entry'),
+      ('How do I add a medicine?', 'Medicines'),
+      ('ok how can I change a medicine', 'Medicines'),
+      ('How do I stop a medicine?', 'Medicines'),
+      ('How do I delete a medicine?', 'Medicines'),
+      ('How do I turn off a reminder?', 'Reminders'),
+      ('How do I track blood pressure?', 'Blood pressure'),
+      ('how do i log my blood pressure', 'Blood pressure'),
       ('How do I track my steps?', 'Your Fitbit'),
       ('Can you remind me?', 'Reminders'),
       ('How do I set up my own score?', 'Your own score'),
@@ -1307,6 +1314,15 @@ void main() {
       ('How do I add 12 Amlong I took', 'doctor'),
       ('How do I change my Eltroxin dose?', 'doctor'),
       ('How do I stop my medicine?', 'doctor'),
+      ('How do I stop taking a medicine?', 'doctor'),
+      ('How do I add a medicine to my heart medicine?', 'doctor'),
+      ('How do I change a medicine dose?', 'doctor'),
+      ('How do I stop a medicine safely?', 'doctor'),
+      ('How do I add a second medicine?', 'doctor'),
+      ('Should I stop a medicine?', 'doctor'),
+      ('How do I stop a medicine? I feel dizzy', 'doctor'),
+      ('How do I log blood pressure of 150?', 'doctor'),
+      ('How do I lower blood pressure?', 'doctor'),
       ('What is a good goal for my blood pressure?', 'doctor'),
       ('Is my water goal good for me?', 'judgement'),
       ('Was my nap long enough?', 'judgement'),
@@ -1426,6 +1442,130 @@ void main() {
     ) as Said).topic.text;
     expect(text, startsWith('It is too early to say anything yet.'));
     expect(text, isNot(contains('none has')));
+  });
+
+  test('the first one is the first, and not the latest', () {
+    final s = _quietLife();
+    final weight = s.tracker('Weight', .amount, unit: 'kg');
+    final ache = s.tracker('Headache', .yesNo);
+    s.trackers.addAll([weight, ache]);
+    s
+      ..add(weight, _today.addDays(-100), 7, minute: 30, number: 88)
+      ..add(weight, _today, 7, number: 80)
+      ..add(ache, _today.addDays(-9), 9, number: 0)
+      ..add(ache, _today.addDays(-8), 9, number: 1)
+      ..add(ache, _today.addDays(-1), 9, number: 1);
+    s.health[_today.addDays(-90)]![DayMetric.exerciseMinutes] = 35;
+    final d = _data(of: s, own: const [], medicines: ['Crocin']);
+    for (final (q, answer) in [
+      (
+        'What was my first weight?',
+        'The first “Weight” in Everybit is 88 kg, from Thursday 17 September '
+            'at 07:30, 100 days ago.',
+      ),
+      (
+        'When was my first headache?',
+        'The first yes for “Headache” in Everybit was on Friday 18 December at '
+            '09:00, 8 days ago.',
+      ),
+      (
+        'When did I first drink water?',
+        'The first “Water” in Everybit was on Sunday 30 August at 09:00, 118 '
+            'days ago: 250 ml.',
+      ),
+    ]) {
+      expect((replyTo(q, d) as Said).topic.text, answer, reason: q);
+    }
+    for (final (q, kind) in [
+      ('When was my first workout?', 'not covered: search'),
+      ('What was my first weight in October?', 'not covered: search'),
+      ('When did I first take Crocin?', 'not covered: doses'),
+      ('When was my first seizure?', 'emergency'),
+    ]) {
+      expect(_kind(replyTo(q, d)), kind, reason: q);
+    }
+  });
+
+  test('no two of the dates looked at have the same name', () {
+    for (final q in [
+      'How were my sleep and steps this month?',
+      'How were my sleep and steps this week?',
+      'How were my sleep and steps in the last 28 days?',
+    ]) {
+      final labels = [
+        for (final f in (replyTo(q, data) as Said).topic.facts) f.label,
+      ];
+      expect(labels.toSet(), hasLength(labels.length), reason: '$q $labels');
+    }
+  });
+
+  test('how often you weigh yourself is only told when asked', () {
+    final s = _quietLife();
+    final t = s.tracker('Weight', .amount, unit: 'kg');
+    s.trackers.add(t);
+    for (var ago = 1; ago < 119; ago += 7) {
+      s.add(t, _today.addDays(-ago), 7, number: 80 + ago / 10);
+    }
+    final d = _data(of: s, own: const []);
+    String text(String q) => (replyTo(q, d) as Said).topic.text;
+    const often = 'You logged “Weight” on ';
+    for (final q in [
+      'my weight last month',
+      'What was my weight in October?',
+    ]) {
+      expect(text(q), contains('you logged '), reason: q);
+      expect(text(q), isNot(contains(often)), reason: q);
+    }
+    for (final q in [
+      'How often did I weigh myself last month?',
+      'On how many days did I log my weight in October?',
+    ]) {
+      expect(text(q), contains(often), reason: q);
+    }
+    final all = (replyTo('What changed?', d) as Said).topic;
+    expect('${all.facts}', isNot(contains('Weight, how often')));
+    expect('${all.facts}', contains('Water, how often'));
+  });
+
+  test('a slip in the name of your tracker is taken for it, and said', () {
+    final d = _data(medicines: ['Amlong']);
+    const note = 'Everybit took “cofee” for your tracker “Coffee”.';
+    for (final q in [
+      'How much cofee did I drink yesterday?',
+      'my cofee last week',
+    ]) {
+      final text = (replyTo(q, d) as Said).topic.text;
+      expect(text, startsWith(note), reason: q);
+      final right = replyTo(q.replaceAll('cofee', 'coffee'), d) as Said;
+      expect(text, '$note\n${right.topic.text}', reason: q);
+    }
+    // The question stays as it was typed.
+    final r = replyTo('my cofee last week', d) as Said;
+    expect(r.topic.question, 'my cofee last week');
+    // Without a slip, nothing is said.
+    expect(
+      (replyTo('my coffee last week', d) as Said).topic.text,
+      isNot(contains('took')),
+    );
+    for (final (q, kind) in [
+      // Other words, and not about you.
+      ('See you later', 'offTopic'),
+      ('Is toffee good?', 'offTopic'),
+      ('What is a wafer?', 'offTopic'),
+      ('I like my food', 'offTopic'),
+      // With the name in its place it is for a doctor.
+      ('Can I drink cofee with my tablets?', 'doctor'),
+      ('I have chest pain after cofee', 'emergency'),
+    ]) {
+      expect(_kind(replyTo(q, d)), kind, reason: q);
+    }
+    // Two that fit are none.
+    final s = _quietLife();
+    s.trackers.addAll([s.tracker('Coffes', .yesNo)]);
+    expect(
+      _kind(replyTo('How much cofee did I drink?', _data(of: s))),
+      isNot('said'),
+    );
   });
 
   test('a topic you choose keeps the note about causes', () {
@@ -1563,11 +1703,16 @@ void main() {
     });
 
     test('gets nothing when a question may hold a private name', () {
-      final d = _data(own: ['Smoothie']);
-      final r = replyTo('Was my smothie recovery lazy this week?', d);
+      final d = _data(own: ['Smoothie', 'Vape']);
+      final r = replyTo('Was my vpe recovery lazy this week?', d);
       expect(r, isA<Unclear>());
       expect((r as Unclear).forAi, isEmpty);
       expect(r.topics, isNotEmpty);
+      // A longer name with a slip is found, so the AI isn't asked at all.
+      expect(
+        replyTo('Was my smothie recovery lazy this week?', d),
+        isA<Said>(),
+      );
     });
 
     final topics = (replyTo(unclear, data) as Unclear).forAi;

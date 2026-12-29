@@ -400,6 +400,11 @@ class LinkResult {
 
   String get detail => silenceIsNo ? '$_judgement $_silence' : _judgement;
 
+  /// The name of a tag has its own quotes.
+  String _more(int count, String name) => habit.kind == HabitKind.tag
+      ? '$count more ${lowerFirst(name)}'
+      : '$count more for “$name”';
+
   static const _silence =
       'You never answer no. So each day on which you logged something '
       'else, but no yes, counts as a no. Days with nothing else are left out.';
@@ -411,7 +416,7 @@ class LinkResult {
           'fair comparison needs $needed days without it.',
     LinkState.tooEarly =>
       'A fair comparison needs $needed days on each side. Still needed: '
-          '${[if (stillNeededWith > 0) '$stillNeededWith more for “$withName”', if (stillNeededWithout > 0) '$stillNeededWithout more for “$withoutName”'].join(', and ')}.',
+          '${[if (stillNeededWith > 0) _more(stillNeededWith, withName), if (stillNeededWithout > 0) _more(stillNeededWithout, withoutName)].join(', and ')}.',
     LinkState.notComparable => _whyNot!,
     LinkState.noClearGap when _gap == 0 =>
       'Both averages are the same on these days.',
