@@ -530,6 +530,10 @@ void main() {
         'iron': '5 taken, 1 skipped, 7 not marked',
         'paracetamol': '2 taken when needed',
       });
+      // Nothing asks for it, so "no doses were due" would say nothing.
+      expect(facts('Did I take paracetamol yesterday?', medicines: both), {
+        'Yesterday, up to now': 'None marked as taken',
+      });
     });
 
     test('without medicines there is nothing to say', () {

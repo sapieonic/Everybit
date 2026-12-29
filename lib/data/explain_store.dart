@@ -155,13 +155,24 @@ class ExplainStore {
     );
   }
 
-  /// Counts of the doses you marked. The AI never sees these.
+  /// Counts of the doses you marked, or when you last took one. The AI never sees these.
   Future<List<ExplainFact>> doses(
     String question,
     LocalDay today, {
     int firstWeekday = DateTime.sunday % 7,
+    ClockFormat clock = clock24,
   }) async {
     final store = MedicineStore(db, now: _now);
+    if (asksLastDose(question, today)) {
+      final all = await store.medicines();
+      return lastDoseFacts(
+        question,
+        today: today,
+        medicines: all,
+        taken: {for (final m in all) m.id: await store.lastTaken(m.id)},
+        clock: clock,
+      );
+    }
     final p = dosePeriod(question, today, firstWeekday: firstWeekday);
     return doseFacts(
       question,

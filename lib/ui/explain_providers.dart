@@ -156,6 +156,7 @@ class Explain extends Notifier<ExplainState> {
           question,
           today,
           firstWeekday: firstWeekday,
+          clock: clock,
         );
         if (turn == _turn) state = ExplainDoses(question, facts);
       } else if (reply is AboutNaps) {

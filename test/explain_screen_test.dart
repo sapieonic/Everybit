@@ -756,6 +756,21 @@ void main() {
     expect(find.text('This week, up to now'), findsOneWidget);
     expect(find.text('1 taken, 0 skipped, 0 not marked'), findsOneWidget);
     expect(find.textContaining('may still have been taken'), findsOneWidget);
+    // "When?" asks for no count (EB-08).
+    await medicines.create(
+      MedicineDraft(
+        name: 'Crocin',
+        dose: '1 tablet',
+        times: const [],
+        whenNeeded: true,
+      ),
+    );
+    await ask(tester, 'When did I last take Crocin?');
+    expect(find.text('None marked as taken yet'), findsOneWidget);
+    await ask(tester, 'When did I last take my tablets?');
+    expect(find.textContaining('Last taken today at '), findsOneWidget);
+    await ask(tester, 'When did I last skip Iron?');
+    expect(find.textContaining('can’t count doses for that'), findsOneWidget);
     await tap(tester, find.text('Open Medicines'));
     expect(find.widgetWithText(AppBar, 'Medicines'), findsOneWidget);
     expect(ai.prompts, isEmpty);

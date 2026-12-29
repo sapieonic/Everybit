@@ -266,6 +266,10 @@ class StatementBook {
     _ => false,
   };
 
+  /// Whether more than one day has [s].
+  bool hasSeveral(Subject s) =>
+      days.where((d) => _didOn(s, d) != null).length > 1;
+
   /// When you last logged [s], or when it was last measured, with the day and
   /// the time of an entry. For a yes or no it is the last yes.
   Statement lastTime(Subject s, {ClockFormat clock = clock24}) {
@@ -1154,9 +1158,9 @@ class StatementBook {
 
   String get _tooEarlyForAll => period?.contains(today) ?? true
       ? 'It is too early to say anything yet. A comparison needs at least '
-            '${Trend.needed} days on both sides, and none has them so far.'
+            '${Trend.needed} days on both sides, and sometimes more.'
       : 'There are too few days to say anything. A comparison needs at least '
-            '${Trend.needed} days on both sides, and none has them.';
+            '${Trend.needed} days on both sides, and sometimes more.';
 
   /// Nothing at all on [day].
   Statement nothingOn(LocalDay day) => Statement(

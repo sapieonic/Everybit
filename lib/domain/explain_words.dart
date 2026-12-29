@@ -125,6 +125,8 @@ const _weak = {
   'this', 'that', 'what', 'does', 'change', 'changed', 'morning', 'evening',
   'noon', 'daily', 'mg', 'mcg', 'ml', 'iu', 'one', 'two', 'half', 'my', 'in',
   'on', 'of', 'to', 'at', 'or', 'an', 'no', 'per', 'number', 'numbers',
+  // Blood sugar is no answer about blood pressure, nor pulse about breathing.
+  'blood', 'rate',
 };
 
 /// Too common to be a slip in a short name: "was" isn't "gas".
