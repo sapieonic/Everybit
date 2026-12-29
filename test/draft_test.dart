@@ -1,5 +1,6 @@
 import 'package:everybit/app.dart';
 import 'package:everybit/backup/backup_service.dart';
+import 'package:everybit/data/database.dart';
 import 'package:everybit/data/draft_store.dart';
 import 'package:everybit/data/medicine_store.dart';
 import 'package:everybit/data/repository.dart';
@@ -278,6 +279,98 @@ void main() {
     );
   });
 
+  group('one whose tracker you deleted', () {
+    /// Leaves a meal unfinished, and deletes Meals from the Trackers tab.
+    Future<Tracker> deleted(WidgetTester tester, {required bool used}) async {
+      await start(tester);
+      final meals = (await repo.trackers()).singleWhere(
+        (t) => t.name == 'Meals',
+      );
+      if (used) {
+        await repo.addEntry(
+          meals,
+          at: Moment.fromPhoneWall(now),
+          words: 'Poha',
+        );
+        await tester.pumpAndSettle();
+      }
+      await tester.pumpAndSettle();
+      await go(tester, '/log/${meals.id}');
+      await tester.enterText(field('What was it?'), 'Dosa');
+      await closedByAndroid(tester);
+      expect(offer('Meals'), findsOneWidget);
+      await go(tester, '/tracker/${meals.id}');
+      await tap(tester, find.text('Delete tracker'));
+      await tap(tester, find.text('Today'));
+      return meals;
+    }
+
+    for (final used in [true, false]) {
+      testWidgets('is offered again only when it is back, '
+          '${used ? 'with' : 'without'} entries', (tester) async {
+        await deleted(tester, used: used);
+        expect(offer('Meals'), findsNothing);
+        await tap(tester, find.text('Undo'));
+        await tap(tester, offer('Meals'));
+        expect(shown(tester, 'What was it?'), 'Dosa');
+      });
+    }
+
+    testWidgets('fills in no form, and is not lost by opening one', (
+      tester,
+    ) async {
+      final meals = await deleted(tester, used: true);
+      Future<void> openAndLeave() async {
+        await go(tester, '/log/${meals.id}');
+        expect(shown(tester, 'What was it?'), isEmpty);
+        expect(find.text('Start over'), findsNothing);
+      }
+
+      await openAndLeave();
+      // Something else typed there, and the app left with it.
+      await tester.enterText(field('What was it?'), 'Idli');
+      await leave(tester);
+      await comeBack(tester);
+      expect(shown(tester, 'What was it?'), 'Idli');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(tester, find.text('Leave'));
+
+      await repo.bringBackTracker(await repo.tracker(meals.id) as Tracker);
+      await tester.pumpAndSettle();
+      await tap(tester, offer('Meals'));
+      expect(shown(tester, 'What was it?'), 'Dosa');
+    });
+
+    testWidgets('is gone after its day all the same', (tester) async {
+      final meals = await deleted(tester, used: true);
+      await closedByAndroid(tester, after: const Duration(hours: 23));
+      expect(await kept(), isEmpty);
+      await repo.bringBackTracker(await repo.tracker(meals.id) as Tracker);
+      await tester.pumpAndSettle();
+      expect(offer('Meals'), findsNothing);
+    });
+
+    testWidgets('leaves changes to one of its entries', (tester) async {
+      await start(tester);
+      final meals = (await repo.trackers()).singleWhere(
+        (t) => t.name == 'Meals',
+      );
+      final (e, _) = await repo.addEntry(
+        meals,
+        at: Moment.fromPhoneWall(now),
+        words: 'Poha',
+      );
+      await go(tester, '/entry/${e.id}');
+      await tester.enterText(field('What was it?'), 'Dosa');
+      await closedByAndroid(tester);
+      await repo.deleteTracker(meals);
+      await tester.pumpAndSettle();
+      await tap(tester, offer('Meals'));
+      expect(shown(tester, 'What was it?'), 'Dosa');
+    });
+  });
+
   testWidgets('one whose tracker has gone opens nothing broken', (
     tester,
   ) async {
@@ -286,12 +379,12 @@ void main() {
     await tester.enterText(field('What was it?'), 'Dosa');
     await leave(tester);
     await close(tester);
-    await repo.deleteTracker(
-      (await repo.trackers()).singleWhere((t) => t.name == 'Meals'),
-    );
+    final meals = (await repo.trackers()).singleWhere((t) => t.name == 'Meals');
+    await repo.deleteTracker(meals);
     await comeBack(tester);
     await open(tester);
-    await tap(tester, offer('Meals'));
+    expect(offer('Meals'), findsNothing);
+    await go(tester, '/log/${meals.id}');
     expect(find.text('This entry is no longer here.'), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();

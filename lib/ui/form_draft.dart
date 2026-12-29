@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/database.dart';
 import '../data/draft_store.dart';
 import '../data/repository.dart';
 import 'common.dart';
@@ -29,6 +30,10 @@ mixin KeepsDraft<W extends ConsumerStatefulWidget> on ConsumerState<W> {
 
   late final AppLifecycleListener _life;
 
+  /// Whether this form was kept when you left the app. If not, a draft with its
+  /// path is one it didn't fill in, and not its own to remove.
+  bool _kept = false;
+
   @override
   void initState() {
     super.initState();
@@ -39,13 +44,17 @@ mixin KeepsDraft<W extends ConsumerStatefulWidget> on ConsumerState<W> {
         if (!(ModalRoute.of(context)?.isActive ?? true)) return;
         final fields = draft;
         if (fields == null) return;
+        _kept = true;
         store.keep((
           path: draftPath,
           title: draftTitle,
           fields: fields,
         )).ignore();
       },
-      onShow: () => store.drop(draftPath).ignore(),
+      onShow: () {
+        if (_kept) store.drop(draftPath).ignore();
+        _kept = false;
+      },
     );
   }
 
@@ -100,16 +109,25 @@ final _draftsProvider = StreamProvider<List<FormDraft>>(
   (ref) => ref.watch(draftStoreProvider).watch(),
 );
 
-/// Offers forms that were never saved, on Today.
+/// Offers forms that were never saved, on Today. Not one to log with a tracker
+/// that you deleted, until that is back.
 class UnfinishedForms extends ConsumerWidget {
   const UnfinishedForms({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final drafts = ref.watch(_draftsProvider).value ?? const [];
+    final offered = {
+      for (final t in ref.watch(trackersProvider).value ?? const <Tracker>[])
+        if (!t.hidden) t.id,
+    };
+    bool canOpen(FormDraft d) => switch (Uri.parse(d.path).pathSegments) {
+      ['log', final tracker] => offered.contains(tracker),
+      _ => true,
+    };
     return Column(
       children: [
-        for (final d in drafts)
+        for (final d in drafts.where(canOpen))
           Padding(
             padding: const EdgeInsets.only(top: TileGrid.gap),
             child: Tile(

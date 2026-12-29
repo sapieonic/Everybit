@@ -99,13 +99,15 @@ class _EntryScreenState extends ConsumerState<EntryScreen> with KeepsDraft {
 
   Future<void> _load() async {
     final repo = ref.read(repositoryProvider);
-    final draft = await takeDraft();
     final old = widget.entryId == null
         ? null
         : await repo.entry(widget.entryId!);
     final id = old?.trackerId ?? widget.trackerId;
     final tracker = id == null ? null : await repo.tracker(id);
     final known = await repo.knownTags();
+    // The draft of a deleted tracker waits until that is back.
+    final deleted = tracker?.hidden ?? true;
+    final draft = widget.entryId == null && deleted ? null : await takeDraft();
     if (!mounted) return;
     if (tracker == null) return setState(() => _missing = true);
     setState(() {
@@ -234,6 +236,8 @@ class _EntryScreenState extends ConsumerState<EntryScreen> with KeepsDraft {
   Map<String, Object?>? get draft {
     final (t, was, mine) = (_tracker, _start, _input);
     if (t == null || was == null || _busy || _missing || !_changed) return null;
+    // It would replace the draft that waits for this tracker.
+    if (_old == null && t.hidden) return null;
     final typed = mine.value != was.value;
     // "Now" is the time you were logging, not the time you come back.
     final at = _old == null || mine.at != was.at ? _moment : null;
