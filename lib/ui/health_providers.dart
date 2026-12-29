@@ -119,6 +119,10 @@ class HealthSyncNotifier extends Notifier<SyncState> {
     return done.future;
   }
 
+  /// Stops a change to another app that is still reading. False when it is too
+  /// late, and the change is about to be done.
+  bool cancelSwitch() => _sync.cancelSwitch();
+
   /// Starts the connection with what you just allowed.
   Future<void> connect(HealthAccess access) async {
     await ref

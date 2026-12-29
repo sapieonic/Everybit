@@ -458,6 +458,57 @@ void main() {
     await expectRow(tester, 'Steps', 'Today, 10:05');
   });
 
+  testWidgets('a change of source that was interrupted says to choose again', (
+    tester,
+  ) async {
+    source.put(walk('a'));
+    source.put(walk('phone', app: phoneItself));
+    await start(tester, connected: true);
+    await tap(tester, find.text('Use another app’s data'));
+    await tap(tester, find.text('This phone’s step counter'));
+    source.before = (_) async =>
+        throw const HealthSourceException(HealthTrouble.busy);
+    await tap(tester, button('Use this app'));
+    expect(find.textContaining('The change didn’t finish'), findsOneWidget);
+    expect(find.textContaining('carries on'), findsNothing);
+    expect(find.textContaining('last sync'), findsNothing);
+    // The app is still chosen, so one tap is enough.
+    source.before = null;
+    await tap(tester, button('Use this app'));
+    expect((await store.connection())!.app, phoneItself);
+  });
+
+  testWidgets('a change of source can be cancelled while it reads', (
+    tester,
+  ) async {
+    source.put(walk('a'));
+    source.put(walk('phone', app: phoneItself));
+    await start(tester, connected: true);
+    for (final cancel in [
+      () => tester.tap(find.text('Cancel')),
+      tester.binding.handlePopRoute,
+    ]) {
+      await tap(tester, find.text('Use another app’s data'));
+      await tap(tester, find.text('This phone’s step counter'));
+      final gate = Completer<void>();
+      source.before = (call) async {
+        if (call == 'read steps') await gate.future;
+      };
+      await tester.tap(button('Use this app'));
+      await tester.pump(const Duration(milliseconds: 50));
+      await cancel();
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      expect(find.byType(AlertDialog), findsNothing);
+      gate.complete();
+      source.before = null;
+      await tester.pumpAndSettle();
+      expect((await store.connection())!.app, googleHealthApp);
+      await expectRow(tester, 'Steps', 'Today, 10:05');
+    }
+  });
+
   testWidgets('what happens to the data is a page of its own', (tester) async {
     await start(tester);
     await tap(tester, find.text('Connect'));

@@ -1677,6 +1677,36 @@ void main() {
       expect(await ids(), ['mine']);
     });
 
+    test(
+      'switching can be cancelled while it reads, and changes nothing',
+      () async {
+        source.put(walk('mine', 0, 100));
+        source.put(walk('theirs', 0, 80, app: other));
+        await connect();
+        await sync.run();
+        final before = await allDays();
+        expect(sync.cancelSwitch(), isFalse);
+        var reads = 0;
+        source.before = (call) async {
+          if (!call.startsWith('read ')) return;
+          reads++;
+          if (call == 'read steps') expect(sync.cancelSwitch(), isTrue);
+        };
+        expect(await sync.switchTo(other), HealthProblem.interrupted);
+        final stoppedAt = reads;
+        expect(stoppedAt, lessThan(HealthKind.values.length));
+        expect(await allDays(), before);
+        expect((await store.connection())!.app, googleHealthApp);
+        expect(await ids(), ['mine']);
+        // The next sync works as ever, and so does the next change.
+        source.before = null;
+        expect(await sync.run(force: true), isNull);
+        expect(await sync.switchTo(other), isNull);
+        expect(await ids(), ['theirs']);
+        expect(sync.cancelSwitch(), isFalse);
+      },
+    );
+
     test('the phone’s own steps have one name', () {
       expect(healthApp('com.android.healthconnect.phone.jd5bdd3'), phone);
       expect(healthApp(other), other);

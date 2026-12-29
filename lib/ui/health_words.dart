@@ -115,3 +115,18 @@ String problemWords(HealthProblem problem) => switch (problem) {
     'Some Fitbit data could not be read. Nothing is lost. Tap Sync now to try '
         'again.',
 };
+
+/// The same for a change to the data of another app. Unlike a sync, it never
+/// carries on by itself.
+String switchProblemWords(HealthProblem problem) => switch (problem) {
+  HealthProblem.interrupted =>
+    'The change didn’t finish, so nothing was changed. Keep Everybit open, and '
+        'tap Use this app again.',
+  HealthProblem.tooMany =>
+    'Nothing was changed. Health Connect asked for a break after many '
+        'requests. Try again in about 15 minutes.',
+  HealthProblem.failed =>
+    'Nothing was changed. The data of that app could not be read. Please try '
+        'again.',
+  _ => 'Nothing was changed. ${problemWords(problem)}',
+};
