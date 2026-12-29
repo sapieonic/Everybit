@@ -67,7 +67,7 @@ void main() {
       expect(
         t.leftOutText,
         '2 days without the night are left out, because waking hours alone '
-        'give a higher average.',
+        'can’t be compared with a whole day.',
       );
       // The number itself is still there for anyone who asks about that day.
       final day = today.addDays(-3);

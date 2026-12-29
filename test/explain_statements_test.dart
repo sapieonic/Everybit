@@ -64,7 +64,7 @@ void main() {
       'days up', 'days down', 'days same', 'days tooEarly',
       'missing', 'one side', 'total', 'day', 'day missing',
       'whole total', 'whole average', 'whole days', 'whole missing',
-      'only yes', 'doubtful', 'rare',
+      'only yes', 'doubtful', 'rare', 'left out',
     ]) {
       expect(seen[kind], greaterThan(20), reason: '$kind in $seen');
     }
@@ -296,6 +296,27 @@ class _Check {
   ];
 
   /// The number of one day, from the raw entries. Null when there is none.
+  /// The value that goes into an average: none on a day whose average heart rate
+  /// can't be compared with the others.
+  double? _counted(Subject s, LocalDay day) =>
+      _isLeftOut(s, day) ? null : _value(s, day);
+
+  late final _leftOut = {
+    for (final d in life.sample.days) d.day: d.leftOut.keys,
+  };
+  bool _isLeftOut(Subject s, LocalDay day) =>
+      s is HealthSubject && (_leftOut[day]?.contains(s.metric) ?? false);
+
+  /// Days that are recorded and don't count are never kept quiet.
+  void _saysLeftOut(Subject s, Iterable<LocalDay> days, String t) {
+    final n = days.where((d) => _isLeftOut(s, d)).length;
+    final said = RegExp(
+      r'(\d+) days? with(?:out)? the night (?:is|are) left out',
+    ).allMatches(t).fold(0, (sum, m) => sum + int.parse(m[1]!));
+    expect(said, n, reason: t);
+    if (n > 0) _saw('left out');
+  }
+
   double? _value(Subject s, LocalDay day) {
     if (s is HealthSubject) return life.sample.health[day]?[s.metric];
     final e = _entries(s, day);
@@ -398,14 +419,18 @@ class _Check {
     };
     final values = <double>[
       for (var i = full ? 1 : 0; i < length + (full ? 1 : 0); i++)
-        ?_value(s, life.today.addDays(-i)),
+        ?_counted(s, life.today.addDays(-i)),
     ];
     expect(t, contains('the last $length ${full ? 'full ' : ''}days'));
+    _saysLeftOut(s, [
+      for (var i = full ? 1 : 0; i < length + (full ? 1 : 0); i++)
+        life.today.addDays(-i),
+    ], t);
     final sum = values.fold(0.0, (a, b) => a + b);
     if (x.isMissing) {
       _saw('whole missing');
       expect(values, isEmpty, reason: t);
-      expect(t, matches('^(Nothing is|You haven’t) '));
+      expect(t, matches('^(Nothing is|No day counts|You haven’t) '));
     } else if (x.period.endsWith('/total')) {
       _saw('whole total');
       _near(t.replaceFirst('You logged ', ''), sum, s, t);
@@ -454,7 +479,7 @@ class _Check {
 
     if (x.period == 'week/total') {
       _saw('total');
-      final all = [for (final d in last) ?_value(s, d)];
+      final all = [for (final d in last) ?_counted(s, d)];
       final sum = all.fold(0.0, (a, b) => a + b);
       _near(t.replaceFirst('You logged ', ''), sum, s, t);
       expect(t, contains('on ${_days(all.length)}.'));
@@ -464,11 +489,11 @@ class _Check {
     final sample = life.sample;
     final isYesNo = s is TrackerSubject && s.tracker.type == .yesNo;
     double? on(LocalDay d) {
-      final v = _value(s, d);
+      final v = _counted(s, d);
       if (!counts || isYesNo) return v;
       if (s is HealthSubject) {
         // A day without a workout, but with other readings, is a rest day.
-        final had = sample.health.keys.where((d) => _value(s, d) != null);
+        final had = sample.health.keys.where((d) => _counted(s, d) != null);
         if (v != null) return 1;
         final numbers = sample.health[d]?.keys.toSet() ?? {};
         numbers.removeAll([DayMetric.weight, DayMetric.bodyFat]);
@@ -527,12 +552,15 @@ class _Check {
         }
       }
     }
+    _saysLeftOut(s, [...before, ...last], t);
     expect(x.isMissing, a.isEmpty && b.isEmpty, reason: t);
     if (a.isEmpty || b.isEmpty) {
       _saw(x.isMissing ? 'missing' : 'one side');
       expect(x.change, Change.tooEarly);
       expect(t, isNot(matches(r'\b(more|less|higher|lower|longer|shorter)\b')));
-      if (x.isMissing) expect(t, matches('^(Nothing is|You haven’t) '));
+      if (x.isMissing) {
+        expect(t, matches('^(Nothing is|No day counts|You haven’t) '));
+      }
       return;
     }
     final clear = Comparison(a, b).isClear(atLeast: 5);

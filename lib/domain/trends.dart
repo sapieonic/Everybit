@@ -273,27 +273,7 @@ class Trend {
   final List<double?> values;
 
   /// Why some days with a value aren't in here, or null when all are.
-  String? get leftOutText {
-    final m = metric;
-    if (m is! HealthTrend) return null;
-    final odd = days.where((d) => d.leftOut.containsKey(m.metric)).toList();
-    final nights = odd.where((d) => d.hasNight).length;
-    String text(int n, String which, String why) =>
-        '${countOf(n, 'day')} $which the night ${n == 1 ? 'is' : 'are'} left '
-        'out, because $why.';
-    return odd.isEmpty
-        ? null
-        : [
-            if (odd.length > nights)
-              text(
-                odd.length - nights,
-                'without',
-                'waking hours alone give a higher average',
-              ),
-            if (nights > 0)
-              text(nights, 'with', 'the other days only have waking hours'),
-          ].join(' ');
-  }
+  String? get leftOutText => whyLeftOut(metric, days);
 
   /// By [didOn].
   final List<double?>? _did;
@@ -544,3 +524,25 @@ List<TrendMetric> metricsWithData(
   ])
     if (days.any((d) => m.valueOn(d) != null)) m,
 ];
+
+/// Why the average of [m] goes without some of these [days] although they have a
+/// value, or null when it doesn't.
+String? whyLeftOut(TrendMetric m, Iterable<DailySummary> days) {
+  if (m is! HealthTrend) return null;
+  final odd = days.where((d) => d.leftOut.containsKey(m.metric)).toList();
+  if (odd.isEmpty) return null;
+  final nights = odd.where((d) => d.hasNight).length;
+  String text(int n, String which, String why) =>
+      '${countOf(n, 'day')} $which the night ${n == 1 ? 'is' : 'are'} left '
+      'out, because $why.';
+  return [
+    if (odd.length > nights)
+      text(
+        odd.length - nights,
+        'without',
+        'waking hours alone can’t be compared with a whole day',
+      ),
+    if (nights > 0)
+      text(nights, 'with', 'the other days only have waking hours'),
+  ].join(' ');
+}
