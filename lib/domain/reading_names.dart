@@ -16,12 +16,12 @@ const _names = <(List<String>, List<String>)>[
   (['oxygen level', 'oxygen saturation', 'spo2'], ['%']),
   (['body fat', 'hba1c'], ['%']),
   (['temperature', 'temp'], ['°C', '°F']),
-  (['weight'], ['kg', 'lb']),
+  (['weight', 'bodyweight'], ['kg', 'lb']),
   (['waist', 'height'], ['cm', 'in']),
   (['bmi'], []),
 ];
 
-/// Words that only say which reading it is, or when it was taken.
+/// Words that only say which reading it is, how or when it was taken.
 const _aside = {
   'my', 'the', 'body', 'daily', 'weekly', 'monthly', 'current', 'average', //
   'morning', 'afternoon', 'evening', 'night', 'bedtime', 'am', 'pm',
@@ -29,6 +29,9 @@ const _aside = {
   'breakfast', 'lunch', 'dinner', 'meal', 'meals', 'food', 'eating',
   'fasting', 'resting', 'random', 'level', 'levels', 'reading', 'readings',
   'left', 'right', 'arm', ..._halves,
+  // The unit, as in "Weight (kg)".
+  'kg', 'kgs', 'lb', 'lbs', 'cm', 'c', 'f', 'celsius', 'fahrenheit', 'bpm',
+  'mmhg', 'mg', 'dl', 'mmol', 'l',
 };
 
 /// The two numbers of a blood pressure.
