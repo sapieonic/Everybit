@@ -234,16 +234,19 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
     setState(() => _busy = true);
     var wrong = false;
     if (old != null && dose != old.dose) {
-      final marked = await _errors.trySaving(messenger, () async {
+      final had = await _errors.trySaving(messenger, () async {
         store.check(draft);
-        return (await store.marked(old.id)).now;
+        return (
+          marked: (await store.marked(old.id)).now,
+          before: await store.hadDoseBefore(old.id),
+        );
       });
-      final answer = marked == null
+      final answer = had == null
           ? null
-          : marked == 0
+          : had.marked == 0 && !had.before
           ? false
           : mounted
-          ? await _askIfWrong(old.dose, dose, marked)
+          ? await _askIfWrong(old.dose, dose, had.marked)
           : null;
       if (!mounted) return;
       if (answer == null) return setState(() => _busy = false);
@@ -304,7 +307,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   }
 
   /// Whether the old dose was a mistake, or what you took until now. Null when
-  /// you cancel. What you marked would otherwise say the wrong thing for good.
+  /// you cancel. What you marked, or mark later for an earlier day, would
+  /// otherwise say the wrong thing for good.
   Future<bool?> _askIfWrong(String old, String dose, int marked) {
     final text = Theme.of(context).textTheme;
     return showDialog<bool>(
@@ -328,8 +332,11 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 24, 8),
               child: Text(
-                'You marked ${marked == 1 ? 'a dose' : '$marked doses'} while '
-                'it said $old.',
+                marked == 0
+                    ? 'Earlier days say $old. A dose you still mark there '
+                          'would say so too.'
+                    : 'You marked ${marked == 1 ? 'a dose' : '$marked doses'} '
+                          'while it said $old.',
               ),
             ),
             option(

@@ -990,6 +990,50 @@ void main() {
       expect(await withDose(today.addDays(1)), ['08:00 5 mg upcoming']);
     });
 
+    test('also when you marked nothing yet, for doses marked later', () async {
+      now = DateTime(2026, 12, 10, 5);
+      final (m, _) = await store.create(draft(['09:00'], dose: '1 mg'));
+      // Nothing before today, so nothing to ask about.
+      expect(await store.hadDoseBefore(m.id), isFalse);
+      now = DateTime(2026, 12, 20, 5);
+      await store.update(m, draft(['09:00'], dose: '50 mg'));
+      expect(await store.hadDoseBefore(m.id), isFalse);
+      now = DateTime(2026, 12, 26, 12);
+      expect(await store.hadDoseBefore(m.id), isTrue);
+      final before = await everything();
+      final yesterday = today.addDays(-1), older = LocalDay(2026, 12, 19);
+      final fixed = draft(['09:00'], dose: '5 mg');
+
+      final (_, undo) = await store.update(m, fixed, wrongFromStart: true);
+      await undo.undo();
+      expect(await everything(), before);
+
+      await store.update(m, fixed, wrongFromStart: true);
+      await store.answer(m.id, yesterday, t('09:00'), .taken);
+      await store.answer(m.id, older, t('09:00'), .taken);
+      expect(await withDose(yesterday), ['09:00 5 mg taken']);
+      expect(await withDose(LocalDay(2026, 12, 20)), ['09:00 5 mg missed']);
+      expect(await withDose(older), ['09:00 1 mg taken']);
+    });
+
+    test('an earlier day counts only if it went by that dose', () async {
+      // Mondays only, added on a Tuesday. The 26th is a Saturday.
+      now = DateTime(2026, 12, 22, 5);
+      final (m, _) = await store.create(draft(['09:00'], weekdays: {1}));
+      now = DateTime(2026, 12, 26, 12);
+      expect(await store.hadDoseBefore(m.id), isFalse);
+      now = DateTime(2026, 12, 29, 12);
+      expect(await store.hadDoseBefore(m.id), isTrue);
+      // Added late in the evening, it began only the next day.
+      now = DateTime(2026, 12, 29, 22);
+      final (late, _) = await store.create(draft(['09:00'], name: 'Zinc'));
+      now = DateTime(2026, 12, 30, 12);
+      expect(await store.hadDoseBefore(late.id), isFalse);
+      await store.stop(late);
+      now = DateTime(2026, 12, 31, 12);
+      expect(await store.hadDoseBefore(late.id), isTrue);
+    });
+
     test('also of a stopped medicine and one taken when needed', () async {
       final m = await longAgo(['09:00']);
       await store.answer(m.id, today, t('09:00'), .taken);

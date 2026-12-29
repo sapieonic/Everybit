@@ -545,6 +545,7 @@ void main() {
     expect(find.text('Earlier days keep the dose they had.'), findsOneWidget);
     await tester.enterText(field('Dose'), '2 tablets');
     await tap(tester, button('Save medicine'));
+    await tap(tester, find.text('No, it changes now'));
     // The one at 09:00 is due already, and gets the new dose too.
     expect(
       find.text('Iron saved. The new dose counts for all of today.'),
@@ -824,6 +825,65 @@ void main() {
     expect(find.textContaining('the change starts tomorrow'), findsOneWidget);
   });
 
+  testWidgets('so is one of which you marked nothing yet', (tester) async {
+    await start(
+      tester,
+      before: () => add('Prednisolone', ['09:00'], on: DateTime(2026, 12, 25)),
+    );
+    await tap(tester, onToday);
+    Future<void> correct(String answer) async {
+      await edit(tester, 'Prednisolone');
+      await tester.enterText(field('Dose'), '5 mg');
+      await tap(tester, button('Save medicine'));
+      expect(find.text('Was 1 tablet wrong from the start?'), findsOneWidget);
+      expect(find.textContaining('You marked'), findsNothing);
+      expect(
+        find.text(
+          'Earlier days say 1 tablet. A dose you still mark there would say '
+          'so too.',
+        ),
+        findsOneWidget,
+      );
+      await tap(tester, find.text(answer));
+    }
+
+    await correct('No, it changes now');
+    expect(
+      find.text('Prednisolone saved. The new dose counts for all of today.'),
+      findsOneWidget,
+    );
+    await tap(tester, find.text('Undo'));
+    await correct('Yes, it was always 5 mg');
+    expect(
+      find.text('Prednisolone saved. Earlier days now say 5 mg too.'),
+      findsOneWidget,
+    );
+    // Yesterday's dose, marked only now.
+    await tap(tester, find.byTooltip('Previous day'));
+    await tap(tester, button('Taken'));
+    await tap(tester, button('Save'));
+    expect(find.text('5 mg, 09:00'), findsOneWidget);
+    expect(find.text('Taken at 09:00'), findsOneWidget);
+  });
+
+  testWidgets('one added today is put right without a question', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      before: () => add('Iron', ['21:00'], on: DateTime(2026, 12, 26, 9)),
+    );
+    await tap(tester, onToday);
+    await edit(tester, 'Iron');
+    await tester.enterText(field('Dose'), '5 mg');
+    await tap(tester, button('Save medicine'));
+    expect(
+      find.text('Iron saved. The new dose counts for all of today.'),
+      findsOneWidget,
+    );
+    expect(find.text('5 mg, 21:00'), findsOneWidget);
+  });
+
   testWidgets('a change to a stopped medicine says nothing about today', (
     tester,
   ) async {
@@ -834,6 +894,7 @@ void main() {
     await edit(tester, 'Iron');
     await tester.enterText(field('Dose'), '3 tablets');
     await tap(tester, button('Save medicine'));
+    await tap(tester, find.text('No, it changes now'));
     expect(
       find.text('Iron saved. It counts when you start it again.'),
       findsOneWidget,
