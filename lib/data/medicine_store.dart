@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 
 import '../domain/day.dart';
 import '../domain/doses.dart';
+import '../domain/marking.dart';
 import '../domain/medicine.dart';
 import '../domain/reminder_plan.dart';
 import '../domain/tracker_type.dart' show InputField, InvalidValue;
@@ -559,6 +560,11 @@ class MedicineStore {
     final when = _past(at);
     if (day.compareTo(_today) > 0) {
       throw InvalidValue('That day hasn’t come yet.');
+    }
+    if (at != null &&
+        status == DoseStatus.taken &&
+        isTooEarly(at.wall, day, due)) {
+      throw InvalidValue(tooEarlyToTake);
     }
     return _save(medicineId, day, due, status, when, at);
   }

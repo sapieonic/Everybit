@@ -106,8 +106,86 @@ void main() {
     });
     expect(await phone.shown(), [
       (id: 7, reminder: friday),
-      (id: 8, reminder: friday.named('', '')),
+      (id: 8, reminder: friday.worded(name: '', dose: '')),
     ]);
+  });
+
+  test('a 12 hour clock is asked for, set and read back', () async {
+    final phone = PhoneReminders();
+    // Behind a button on a reminder, nothing answers.
+    expect(await phone.hours24(), isNull);
+    final asked = <String>[];
+    android.setMockMethodCallHandler(own, (call) async {
+      asked.add(call.method);
+      return call.method == 'hours24' ? false : null;
+    });
+    expect(await phone.hours24(), isFalse);
+
+    final evening = friday.worded(hours24: false);
+    await phone.show(
+      7,
+      evening,
+      stays: const Duration(hours: 6),
+      zone: 'Asia/Kolkata',
+      exact: true,
+    );
+    // And what a locked screen says is added.
+    expect(asked, ['hours24', 'lockScreenWords']);
+    final shown = calls['show']!;
+    expect(shown['body'], 'Due Friday at 9:00 AM. 1 tablet');
+    expect(
+      readReminder(shown['payload'] as String?, id: 7, name: 'Iron').reminder,
+      evening,
+    );
+    android.setMockMethodCallHandler(plugin, (call) async {
+      if (call.method != 'getActiveNotifications') return true;
+      return [
+        {
+          'id': 7,
+          'tag': evening.slot,
+          'title': shown['title'],
+          'body': shown['body'],
+        },
+      ];
+    });
+    expect(await phone.shown(), [(id: 7, reminder: evening)]);
+  });
+
+  test('a tap says which reminder it was, first the one that started the '
+      'app', () async {
+    final phone = PhoneReminders();
+    final payload = writeReminder(friday, zone: 'Asia/Kolkata', exact: true);
+    android.setMockMethodCallHandler(plugin, (call) async {
+      if (call.method != 'getNotificationAppLaunchDetails') return true;
+      return {
+        'notificationLaunchedApp': true,
+        'notificationResponse': {
+          'notificationId': 7,
+          'notificationResponseType': 0,
+          'payload': payload,
+        },
+      };
+    });
+    final taps = <Reminder?>[];
+    final listening = phone.taps.listen(taps.add);
+    await pumpEventQueue();
+    expect(taps.map((r) => r?.slot), [friday.slot]);
+    for (final p in [payload, 'nonsense']) {
+      await android.handlePlatformMessage(
+        plugin.name,
+        plugin.codec.encodeMethodCall(
+          MethodCall('didReceiveNotificationResponse', {
+            'notificationId': 7,
+            'notificationResponseType': 0,
+            'payload': p,
+          }),
+        ),
+        (_) {},
+      );
+    }
+    await pumpEventQueue();
+    expect(taps.map((r) => r?.slot), [friday.slot, friday.slot, null]);
+    await listening.cancel();
   });
 
   test('reads when each comes next, or knows that it can’t', () async {

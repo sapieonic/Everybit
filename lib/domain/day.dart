@@ -4,7 +4,14 @@
 /// towards the evening before. Everything that needs a day goes through here.
 library;
 
+import 'package:intl/intl.dart';
+
 const int dayStartHour = 4;
+
+/// "21:00" or "9:00 PM". Screens and reminders both use this, so that they
+/// always say the same.
+String writeTime(DateTime wall, {required bool hours24}) =>
+    DateFormat(hours24 ? 'HH:mm' : 'h:mm a').format(wall);
 
 /// A calendar date with no time and no time zone.
 class LocalDay implements Comparable<LocalDay> {

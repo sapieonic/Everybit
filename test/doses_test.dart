@@ -1,6 +1,7 @@
 import 'package:everybit/data/database.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/doses.dart';
+import 'package:everybit/domain/marking.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -253,6 +254,7 @@ void main() {
     );
     final c = DoseCount(doses);
     expect((c.taken, c.unanswered, c.percent), (1, 1, 50));
+    expect(openDoses(doses).map((d) => '${d.due}'), ['11:00']);
     expect(currentSchedule(s), s.last);
     expect(currentSchedule(s.reversed), s.last);
     // Reminders are for set times.

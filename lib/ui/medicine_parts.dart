@@ -7,6 +7,7 @@ import '../domain/day.dart';
 import '../domain/doses.dart';
 import '../domain/medicine.dart';
 import 'common.dart';
+import 'dose_row.dart';
 import 'medicine_providers.dart';
 import 'medicines_screen.dart';
 import 'providers.dart';
@@ -310,12 +311,11 @@ class _NeededRowState extends ConsumerState<_NeededRow> {
   }
 
   Future<void> _logThen() async {
-    final now = ref.read(nowProvider)();
-    final wall = Moment.fromLocal(now).wall;
+    final wall = Moment.fromLocal(ref.read(nowProvider)()).wall;
     final when = await askWhenTaken(
       context,
+      ref,
       Moment.fromPhoneWall(widget.day.wallAt(wall.hour, wall.minute)),
-      now,
     );
     if (when != null) await _log(when);
   }
@@ -453,11 +453,7 @@ class NeededDoseRow extends ConsumerWidget {
       if (undo != null) showMessage(messenger, '$name removed', undo: undo);
       return;
     }
-    final when = await askWhenTaken(
-      context,
-      _momentOf(answer),
-      ref.read(nowProvider)(),
-    );
+    final when = await askWhenTaken(context, ref, _momentOf(answer));
     if (when == null || !context.mounted) return;
     final done = '$name taken at ${_timeOn(context, when.wall, dose.day)}';
     final undo = await trySaving(

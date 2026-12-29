@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/medicine.dart';
 import '../domain/period.dart';
 import '../domain/tracker_type.dart';
 import 'theme.dart';
@@ -13,8 +14,10 @@ import 'theme.dart';
 export '../domain/quick_items.dart' show shorten;
 
 String formatTime(BuildContext context, DateTime wall) =>
-    DateFormat(MediaQuery.alwaysUse24HourFormatOf(context) ? 'HH:mm' : 'h:mm a')
-        .format(wall);
+    writeTime(wall, hours24: MediaQuery.alwaysUse24HourFormatOf(context));
+
+String formatClock(BuildContext context, ClockTime t) =>
+    formatTime(context, DateTime.utc(2000, 1, 1, t.hour, t.minute));
 
 /// "16:00" or "4 pm", short enough to sit under the day line.
 String formatHour(BuildContext context, int hour) {
@@ -35,6 +38,13 @@ String dayName(LocalDay day, LocalDay today) => switch (today.daysSince(day)) {
   1 => 'Yesterday',
   _ => formatDate(day.date, now: today.date),
 };
+
+/// "Today, Sat 26 Dec" or "Thu 24 Dec".
+String dayNameAndDate(LocalDay day, LocalDay today) {
+  final name = dayName(day, today);
+  final date = formatDate(day.date, now: today.date);
+  return name == date ? date : '$name, $date';
+}
 
 /// Added to a message when the entry is not for the current day.
 String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
@@ -573,7 +583,7 @@ class DayRow extends StatelessWidget {
         child: Semantics(
           button: true,
           // Read out when the arrows or the switch change it.
-          liveRegion: period != null,
+          liveRegion: true,
           hint: _hint,
           child: InkWell(
             borderRadius: BorderRadius.circular(16),
