@@ -132,7 +132,7 @@ class StatementBook {
         : switch (s) {
             HealthSubject(:final metric) => healthOnDay(
               metric,
-              d.health[metric],
+              d.health[metric] ?? d.leftOut[metric],
               day,
               today,
             ),

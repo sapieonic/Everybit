@@ -13,7 +13,7 @@ import 'summary.dart';
 /// numbers run from midnight to midnight, and the sleep in them is the night
 /// you woke up from on [day].
 class DailySummary {
-  DailySummary._(this.day, this.trackers, this.health);
+  DailySummary._(this.day, this.trackers, this.health, this.leftOut);
 
   final LocalDay day;
 
@@ -22,6 +22,13 @@ class DailySummary {
 
   /// Empty when nothing was measured. A missing metric is not in here.
   final DayNumbers health;
+
+  /// What was measured, but can't be compared with the other days. See
+  /// [_oddHeartRates].
+  final DayNumbers leftOut;
+
+  /// Whether your Fitbit saw the night you woke up from.
+  bool get hasNight => health.containsKey(DayMetric.asleepMinutes);
 
   /// Whether you logged anything at all. If not, nobody can say what you did
   /// or didn't do that day.
@@ -66,11 +73,50 @@ List<DailySummary> summarizeDays({
   for (final e in entries) {
     ((byDay[e.day] ??= {})[e.trackerId] ??= []).add(e);
   }
+  final odd = _oddHeartRates(health);
   return [
     for (var day = from; day.compareTo(to) <= 0; day = day.addDays(1))
-      DailySummary._(day, {
-        for (final t in trackers)
-          if (byDay[day]?[t.id] case final own?) t.id: DaySummary(t, own),
-      }, health[day] ?? const {}),
+      DailySummary._(
+        day,
+        {
+          for (final t in trackers)
+            if (byDay[day]?[t.id] case final own?) t.id: DaySummary(t, own),
+        },
+        {
+          for (final MapEntry(key: m, :value) in (health[day] ?? {}).entries)
+            if (m != DayMetric.averageHeartRate || !odd.contains(day)) m: value,
+        },
+        {
+          if (odd.contains(day))
+            DayMetric.averageHeartRate:
+                health[day]![DayMetric.averageHeartRate]!,
+        },
+      ),
   ];
+}
+
+/// The days whose average heart rate has the night in it while the days around
+/// it don't, or the other way round. Without the calm hours of the night the
+/// average is some beats higher, which would look like a bad day. Someone who
+/// only ever wears the watch by day can still compare those days.
+Set<LocalDay> _oddHeartRates(Map<LocalDay, DayNumbers> health) {
+  const around = 7, enough = 3;
+  bool? hasNight(LocalDay day) => switch (health[day]) {
+    final n? when n.containsKey(DayMetric.averageHeartRate) => n.containsKey(
+      DayMetric.asleepMinutes,
+    ),
+    _ => null,
+  };
+  return {
+    for (final day in health.keys)
+      if (hasNight(day) case final night?)
+        if ([
+              for (var i = -around; i <= around; i++)
+                if (i != 0) ?hasNight(day.addDays(i)),
+            ]
+            case final others)
+          if (others.where((n) => n != night).length case final odd
+              when odd >= enough && odd > others.length - odd)
+            day,
+  };
 }

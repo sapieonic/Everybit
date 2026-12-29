@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show Value;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 import 'package:everybit/app.dart';
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/health_store.dart';
@@ -458,6 +458,40 @@ void main() {
       expect(find.byType(TrendChart), findsNothing);
       expect(find.text('Set up a score'), findsNothing);
       expect(find.byType(FilledButton), findsNothing);
+    });
+
+    testWidgets('average heart rate says which days it leaves out, and why', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        also: (_) => repo.db.batch((b) {
+          for (var back = 0; back < 60; back++) {
+            b.insert(
+              repo.db.healthDays,
+              HealthDay(
+                day: today.addDays(-back),
+                metric: DayMetric.averageHeartRate,
+                value: back == 5 ? 77 : 71,
+              ),
+            );
+          }
+          b.deleteWhere(
+            repo.db.healthDays,
+            (d) =>
+                d.day.equals('${today.addDays(-5)}') &
+                d.metric.equalsValue(DayMetric.asleepMinutes),
+          );
+        }),
+      );
+      await choose(tester, 'What to show', 'Average heart rate');
+      expect(
+        find.textContaining('1 day without the night is left out'),
+        findsOneWidget,
+      );
+      await tap(tester, find.text('See every day'));
+      expect(find.text('77 bpm, left out'), findsOneWidget);
+      expect(find.text('Nothing'), findsNothing);
     });
 
     testWidgets('works with only your own entries', (tester) async {

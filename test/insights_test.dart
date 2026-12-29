@@ -40,6 +40,81 @@ void main() {
     ..entries.clear()
     ..health.clear();
 
+  group('average heart rate', () {
+    const heart = DayMetric.averageHeartRate;
+
+    /// The last 60 days: 71 with the night in it, 77 without.
+    SampleDays worn(bool Function(int back) atNight) {
+      final s = blank();
+      for (var back = 0; back < 60; back++) {
+        s.health[today.addDays(-back)] = {
+          DayMetric.steps: 7000,
+          heart: atNight(back) ? 71 : 77,
+          if (atNight(back)) DayMetric.asleepMinutes: 430,
+        };
+      }
+      return s;
+    }
+
+    Trend trend(SampleDays s) =>
+        Trend.of(const HealthTrend(heart), s.days, length: 28);
+
+    test('of a day without the night is not compared with whole days', () {
+      final s = worn((back) => back != 3 && back != 4);
+      final t = trend(s);
+      expect(t.average, 71);
+      expect(t.all.count, 26);
+      expect(
+        t.leftOutText,
+        '2 days without the night are left out, because waking hours alone '
+        'give a higher average.',
+      );
+      // The number itself is still there for anyone who asks about that day.
+      final day = today.addDays(-3);
+      final d = s.days.singleWhere((d) => d.day == day);
+      expect((d.health[heart], d.leftOut[heart]), (null, 77));
+      expect(d.health[DayMetric.steps], 7000);
+      expect(
+        StatementBook(
+          s.days,
+          s.trackers,
+        ).onDay(const HealthSubject(heart), day)!.text,
+        contains('77'),
+      );
+      expect(
+        Trend.of(
+          const HealthTrend(DayMetric.steps),
+          s.days,
+          length: 28,
+        ).leftOutText,
+        isNull,
+      );
+    });
+
+    test('is compared as it is when the watch is never worn at night', () {
+      final t = trend(worn((_) => false));
+      expect((t.average, t.all.count, t.leftOutText), (77, 28, null));
+      // Then a day with a night is the odd one.
+      final one = trend(worn((back) => back == 9));
+      expect((one.average, one.all.count), (77, 27));
+      expect(
+        one.leftOutText,
+        '1 day with the night is left out, because the other days only have '
+        'waking hours.',
+      );
+    });
+
+    test('stays when wearing the watch at night begins or ends', () {
+      final t = trend(worn((back) => back <= 14));
+      expect((t.all.count, t.leftOutText), (28, null));
+      // Too few days to call any of them odd.
+      final s = blank(count: 3);
+      s.health[today.addDays(-1)] = {heart: 71, DayMetric.asleepMinutes: 430};
+      s.health[today.addDays(-2)] = {heart: 77};
+      expect(s.days.map((d) => d.health[heart]), [77, 71, null]);
+    });
+  });
+
   group('daily summary', () {
     test('joins results, health numbers, tags, words and notes by day', () {
       final s = blank(count: 3);
