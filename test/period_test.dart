@@ -451,6 +451,8 @@ void main() {
       );
       expect(p.ofTrackers.map((f) => f.name), ['Coffee', 'Water (deleted)']);
       expect(p.silent.map((t) => t.name), ['Mood']);
+      // Not "New", although it had only one day.
+      expect(p.ofTrackers.last.lines, ['On 1 of 1 day']);
       // As on Today.
       expect(p.loggedOn(dec(21)), 2);
       expect(p.headline, '2 things logged on 1 day so far');
