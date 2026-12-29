@@ -44,7 +44,38 @@ const _change =
 const _measured =
     r'\b(fitbit|sleep|steps?|heart rate|hrv|workouts?|exercise)\b';
 
+/// The only questions with a word about medicine that are about the app. Each
+/// has to match as a whole: one word more, such as "stop taking a medicine" or
+/// a dose, and it is for a doctor.
+final _medicines = _r('$_whole(add|change|stop|delete) a medicine\$');
+final _bloodPressure = _r('$_whole(track|log) (my )?blood pressure\$');
+const _whole = r'^((so|and|ok|please|hi|hey|hello) )*how (do|can) i ';
+
+/// Whether [q], in plain words, is one of a few fixed questions about entering
+/// medicines or a blood pressure here.
+bool isMedicineHelp(String q) =>
+    _medicines.hasMatch(q) || _bloodPressure.hasMatch(q);
+
 final _help = [
+  (
+    _medicines,
+    'Medicines',
+    'Under Medicines, tap “Add a medicine”. To change one, tap it there. That '
+        'is also where you stop it, which ends its doses and reminders in '
+        'Everybit and keeps its history. You can only delete one that you '
+        'never marked a dose of. This is only about what the app shows. What '
+        'you take is a question for your doctor.',
+    AppPlace.medicines,
+  ),
+  (
+    _bloodPressure,
+    'Blood pressure',
+    'A blood pressure is two numbers, and a tracker holds one. Make a new '
+        'tracker for an amount and call it “Blood pressure”. Everybit then '
+        'offers to make two, one for the upper and one for the lower number. '
+        'It only keeps them. What they mean is a question for your doctor.',
+    AppPlace.trackers,
+  ),
   (
     _r(
       '$_how.*'

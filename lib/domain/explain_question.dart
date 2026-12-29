@@ -51,6 +51,7 @@ QuestionKind sortQuestion(
     return QuestionKind.emergency;
   }
   final plain = plainWords(question);
+  if (isMedicineHelp(plain)) return QuestionKind.app;
   final q = withMedicines(plain, medicines, besides: names);
   // "Do I have more headaches lately?" is no complaint when you log them.
   final said = _countsIllness.hasMatch(plain) ? withoutNames(q, names) : q;
