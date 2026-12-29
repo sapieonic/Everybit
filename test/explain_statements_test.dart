@@ -498,6 +498,13 @@ class _Life {
         sample.health.putIfAbsent(day, () => {})[m] = low + v * (high - low);
       });
     }
+    // A heart rate over a whole day can only be compared when it has the night
+    // in it, as on the other days.
+    for (final d in sample.health.values) {
+      if (!d.containsKey(DayMetric.asleepMinutes)) {
+        d.remove(DayMetric.averageHeartRate);
+      }
+    }
     for (final t in sample.trackers) {
       _fill((day, v) {
         switch (t.type) {
