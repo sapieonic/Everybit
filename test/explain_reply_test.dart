@@ -763,6 +763,30 @@ void main() {
       return _data(of: s, own: const [], medicines: medicines);
     }
 
+    test('are not compared with themselves', () {
+      final data = weekly('Pulse', unit: 'bpm', value: 61);
+      for (final question in [
+        'What is my pulse?',
+        'What’s my pulse?',
+        'How is my pulse?',
+        'What is my latest pulse?',
+        'What is my average pulse?',
+        'show me my pulse',
+        'pulse',
+      ]) {
+        final text = (replyTo(question, data) as Said).topic.text;
+        expect(text, contains('61 bpm'), reason: question);
+        expect(text, contains('“Pulse”'), reason: question);
+        expect(text, isNot(contains('night after')), reason: question);
+        expect(text, isNot(contains('or more')), reason: question);
+      }
+      // Besides it, a night can be compared as before.
+      final text =
+          (replyTo('Does my pulse affect my sleep?', data) as Said).topic.text;
+      expect(text, contains('and your time asleep'));
+      expect(text, isNot(contains('resting heart rate')));
+    });
+
     test('are found by any of their names, with their day (EB-03)', () {
       const from = 'from Wednesday 23 December at 07:30, 3 days ago.';
       for (final (name, unit, value, question, answer) in [

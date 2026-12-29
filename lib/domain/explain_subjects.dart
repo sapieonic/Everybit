@@ -168,7 +168,8 @@ final _readings = [
   _Reading(
     ['Pulse', 'Heart rate'],
     r'pulse|heart ?(rate|beat)s?|bpm',
-    except: 'fitbit|resting|variability|average',
+    // "Average heart rate" is what Everybit calls one of the Fitbit's.
+    except: 'fitbit|resting|variability|average heart ?(rate|beat)s?',
   ),
   _Reading(
     ['Temperature', 'Temp'],
