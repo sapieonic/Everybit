@@ -108,6 +108,9 @@ class HealthSync {
   /// Another source was chosen, so the older days of this one don't matter.
   bool _stop = false;
 
+  /// The last [switchTo].
+  _Change? _change;
+
   DateTime? _pausedUntil;
 
   /// Brings the saved copy up to date. Returns what went wrong, or null.
@@ -155,14 +158,29 @@ class HealthSync {
   /// replaces the saved copy in one step, so a failure changes nothing.
   Future<HealthProblem?> switchTo(String app, {void Function()? onOlder}) {
     _stop = true;
+    final change = _change = _Change();
     return _alone(() async {
       _stop = false;
-      final wrong = await _caught(() => _switch(app));
+      final HealthProblem? wrong;
+      try {
+        wrong = await _caught(() => _switch(app, change));
+      } on _Cancelled {
+        return HealthProblem.interrupted;
+      }
       if (wrong != null) return wrong;
       _problem = null;
       await _readOlder(onOlder);
       return null;
     }, all: true);
+  }
+
+  /// Stops a [switchTo] that is still reading, so that nothing changes. False
+  /// when it is too late, because the new data is being saved or already is.
+  bool cancelSwitch() {
+    final change = _change;
+    if (change == null || change.isSaving) return false;
+    change.isCancelled = true;
+    return true;
   }
 
   Future<HealthProblem?> _alone(
@@ -190,6 +208,8 @@ class HealthSync {
       return await work();
     } on HealthSourceException catch (e) {
       return _problemOf(e);
+    } on _Cancelled {
+      rethrow;
     } catch (_) {
       return HealthProblem.failed;
     }
@@ -643,7 +663,8 @@ class HealthSync {
 
   // Another source -----------------------------------------------------------
 
-  Future<HealthProblem?> _switch(String app) async {
+  Future<HealthProblem?> _switch(String app, _Change change) async {
+    change.check();
     final access = await _source.access();
     if (_blocked(access) case final problem?) return problem;
     await _saveAccess(access);
@@ -656,7 +677,7 @@ class HealthSync {
     for (final kind in _inOrder(access.granted)) {
       final _Read read;
       try {
-        read = await _read(kind, first, app: app);
+        read = await _read(kind, first, app: app, change: change);
       } on HealthSourceException catch (e) {
         // A kind that never worked has nothing to lose, and must not stand in
         // the way of the others.
@@ -668,6 +689,8 @@ class HealthSync {
       reads[kind] = (records: read.records, sync: _started(read, first));
     }
     if (reads.isEmpty) return HealthProblem.failed;
+    change.check();
+    change.isSaving = true;
     await _store.replaceAll(app, reads, seen: seen);
     await _store.setLastSync(_now());
     _failed
@@ -683,6 +706,7 @@ class HealthSync {
     LocalDay first, {
     LocalDay? until,
     String? app,
+    _Change? change,
   }) async {
     final wanted = app ?? (await _store.connection())!.app;
     // Before the read, or a record that arrives during it could be missed.
@@ -692,6 +716,7 @@ class HealthSync {
     final records = <SourceRecord>[];
     final seen = <String, DateTime>{};
     await for (final page in _source.read(kind, from, to)) {
+      change?.check();
       records.addAll(page.where((r) => r.app == wanted));
       _seen(page).forEach((a, at) => _latest(seen, a, at));
     }
@@ -709,6 +734,22 @@ class HealthSync {
   static void _latest(Map<String, DateTime> seen, String app, DateTime at) {
     if (!(seen[app]?.isAfter(at) ?? false)) seen[app] = at;
   }
+}
+
+/// How far a change to the data of another app has got.
+class _Change {
+  bool isCancelled = false;
+
+  /// From here on it can't be stopped halfway.
+  bool isSaving = false;
+
+  void check() {
+    if (isCancelled) throw const _Cancelled();
+  }
+}
+
+class _Cancelled implements Exception {
+  const _Cancelled();
 }
 
 /// Older days of one kind to read next, up to [until] without that day itself,

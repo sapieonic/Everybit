@@ -314,12 +314,7 @@ class HealthStore {
   Future<void> _addUpAfter(HealthKind kind, Set<LocalDay> days) async {
     final syncs = await kindSyncs();
     for (final k in HealthSummary.affectedBy(kind)) {
-      final s = syncs[k];
-      if (s == null) continue;
-      await _addUp(k, s, [
-        for (final d in days)
-          if (d.compareTo(s.first) >= 0) d,
-      ]);
+      if (syncs[k] case final sync?) await _addUp(k, sync, days);
     }
   }
 
@@ -328,11 +323,14 @@ class HealthStore {
   /// Only records from [from] to [to] have changed.
   Future<Set<LocalDay>> _joinNights(DateTime from, DateTime to) async {
     const day = Duration(days: 1);
+    // A change reaches the parts of a night that began up to a day before it.
+    // Those need the ones before them to be looked at too.
+    final earliest = from.subtract(day);
     final sleep =
         await (db.select(db.healthRecords)..where(
               (r) =>
                   r.kind.equalsValue(HealthKind.sleep) &
-                  r.startAt.isBiggerThanValue(_ms(from.subtract(day))) &
+                  r.startAt.isBiggerThanValue(_ms(earliest.subtract(day))) &
                   // A part looks no further than the night that follows it.
                   r.startAt.isSmallerThanValue(_ms(to.add(day * 2))),
             ))
@@ -341,7 +339,11 @@ class HealthStore {
     final days = <LocalDay>{};
     for (final r in sleep) {
       final night = nights[r.id]!;
-      if (night == r.day || r.startAt.isAfter(to.add(day))) continue;
+      if (night == r.day ||
+          r.startAt.isBefore(earliest) ||
+          r.startAt.isAfter(to.add(day))) {
+        continue;
+      }
       await (db.update(db.healthRecords)..where((x) => x.id.equals(r.id)))
           .write(HealthRecordsCompanion(day: Value(night)));
       days.addAll([r.day, night]);
@@ -352,24 +354,38 @@ class HealthStore {
   static const _caughtUp = 'health_caught_up';
 
   /// Brings what an earlier version saved in line with the rules of this one.
-  /// Does something only once.
+  /// Does each of these only once.
   ///
-  /// * A night with a part that ended before midnight was split over two days.
-  /// * Heart rate that reached Health Connect late could be missed for good, so
-  ///   the last 30 days are compared from [today], and older ones are owed.
+  /// 1. Heart rate that reached Health Connect late could be missed for good, so
+  ///    the last 30 days are compared from [today], and older ones are owed.
+  /// 2. A night with a long break awake was cut in two, and lost its shorter
+  ///    part. The numbers of every night are worked out again.
   Future<void> catchUp(LocalDay today) => db.transaction(() async {
-    if (await _get(_caughtUp, (v) => v) != null) return;
+    final done = await _get(_caughtUp, int.tryParse) ?? 0;
+    if (done >= 2) return;
     final syncs = await kindSyncs();
-    if (syncs[HealthKind.heartRate] case final sync?) {
+    if (syncs[HealthKind.heartRate] case final sync? when done < 1) {
       await saveSync(HealthKind.heartRate, sync.owing(today.addDays(1), today));
     }
-    final days = await _joinNights(
-      DateTime.utc(1970, 1, 3),
-      DateTime.utc(3000),
-    );
-    await _addUpAfter(HealthKind.sleep, days);
-    await _set(_caughtUp, '1');
+    if (syncs[HealthKind.sleep] case final sync?) {
+      await _addUpAfter(
+        HealthKind.sleep,
+        await _joinNights(DateTime.utc(1970, 1, 4), DateTime.utc(3000)),
+      );
+      // Two parts can already be on the same day.
+      await _addUp(HealthKind.sleep, sync, await _daysWithSleep());
+    }
+    await _set(_caughtUp, '2');
   });
+
+  Future<List<LocalDay>> _daysWithSleep() {
+    final day = db.healthRecords.day;
+    return (db.selectOnly(db.healthRecords, distinct: true)
+          ..addColumns([day])
+          ..where(db.healthRecords.kind.equalsValue(HealthKind.sleep)))
+        .map((r) => r.readWithConverter<LocalDay, String>(day)!)
+        .get();
+  }
 
   Future<Map<String, HealthRecord>> _byId(Set<String> ids) async => {
     for (final portion in _portions(ids.toList(), 500))
@@ -404,16 +420,20 @@ class HealthStore {
     );
   }
 
-  /// Works out the numbers of [kind] for [days] again.
+  /// Works out the numbers of [kind] for [days] again, as far back as they are
+  /// complete.
   Future<void> _addUp(
     HealthKind kind,
     KindSync sync,
-    List<LocalDay> days,
+    Iterable<LocalDay> days,
   ) async {
-    days.sort();
+    final inOrder = [
+      for (final d in days)
+        if (d.compareTo(sync.first) >= 0) d,
+    ]..sort();
     // A few days at a time, as a month of heart rate at once would make the
     // screen stutter.
-    for (final run in _runs(days, 3)) {
+    for (final run in _runs(inOrder, 3)) {
       final records = await _around(run.first, run.last, kind);
       final sleep = HealthSummary.needsSleep(kind)
           ? await _around(run.first, run.last, HealthKind.sleep)

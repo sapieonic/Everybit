@@ -259,6 +259,96 @@ void main() {
     expect(await db.select(db.healthDays).get(), hasLength(1));
   });
 
+  group('what a restore would take away', () {
+    final made = DateTime.utc(2027);
+    final later = made.add(const Duration(hours: 1));
+
+    /// When [change] happens after the backup was made.
+    Future<BackupLoss?> loss(
+      Future<void> Function(EverybitDatabase db) change,
+    ) async {
+      await fill(source);
+      await fillMore(source);
+      final service = BackupService(source, cost: quick);
+      final file = await service.export(password, at: made);
+      final backup = await service.open(file, password);
+      await change(source.db);
+      return service.lossFrom(backup);
+    }
+
+    test('is nothing when nothing was added', () async {
+      expect(await loss((_) async {}), isNull);
+    });
+
+    test('is nothing on a new phone, which has its first trackers', () async {
+      await fill(source);
+      final file = await BackupService(
+        source,
+        cost: quick,
+      ).export(password, at: made);
+      await target.addStarters();
+      final service = BackupService(target);
+      expect(
+        await service.lossFrom(await service.open(file, password)),
+        isNull,
+      );
+    });
+
+    test('is an entry that was changed', () async {
+      final l = await loss((db) async {
+        final e = (await db.select(db.entries).get()).first;
+        await db
+            .update(db.entries)
+            .replace(e.copyWith(updatedAt: later, note: const Value('new')));
+      });
+      expect((l!.doses, l.onlySince), (false, true));
+    });
+
+    test('is a dose that was marked, and then it says so', () async {
+      final l = await loss(
+        (db) => db
+            .update(db.doses)
+            .write(
+              DosesCompanion(
+                updatedAt: Value(later),
+                status: const Value(DoseStatus.taken),
+              ),
+            ),
+      );
+      expect((l!.doses, l.onlySince), (true, true));
+    });
+
+    test('is a medicine with another name', () async {
+      final l = await loss(
+        (db) => db
+            .update(db.medicines)
+            .write(const MedicinesCompanion(name: Value('Iron'))),
+      );
+      expect((l!.doses, l.onlySince), (false, true));
+    });
+
+    test('is a medicine with other times', () async {
+      final l = await loss(
+        (db) => db
+            .update(db.schedules)
+            .write(const SchedulesCompanion(times: Value([ClockTime(7, 0)]))),
+      );
+      expect((l!.doses, l.onlySince), (false, true));
+    });
+
+    test('is no matter of dates when the backup never had it', () async {
+      await fill(source);
+      await fillMore(source);
+      final file = await BackupService(
+        target,
+        cost: quick,
+      ).export(password, at: made);
+      final service = BackupService(source);
+      final l = await service.lossFrom(await service.open(file, password));
+      expect((l!.doses, l.onlySince), (true, false));
+    });
+  });
+
   test('a wrong password says so and changes nothing', () async {
     await fill(source);
     await fill(target);

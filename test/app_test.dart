@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
 import 'package:everybit/app.dart';
 import 'package:everybit/backup/backup_service.dart';
 import 'package:everybit/data/database.dart';
@@ -7,8 +10,8 @@ import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
-import 'package:everybit/ui/theme.dart';
 import 'package:everybit/ui/tracker_tile.dart';
+import 'package:everybit/ui/theme.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -61,6 +64,17 @@ void main() {
   Future<void> tap(WidgetTester tester, Finder f) async {
     await tester.tap(f);
     await tester.pumpAndSettle();
+  }
+
+  /// The card about how to begin pushes the lower ones off an empty Today.
+  Future<void> openTile(WidgetTester tester, String name) async {
+    final tile = find.descendant(
+      of: find.byType(TrackerTile),
+      matching: find.text(name),
+    );
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tap(tester, tile);
   }
 
   /// Scrolls the form until it shows [f].
@@ -295,7 +309,7 @@ void main() {
       const TrackerDraft(name: 'Ate out', type: TrackerType.yesNo),
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.text('Coffee'));
+    await openTile(tester, 'Coffee');
     await tester.enterText(field('Amount'), '1,5');
     await tap(tester, button('Save'));
     await tap(tester, find.text('Meals'));
@@ -328,7 +342,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    await tap(tester, find.text('Meals'));
+    await openTile(tester, 'Meals');
     await tester.enterText(field('What was it?'), 'poha, tea');
     await tap(tester, find.text('Keep as a usual'));
     await tester.enterText(field('Name for the usual'), 'Breakfast');
@@ -512,6 +526,8 @@ void main() {
     expect(find.text('None yet'), findsOneWidget);
 
     await tap(tester, button('Back up'));
+    // Before you choose one, and not only once it was too short.
+    expect(find.text('At least 8 characters'), findsOneWidget);
     await tester.enterText(field('Password'), 'short');
     await tap(tester, button('Continue'));
     expect(find.text('Use at least 8 characters.'), findsOneWidget);
@@ -531,7 +547,18 @@ void main() {
     expect(files.name, 'everybit-2026-12-26-1540.everybit');
     expect(find.text('None yet'), findsNothing);
 
+    // Nothing is lost yet, so there is no such warning.
+    await tap(tester, find.text('Restore a backup'));
+    await tester.enterText(field('Password'), 'long enough');
+    await tester.tap(button('Open'));
+    await settleReal(tester, find.text('Replace it all?'));
+    expect(find.textContaining('can’t be undone'), findsOneWidget);
+    expect(find.textContaining('will be lost'), findsNothing);
+    expect(find.text('Back up first'), findsNothing);
+    await tap(tester, find.text('Cancel'));
+
     // Log one more, which the restore should take away again.
+    now = now.add(const Duration(minutes: 5));
     await repo.addEntry(
       (await repo.trackers()).first,
       at: Moment.fromLocal(now),
@@ -545,19 +572,151 @@ void main() {
 
     await tester.enterText(field('Password'), 'long enough');
     await tester.tap(button('Open'));
-    await settleReal(tester, find.text('Replace what’s in the app?'));
+    await settleReal(tester, find.text('Replace it all?'));
     expect(find.textContaining('has 4 trackers and 1 entry'), findsOneWidget);
     expect(find.textContaining('usuals, score rules and'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'What you added or changed since Sat 26 Dec, 15:40 will be lost.',
+      ),
+      findsOneWidget,
+    );
     await tap(tester, find.text('Cancel'));
     expect(await repo.entriesOn(today), hasLength(2));
+
+    // Backing up first leads back to the question, with nothing replaced.
+    final first = files.saved;
+    await tap(tester, find.text('Restore a backup'));
+    await tester.enterText(field('Password'), 'long enough');
+    await tester.tap(button('Open'));
+    await settleReal(tester, find.text('Back up first'));
+    await tap(tester, find.text('Back up first'));
+    await tap(tester, find.text('Cancel'));
+    expect(find.text('Back up first'), findsOneWidget);
+    await tap(tester, find.text('Back up first'));
+    await tester.enterText(field('Password'), 'long enough');
+    await tester.enterText(field('Password again'), 'long enough');
+    await tester.tap(button('Continue'));
+    await settleReal(
+      tester,
+      find.textContaining('It is in the backup you just saved.'),
+    );
+    expect(files.saved, isNot(first));
+    expect(find.text('Back up first'), findsNothing);
+    expect(await repo.entriesOn(today), hasLength(2));
+    await tap(tester, find.text('Cancel'));
+    files.saved = first;
 
     await tap(tester, find.text('Restore a backup'));
     await tester.enterText(field('Password'), 'long enough');
     await tester.tap(button('Open'));
-    await settleReal(tester, find.text('Replace what’s in the app?'));
+    await settleReal(tester, find.text('Replace it all?'));
     await tap(tester, button('Replace'));
     expect(find.text('Restored 1 entry'), findsOneWidget);
     expect((await repo.entriesOn(today)).single.number, 250);
+  });
+
+  testWidgets('an empty Today says how to begin, until the first entry', (
+    tester,
+  ) async {
+    await start(tester);
+    final welcome = find.text('Your day starts here');
+    expect(welcome, findsOneWidget);
+    expect(find.textContaining('Tap Add'), findsOneWidget);
+    expect(find.textContaining('curve'), findsOneWidget);
+    // Not on other days, nor for the week.
+    await tap(tester, find.byTooltip('Previous day'));
+    expect(welcome, findsNothing);
+    await tap(tester, find.text('Back to today'));
+    expect(welcome, findsOneWidget);
+    await repo.addEntry(
+      (await repo.trackers()).firstWhere((t) => t.name == 'Water'),
+      at: Moment.fromLocal(now),
+      number: 250,
+    );
+    await tester.pumpAndSettle();
+    expect(welcome, findsNothing);
+    // It is about beginning, not about an empty day.
+    now = DateTime(2026, 12, 27, 9);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('things logged today'), findsOneWidget);
+    expect(welcome, findsNothing);
+  });
+
+  testWidgets('Data tells that there is a widget', (tester) async {
+    await start(tester);
+    await tap(tester, find.text('Data'));
+    await tester.scrollUntilVisible(
+      find.text('Log from your home screen'),
+      100,
+      scrollable: find.byType(Scrollable).hitTestable().first,
+    );
+    expect(find.textContaining('choose Widgets'), findsOneWidget);
+  });
+
+  testWidgets('a wrong file is refused before you type a password', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, find.text('Data'));
+    for (final (file, problem) in [
+      ('a holiday photo', 'isn’t an Everybit backup'),
+      ('EVERYBIT, but cut short', 'damaged or incomplete'),
+    ]) {
+      files.saved = Uint8List.fromList(utf8.encode(file));
+      await tap(tester, find.text('Restore a backup'));
+      expect(field('Password'), findsNothing);
+      expect(find.textContaining(problem), findsOneWidget);
+      expect(find.textContaining('Nothing was changed'), findsOneWidget);
+    }
+  });
+
+  testWidgets('what can’t be undone shows without scrolling, with large text '
+      'on a small phone', (tester) async {
+    await start(tester);
+    files.saved = await tester.runAsync(
+      () => BackupService(
+        repo,
+        cost: quick,
+      ).export('long enough', at: DateTime(2026, 12, 20)),
+    );
+    await repo.addEntry(
+      (await repo.trackers()).first,
+      at: Moment.fromLocal(now),
+      number: 999,
+    );
+    tester.view.physicalSize = const Size(640, 1280);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Data'));
+    await reachAndTap(tester, find.text('Restore a backup'));
+    await tester.enterText(field('Password'), 'long enough');
+    await tester.tap(button('Open'));
+    await settleReal(tester, find.text('Replace it all?'));
+    final words = find.textContaining('can’t be undone');
+    // Where the last word of the warning ends.
+    final p = tester.renderObject<RenderParagraph>(
+      find.descendant(of: words, matching: find.byType(RichText)),
+    );
+    const last = 'undone.';
+    final at = p.text.toPlainText().indexOf(last);
+    final end = p
+        .getBoxesForSelection(
+          TextSelection(baseOffset: at, extentOffset: at + last.length),
+        )
+        .last
+        .toRect()
+        .bottomRight;
+    final visible = tester.getRect(
+      find.ancestor(of: words, matching: find.byType(SingleChildScrollView)),
+    );
+    expect(visible.contains(p.localToGlobal(end) - const Offset(1, 1)), isTrue);
+    for (final b in ['Cancel', 'Back up first', 'Replace']) {
+      expect(find.text(b).hitTestable(), findsOneWidget, reason: b);
+    }
   });
 
   testWidgets('reminds you once a week has passed without a backup', (
@@ -1110,7 +1269,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    await tap(tester, find.text('Meals'));
+    await openTile(tester, 'Meals');
     tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 3);
     await tester.pumpAndSettle();
     await tester.drag(find.byType(WhenField), const Offset(0, -400));
@@ -1171,7 +1330,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('things logged today'), findsOneWidget);
 
-    await tap(tester, find.text('Meals'));
+    await openTile(tester, 'Meals');
     await tester.enterText(field('What was it?'), 'Dosa and chutney');
     await tester.pump();
     await tester.binding.handlePopRoute();
@@ -1233,7 +1392,7 @@ void main() {
 
   testWidgets('a long Hindi meal can be kept as a usual', (tester) async {
     await start(tester);
-    await tap(tester, find.text('Meals').last);
+    await openTile(tester, 'Meals');
     await tester.enterText(
       field('What was it?'),
       'सुबह ब्रोकोली और मिक्स्ड वेजिटेबल सैंडविच, ग्रीन टी, थोड़े अंगूर',
@@ -1267,7 +1426,7 @@ void main() {
     await tap(tester, find.text('Data'));
     for (final (outcome, message) in [
       (() => false, null),
-      (() => throw StateError('disk full'), 'That didn’t work.'),
+      (() => throw StateError('disk full'), 'Your backup was not saved.'),
     ]) {
       files.outcome = outcome;
       files.name = null;

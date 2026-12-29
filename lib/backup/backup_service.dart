@@ -32,6 +32,18 @@ class BackupContents {
   final List<Preference> preferences;
 }
 
+/// What restoring a backup would take away.
+class BackupLoss {
+  const BackupLoss({required this.doses, required this.onlySince});
+
+  /// Whether marked doses are among it.
+  final bool doses;
+
+  /// Whether all of it is from after the backup was made. Otherwise the app has
+  /// older things that never were in this backup, such as one of another phone.
+  final bool onlySince;
+}
+
 /// Turns your data into a locked file, and back.
 class BackupService {
   BackupService(this.repo, {this.cost = const KdfCost()});
@@ -139,6 +151,45 @@ class BackupService {
     } on TypeError {
       throw const DamagedBackup();
     }
+  }
+
+  /// What you entered that is not in [b], or null when there is nothing. The
+  /// trackers aren't looked at: a new app has a few that nobody added.
+  Future<BackupLoss?> lossFrom(BackupContents b) async {
+    bool isNew(DateTime at) => at.isAfter(b.madeAt);
+    final entries = {for (final e in b.entries) e.id: e.updatedAt};
+    final doses = {for (final d in b.doses) d.id: d.updatedAt};
+    final usuals = {for (final u in b.usuals) u.id};
+    final answers = {for (final x in b.explanations) x.id};
+    final medicines = {for (final m in b.medicines) m.id: m};
+    final schedules = {for (final s in b.schedules) '$s'};
+    final lostDoses = [
+      for (final d in await _db.select(_db.doses).get())
+        if (doses[d.id] != d.updatedAt) isNew(d.updatedAt),
+    ];
+    // For each thing that goes, whether it is newer than the backup.
+    final lost = [
+      ...lostDoses,
+      for (final e in await _db.select(_db.entries).get())
+        if (entries[e.id] != e.updatedAt) isNew(e.updatedAt),
+      for (final u in await _db.select(_db.usuals).get())
+        if (!usuals.contains(u.id)) isNew(u.createdAt),
+      for (final x in await _db.select(_db.explanations).get())
+        if (!answers.contains(x.id)) isNew(x.createdAt),
+      for (final m in await _db.select(_db.medicines).get())
+        // One that is in the backup too was changed after it.
+        if (medicines[m.id] != m)
+          medicines.containsKey(m.id) || isNew(m.createdAt),
+      for (final s in await _db.select(_db.schedules).get())
+        if (!schedules.contains('$s') && medicines.containsKey(s.medicineId))
+          true,
+    ];
+    return lost.isEmpty
+        ? null
+        : BackupLoss(
+            doses: lostDoses.isNotEmpty,
+            onlySince: !lost.contains(false),
+          );
   }
 
   /// Replaces everything you entered with the backup, in one step. If any part

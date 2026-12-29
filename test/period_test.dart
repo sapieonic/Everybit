@@ -250,6 +250,41 @@ void main() {
       ]);
     });
 
+    test('a goal is only news when you reached it more often', () {
+      final s = blank();
+      final coffee = s.coffee.copyWith(
+        goalKind: const Value(GoalKind.atMost),
+        goalValue: const Value(2),
+      );
+      final water = s.water.copyWith(
+        goalKind: const Value(GoalKind.atLeast),
+        goalValue: const Value(2000),
+      );
+      String headline() =>
+          summary(s, period: lastWeek, trackers: [water, coffee]).headline;
+      for (var d = 14; d <= 20; d++) {
+        s.add(coffee, dec(d), 9, number: 1 + d % 2);
+      }
+      expect(
+        headline(),
+        'You stayed within your coffee goal on all 7 days you logged it',
+      );
+      // The same as in the week before, so there is nothing to tell.
+      for (var d = 7; d <= 13; d++) {
+        s.add(coffee, dec(d), 9, number: 1 + d % 2);
+      }
+      expect(headline(), '7 things logged on 7 days');
+      // Three days before, five now.
+      for (var d = 7; d <= 20; d++) {
+        final reached = d < 14 ? d.isEven : d < 19;
+        s.add(water, dec(d), 9, number: reached ? 2100 : 1900);
+      }
+      expect(
+        headline(),
+        'You reached your water goal on 5 of the 7 days you logged it',
+      );
+    });
+
     test('a clear change is named on its card, a small one is not', () {
       List<String> lines(double now) {
         final s = blank();
@@ -324,7 +359,7 @@ void main() {
         summary(s, period: lastWeek, trackers: [tea]),
         'tracker:tea',
       );
-      expect(f.lines, ['New: on 2 of 3 days']);
+      expect(f.lines, ['On 2 of 3 days since you added it']);
     });
   });
 
@@ -550,6 +585,23 @@ void main() {
       final small = weeks(3);
       expect(small.headline, startsWith('You slept 7 h '));
       expect(small.headline, endsWith('a night on average'));
+    });
+
+    test('of several clear changes, the clearest is named', () {
+      PeriodSummary week(double sleep, double steps) {
+        final s = blank();
+        for (var d = 7; d <= 20; d++) {
+          s.health[dec(d)] = {
+            DayMetric.asleepMinutes: 420 + (d % 3) * 5 + (d > 13 ? sleep : 0),
+            DayMetric.steps: 6000 + (d % 3) * 100 + (d > 13 ? steps : 0),
+          };
+        }
+        return summary(s, period: lastWeek);
+      }
+
+      expect(week(60, 5000).headline, startsWith('Your steps were '));
+      expect(week(60, 800).headline, startsWith('You slept '));
+      expect(week(0, 800).headline, startsWith('Your steps were '));
     });
 
     test('ups and downs are hardly ever called a change', () {

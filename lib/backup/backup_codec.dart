@@ -41,6 +41,13 @@ class NewerBackup extends BackupProblem {
       );
 }
 
+class BackupNotSaved extends BackupProblem {
+  const BackupNotSaved()
+    : super(
+        'Your backup was not saved. Try again, or choose another place for it.',
+      );
+}
+
 /// How hard it is to guess the password. Stored in each file, so these can be
 /// raised later without breaking old backups.
 class KdfCost {
@@ -58,6 +65,9 @@ class KdfCost {
 class BackupCodec {
   static const _magic = 'EVERYBIT';
   static const _version = 1;
+
+  /// How long everything before the header is.
+  static const _fixed = _magic.length + 1 + 4;
   static const minPasswordLength = 8;
 
   /// Runs away from the screen's own thread, as the key takes real work.
@@ -69,6 +79,22 @@ class BackupCodec {
 
   static Future<Map<String, Object?>> unlock(Uint8List file, String password) =>
       Isolate.run(() => _unlock(file, password));
+
+  /// Throws when [file] can't be a backup that this app opens, whatever the
+  /// password. Fast enough to ask before you type one.
+  static Future<void> check(Uint8List file) async {
+    if (file.length < _magic.length ||
+        !_same(file.sublist(0, _magic.length), ascii.encode(_magic))) {
+      throw const NotABackup();
+    }
+    if (file.length < _fixed + 16 + 32) throw const DamagedBackup();
+    final body = Uint8List.sublistView(file, 0, file.length - 32);
+    final sum = await const DartSha256().hash(body);
+    if (!_same(sum.bytes, file.sublist(file.length - 32))) {
+      throw const DamagedBackup();
+    }
+    if (file[_magic.length] > _version) throw const NewerBackup();
+  }
 
   static Future<Uint8List> _lock(
     Map<String, Object?> data,
@@ -118,26 +144,15 @@ class BackupCodec {
     Uint8List file,
     String password,
   ) async {
-    const fixed = _magic.length + 1 + 4;
-    if (file.length < _magic.length ||
-        !_same(file.sublist(0, _magic.length), ascii.encode(_magic))) {
-      throw const NotABackup();
-    }
-    if (file.length < fixed + 16 + 32) throw const DamagedBackup();
+    await BackupCodec.check(file);
     final body = Uint8List.sublistView(file, 0, file.length - 32);
-    final sum = await const DartSha256().hash(body);
-    if (!_same(sum.bytes, file.sublist(file.length - 32))) {
-      throw const DamagedBackup();
-    }
-    if (file[_magic.length] > _version) throw const NewerBackup();
-
     final headerEnd =
-        fixed + ByteData.sublistView(file).getUint32(_magic.length + 1);
+        _fixed + ByteData.sublistView(file).getUint32(_magic.length + 1);
     if (headerEnd > body.length - 16) throw const DamagedBackup();
     final ({List<int> data, List<int> check}) keys;
     final List<int> nonce, check;
     try {
-      final h = jsonDecode(utf8.decode(body.sublist(fixed, headerEnd))) as Map;
+      final h = jsonDecode(utf8.decode(body.sublist(_fixed, headerEnd))) as Map;
       final memory = h['memory'] as int, iterations = h['iterations'] as int;
       // A strange file must not be able to use up the phone's memory.
       if (h['kdf'] != 'argon2id' ||

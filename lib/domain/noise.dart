@@ -154,6 +154,10 @@ class Comparison {
   bool isClear({required int atLeast}) =>
       _isEnough(atLeast) && _gap().isBeyond(errorsNeeded);
 
+  /// How far a clear change stands out from the usual ups and downs, to tell
+  /// which of several stands out most.
+  double get strength => _gap().size.abs() / _gap().error;
+
   /// Whether nobody can tell yet: neither a clear change, nor clearly within
   /// your usual ups and downs.
   bool isDoubtful({required int atLeast}) =>

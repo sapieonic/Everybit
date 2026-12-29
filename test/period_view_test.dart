@@ -8,6 +8,8 @@ import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/medicine_providers.dart';
 import 'package:everybit/ui/period_charts.dart';
+import 'package:everybit/ui/health_words.dart';
+import 'package:everybit/ui/link_section.dart';
 import 'package:everybit/ui/period_view.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
@@ -82,6 +84,11 @@ void main() {
   );
   Finder choice(String name) =>
       find.descendant(of: find.byType(ViewSwitch), matching: find.text(name));
+
+  /// What the days of the month show.
+  final picker = find.byType(Picker<String>);
+  Finder picked(String text) =>
+      find.descendant(of: picker, matching: find.text(text));
   Future<void> back(WidgetTester tester) async {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
@@ -415,40 +422,68 @@ void main() {
     await start(tester, before: fill);
     await tap(tester, choice('Month'));
     expect(day(r'Wed 23 Dec, \d h'), findsOneWidget);
-    // Only the chosen one has its name written out, but all of them say it.
-    Finder chip(String name) => find.descendant(
-      of: find.byType(FigurePicker),
-      matching: find.bySemanticsLabel(name),
-    );
-    expect(
-      tester.getSemantics(chip('Sleep')),
-      isSemantics(label: 'Sleep', isButton: true, isSelected: true),
-    );
-    expect(
-      tester.getSemantics(chip('Medicines')),
-      isSemantics(
-        label: 'Medicines',
-        isButton: true,
-        isSelected: false,
-        hasTapAction: true,
-      ),
-    );
-    await tap(tester, chip('Medicines'));
-    expect(
-      find.descendant(
-        of: find.byType(FigurePicker),
-        matching: find.byType(Text),
-      ),
-      findsOneWidget,
-    );
+    // What it shows is written out, and so is each of the others in the list.
+    expect(picked('What to show'), findsOneWidget);
+    expect(picked('Sleep'), findsOneWidget);
+    await tap(tester, picker);
+    for (final name in ['Water', 'Ate out', 'Exercise', 'Medicines']) {
+      expect(
+        find.descendant(
+          of: find.byType(DropdownMenuItem<String>),
+          matching: find.text(name),
+        ),
+        findsOneWidget,
+        reason: name,
+      );
+    }
+    await tap(tester, find.text('Medicines').last);
     expect(day('Fri 18 Dec, 0 of 2 taken'), findsOneWidget);
     expect(find.textContaining('2/3 means'), findsOneWidget);
     await tap(tester, choice('Week'));
     await tap(tester, choice('Month'));
     expect(day('Fri 18 Dec, 0 of 2 taken'), findsOneWidget);
-    // Far to the right, but in view.
-    expect(tester.getRect(chip('Medicines')).right, lessThanOrEqualTo(390));
+    expect(picked('Medicines'), findsOneWidget);
     semantics.dispose();
+  });
+
+  testWidgets('the key of the colours is one scale, however large the text', (
+    tester,
+  ) async {
+    for (final (width, scale) in [(390.0, 1.0), (320.0, 2.0)]) {
+      await start(
+        tester,
+        size: Size(width, 3000),
+        textScale: scale,
+        before: fill,
+      );
+      await tap(tester, choice('Month'));
+      final words = find.descendant(
+        of: find.byType(CalendarKey),
+        matching: find.byType(Text),
+      );
+      expect(words, findsNWidgets(2));
+      final (low, high) = (
+        tester.getRect(words.first),
+        tester.getRect(words.last),
+      );
+      expect(low.top, high.top);
+      expect(low.right, lessThan(high.left));
+    }
+  });
+
+  testWidgets('exercise has the icon that it has everywhere', (tester) async {
+    await start(tester, before: fill, size: const Size(390, 5000));
+    final icon = glyphOfMetric(DayMetric.exerciseMinutes).icon;
+    for (final view in ['Week', 'Month']) {
+      await tap(tester, choice(view));
+      expect(
+        find.descendant(
+          of: find.widgetWithText(FigureCard, 'Exercise'),
+          matching: find.byIcon(icon),
+        ),
+        findsOneWidget,
+      );
+    }
   });
 
   testWidgets('choosing a figure leaves the page where it is', (tester) async {
@@ -472,15 +507,11 @@ void main() {
       await tester.pumpAndSettle();
       final before = offset();
       expect(before, greaterThan(80));
-      await tester.tap(
-        find
-            .descendant(
-              of: find.byType(FigurePicker),
-              matching: find.byType(InkWell),
-            )
-            .at(1),
-      );
+      await tester.tap(picker);
       await tester.pumpAndSettle();
+      await tester.tap(find.text('Steps').last);
+      await tester.pumpAndSettle();
+      expect(picked('Steps'), findsOneWidget);
       expect(offset(), before);
     }
   });
@@ -492,6 +523,43 @@ void main() {
       final page = tester.getRect(find.byType(TodayScreen));
       expect((page.left, page.right), (126, 718));
     }
+  });
+
+  testWidgets('on its side, the page has most of the height', (tester) async {
+    for (final scale in [1.0, 2.0]) {
+      await start(
+        tester,
+        size: const Size(640, 320),
+        textScale: scale,
+        before: fill,
+      );
+      for (final view in ['Day', 'Week', 'Month']) {
+        await tap(tester, choice(view));
+        final page = find
+            .descendant(
+              of: find.byType(TodayScreen),
+              matching: find.byType(ListView),
+            )
+            .first;
+        expect(tester.getSize(page).height, greaterThan(250), reason: view);
+        // The switch is there, and makes room when you scroll.
+        expect(choice(view).hitTestable(), findsOneWidget);
+        await tester.drag(page, const Offset(0, -150));
+        await tester.pumpAndSettle();
+        expect(choice(view).hitTestable(), findsNothing);
+        await tester.drag(page, const Offset(0, 300));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        tester.getSize(find.byType(AddButton)).shortestSide,
+        greaterThanOrEqualTo(48),
+      );
+    }
+    // Upright, it stays in place.
+    await start(tester, size: const Size(390, 844), before: fill);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(choice('Day').hitTestable(), findsOneWidget);
   });
 
   testWidgets('each kind of card is there', (tester) async {
@@ -745,13 +813,8 @@ void main() {
     await start(tester, before: () => log(LocalDay(2026, 12, 22), 500));
     await tap(tester, choice('Month'));
     expect(find.text('1 thing logged on 1 day so far'), findsOneWidget);
-    await tap(
-      tester,
-      find.descendant(
-        of: find.byType(FigurePicker),
-        matching: find.bySemanticsLabel('Water'),
-      ),
-    );
+    await tap(tester, picker);
+    await tap(tester, find.text('Water').last);
     Finder dash(String label) =>
         find.descendant(of: day(label), matching: find.text('–'));
     expect(dash('Mon 21 Dec'), findsOneWidget);

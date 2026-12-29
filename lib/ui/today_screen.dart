@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
+import '../domain/health_connection.dart';
 import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
@@ -18,6 +19,7 @@ import 'medicines_screen.dart';
 import 'period_view.dart';
 import 'providers.dart';
 import 'quick_log.dart';
+import 'tab_bar.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
 import 'tracker_tile.dart';
@@ -29,20 +31,27 @@ class TodayScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final view = ref.watch(todayPageProvider.select((p) => p.view));
+    final choice = ViewSwitch(
+      view: view,
+      onChanged: ref.read(todayPageProvider.notifier).show,
+    );
+    // A low screen has no height to spare for it.
+    final low = isLowScreen(context);
+    final top = low
+        ? Padding(padding: const EdgeInsets.only(top: 8), child: choice)
+        : null;
     return Column(
       children: [
         // Stays in place, so that a screen reader doesn't lose it.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(sides, 8, sides, 0),
-          child: ViewSwitch(
-            view: view,
-            onChanged: ref.read(todayPageProvider.notifier).show,
+        if (!low)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(sides, 8, sides, 0),
+            child: choice,
           ),
-        ),
         Expanded(
           child: switch (view.period) {
-            null => const _DayView(),
-            final kind => PeriodView(kind, key: ValueKey(kind)),
+            null => _DayView(top: top),
+            final kind => PeriodView(kind, key: ValueKey(kind), top: top),
           },
         ),
       ],
@@ -51,7 +60,10 @@ class TodayScreen extends ConsumerWidget {
 }
 
 class _DayView extends ConsumerStatefulWidget {
-  const _DayView();
+  const _DayView({this.top});
+
+  /// Goes above everything else, and scrolls away with it.
+  final Widget? top;
 
   @override
   ConsumerState<_DayView> createState() => _DayViewState();
@@ -101,7 +113,7 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
       onChanged: ref.read(todayPageProvider.notifier).moveTo,
     );
     if (trackers == null || entries == null) {
-      return ListView(padding: _padding, children: [header]);
+      return ListView(padding: _padding, children: [?widget.top, header]);
     }
 
     final shown = [
@@ -117,6 +129,7 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
     return ListView(
       padding: _padding,
       children: [
+        ?widget.top,
         header,
         if (!isToday)
           Center(
@@ -129,6 +142,17 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
         const SizedBox(height: 4),
         DayHero(day: day, trackers: trackers, entries: entries),
         const UnfinishedForms(),
+        if (isToday) ...[
+          if (ref.watch(firstSavedProvider) case AsyncData(value: null)
+              when trackers.any((t) => !t.hidden)) ...[
+            gap,
+            const _Welcome(),
+          ],
+          if (ref.watch(silentAppProvider) case final app?) ...[
+            gap,
+            _Silent(app),
+          ],
+        ],
         MedicinesTile(day: day),
         if (ref.watch(backupDueProvider)) ...[
           gap,
@@ -187,6 +211,57 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
           ),
         ],
       ],
+    );
+  }
+}
+
+/// How to begin, until the first thing is saved.
+class _Welcome extends StatelessWidget {
+  const _Welcome();
+
+  @override
+  Widget build(BuildContext context) {
+    final p = Palette.of(context);
+    return PlainCard(
+      color: p.tint,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            container: true,
+            header: true,
+            child: Text(
+              'Your day starts here',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Text(
+            'Tap Add to log something, such as a glass of water. The curve '
+            'above is your day, and what you log appears on it.',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Without this, a set-up that was only half done looks like a broken app.
+class _Silent extends StatelessWidget {
+  const _Silent(this.app);
+  final String app;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tile(
+      title: app == googleHealthApp
+          ? 'No Fitbit data yet'
+          : 'No data from ${healthAppName(app)} yet',
+      detail: 'See what to do',
+      leading: const Icon(Icons.watch_outlined),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: () => context.go('/data'),
     );
   }
 }

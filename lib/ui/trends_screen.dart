@@ -266,6 +266,10 @@ class _TrendCardState extends State<_TrendCard> {
               const SizedBox(height: 4),
               Text(ScoreTrend.note, style: text.bodySmall),
             ],
+            if (trend.leftOutText case final why?) ...[
+              const SizedBox(height: 4),
+              Text(why, style: text.bodySmall),
+            ],
             if (metric.growsDuringDay) ...[
               const SizedBox(height: 4),
               Text(
@@ -340,7 +344,12 @@ class _EveryDay extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Text(switch (trend.values[i]) {
-                    null => 'Nothing',
+                    null => switch (m) {
+                      HealthTrend(:final metric)
+                          when d.leftOut.containsKey(metric) =>
+                        '${m.format(d.leftOut[metric]!)}, left out',
+                      _ => 'Nothing',
+                    },
                     final v when m.isYesNo => v == 1 ? 'Yes' : 'No',
                     final v => m.format(v),
                   }),

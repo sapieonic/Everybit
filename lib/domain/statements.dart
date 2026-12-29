@@ -193,7 +193,7 @@ class StatementBook {
         : switch (s) {
             HealthSubject(:final metric) => healthOnDay(
               metric,
-              d.health[metric],
+              d.health[metric] ?? d.leftOut[metric],
               day,
               today,
             ),
@@ -215,7 +215,8 @@ class StatementBook {
   }
 
   static String? _didOn(Subject s, DailySummary d) => switch (s) {
-    HealthSubject(:final metric) => switch (d.health[metric]) {
+    HealthSubject(:final metric) => switch (d.health[metric] ??
+        d.leftOut[metric]) {
       final v? => _did(metric, v),
       null => null,
     },
@@ -281,7 +282,7 @@ class StatementBook {
     };
     for (final d in days.reversed) {
       if (s is HealthSubject) {
-        final v = d.health[s.metric];
+        final v = d.health[s.metric] ?? d.leftOut[s.metric];
         if (v == null) continue;
         final when = whenWas(d.day, today), days = ago(d.day);
         final value = formatMetric(s.metric, v);
@@ -544,16 +545,17 @@ class StatementBook {
     final fullDays = length <= 14 || (trend?.growsDuringDay ?? true);
     final (first, last) = _whole(length, fullDays: fullDays);
     final when = 'in the last $length ${fullDays ? 'full ' : ''}days';
-    Statement say(String part, String text, {bool missing = false}) =>
-        Statement(
-          subject: s.id,
-          period: '$length days/$part',
-          text: text,
-          isMissing: missing,
-          dates: [
-            (label: capital(when.substring(7)), value: _dates(first, last)),
-          ],
-        );
+    Statement say(
+      String part,
+      String text, {
+      bool missing = false,
+    }) => Statement(
+      subject: s.id,
+      period: '$length days/$part',
+      text: trend == null ? text : _withLeftOut(text, trend, [(first, last)]),
+      isMissing: missing,
+      dates: [(label: capital(when.substring(7)), value: _dates(first, last))],
+    );
     if (trend == null || trend.isYesNo) {
       final (on, what, days, nothing) = _yesDays(s);
       final all = Group(_values((first, last), on).map((d) => d.value));
@@ -572,7 +574,9 @@ class StatementBook {
       _values((first, last), (i) => trend.valueOn(days[i])).map((d) => d.value),
     );
     if (all.count == 0) {
-      return [say('average', '${w.nothing} $when.', missing: true)];
+      return [
+        say('average', '${_nothing(w, [(first, last)])} $when.', missing: true),
+      ];
     }
     return [
       ?_totalOfLast(s, length),
@@ -583,6 +587,24 @@ class StatementBook {
       ),
     ];
   }
+
+  Iterable<DailySummary> _in(List<(int, int)> ranges) sync* {
+    for (final (first, last) in ranges) {
+      for (var i = first; i <= last; i++) {
+        if (i >= 0) yield days[i];
+      }
+    }
+  }
+
+  /// Adds which days in [ranges] have a value that doesn't count.
+  String _withLeftOut(String text, TrendMetric m, List<(int, int)> ranges) =>
+      [text, ?whyLeftOut(m, _in(ranges))].join(' ');
+
+  /// A day that is left out is recorded all the same.
+  String _nothing(_Words w, List<(int, int)> ranges) =>
+      whyLeftOut(w.m, _in(ranges)) == null
+      ? w.nothing
+      : 'No day counts for your ${w.m.label.toLowerCase()}';
 
   /// The first and the last index of the last [length] days.
   (int, int) _whole(int length, {required bool fullDays}) {
@@ -711,7 +733,7 @@ class StatementBook {
         Statement(
           subject: subject,
           period: span.id,
-          text: text,
+          text: _withLeftOut(text, m, [s.then, s.now]),
           name: health == DayMetric.exerciseMinutes
               ? '${m.label}, how long'
               : m.label,
@@ -722,14 +744,14 @@ class StatementBook {
 
     if (now.count == 0 && then.count == 0) {
       return say(
-        '${w.nothing} ${s.inNow} or ${s.inThen}.',
+        '${_nothing(w, [s.then, s.now])} ${s.inNow} or ${s.inThen}.',
         Change.tooEarly,
         missing: true,
       );
     }
     if (now.count == 0) {
       return say(
-        '${w.nothing} ${s.inNow}. On an average ${w.day} ${s.inThen}, '
+        '${_nothing(w, [s.now])} ${s.inNow}. On an average ${w.day} ${s.inThen}, '
         '${w.did(then.average!)} (${w.count(then)}).',
         Change.tooEarly,
       );
@@ -739,7 +761,7 @@ class StatementBook {
         'On an average ${w.day} ${s.inNow}, ${w.did(b, a)} (${w.count(now)}).';
     if (a == null) {
       return say(
-        '$first ${w.nothing} ${s.inThen}, so there is nothing to compare it '
+        '$first ${_nothing(w, [s.then])} ${s.inThen}, so there is nothing to compare it '
         'with.',
         Change.tooEarly,
       );
@@ -1203,7 +1225,9 @@ class _Words {
 
   String count(Group g) => _health == null
       ? '${countOf(g.count, 'day')} logged'
-      : '${countOf(g.count, _isNight ? 'night' : 'day')} recorded';
+      : '${countOf(g.count, _isNight ? 'night' : 'day')} '
+            // Some may be recorded and left out.
+            '${_health == DayMetric.averageHeartRate ? 'counted' : 'recorded'}';
 
   String did(double v, [double? beside]) => switch (m) {
     HealthTrend(:final metric) => StatementBook._did(metric, v, beside),
