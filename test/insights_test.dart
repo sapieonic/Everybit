@@ -607,6 +607,144 @@ void main() {
       );
     });
 
+    group('a reading', () {
+      /// A weight every [every] days, from 90 days ago to yesterday.
+      (SampleDays, Tracker) weights(
+        double Function(int ago) kilos, {
+        int every = 7,
+      }) {
+        final s = blank(count: 119);
+        final t = s.tracker('weight', TrackerType.amount, unit: 'kg');
+        s.trackers.add(t);
+        for (var ago = 1 + 89 ~/ every * every; ago > 0; ago -= every) {
+          s.add(t, today.addDays(-ago), 8, number: kilos(ago));
+        }
+        return (s, t);
+      }
+
+      double falling(int ago) =>
+          ((80 + 7.2 * (ago - 1) / 84) * 10).round() / 10;
+
+      test('once a week tells the first and the last, and that it fell', () {
+        final (s, t) = weights(falling);
+        final trend = Trend.of(TrackerTrend(t), s.days, length: 90);
+        expect(trend.headline, 'Weight fell from 87.2 kg to 80 kg');
+        expect(
+          trend.detail,
+          '87.2 kg on 2 Oct and 80 kg on 25 Dec. On average it was 85.7 kg in '
+          'the first 45 days and 81.8 kg in the last 45. The gap is bigger '
+          'than your usual ups and downs.',
+        );
+        expect(trend.averageText, 'Average 83.6 kg, from 13 of 90 days');
+        // Explain says the same.
+        final topic = topicFromTrend(
+          TrackerTrend(t),
+          s.days,
+          s.trackers,
+          length: 90,
+        );
+        expect(
+          topic.statements.single.text,
+          '${trend.headline}. ${trend.detail}',
+        );
+        // The same from a scale.
+        for (final e in s.entries) {
+          s.health[e.day] = {DayMetric.weight: e.number!};
+        }
+        expect(
+          Trend.of(
+            const HealthTrend(DayMetric.weight),
+            s.days,
+            length: 90,
+          ).headline,
+          'Weight fell from 87.2 kg to 80 kg',
+        );
+      });
+
+      test('with too few values gives only the two, and no claim', () {
+        final (s, t) = weights(falling);
+        for (final (length, headline, detail) in [
+          (
+            28,
+            'Weight: 81.8 kg, then 80 kg',
+            '81.8 kg on 4 Dec and 80 kg on 25 Dec. There are too few values to '
+                'say whether that is a change or only ups and downs. Each half '
+                'of this time needs 5.',
+          ),
+          (7, 'Weight: 80 kg', 'The only value in this time, from 25 Dec.'),
+        ]) {
+          final trend = Trend.of(TrackerTrend(t), s.days, length: length);
+          expect((trend.headline, trend.detail), (headline, detail));
+          expect(trend.hasChanged, isFalse);
+        }
+        final (same, u) = weights((_) => 80);
+        expect(
+          Trend.of(TrackerTrend(u), same.days, length: 28).headline,
+          'Weight: 80 kg, as at the start',
+        );
+      });
+
+      test('that goes up and down is not called a change', () {
+        final (s, t) = weights((ago) => (ago ~/ 7).isEven ? 81.2 : 80);
+        final trend = Trend.of(TrackerTrend(t), s.days, length: 90);
+        expect(trend.headline, 'Weight: no clear change');
+        expect(trend.detail, contains(' on 2 Oct and '));
+        expect(
+          trend.detail,
+          endsWith('no more than your usual ups and downs.'),
+        );
+      });
+
+      test('of today counts, and one odd day doesn’t turn it around', () {
+        final (s, t) = weights(falling, every: 1);
+        s.add(t, today, 8, number: 88);
+        final trend = Trend.of(TrackerTrend(t), s.days, length: 90);
+        expect(trend.days.last.day, today);
+        expect(trend.detail, contains('88 kg on 26 Dec'));
+        expect(trend.headline, matches(r'^Weight fell from 85\.\d kg to 8'));
+      });
+    });
+
+    test('ups and downs are only spoken of when the values were compared', () {
+      // A long run each week, that gets longer and longer.
+      final s = blank(count: 119);
+      final run = s.tracker('long run', TrackerType.amount, unit: 'km');
+      s.trackers.add(run);
+      for (var ago = 85; ago > 0; ago -= 7) {
+        s.add(run, today.addDays(-ago), 8, number: 30 - ago / 5);
+      }
+      final trend = Trend.of(TrackerTrend(run), s.days, length: 90);
+      expect(trend.headline, 'Long run: logged about as often as before');
+      expect(
+        trend.detail,
+        'Logged on 4 of 28 days at the start, and on 4 of 28 at the end. That '
+        'is about as often. There are too few of those days to compare the '
+        'averages.',
+      );
+    });
+
+    test('a rating over 90 days is averaged by week, and a gap stays one', () {
+      final s = blank(count: 119);
+      for (var ago = 1; ago <= 90; ago++) {
+        // Nothing in the third week from the end.
+        if (ago % 3 == 0 || ago > 14 && ago <= 21) continue;
+        s.add(s.mood, today.addDays(-ago), 20, number: ago <= 7 ? 5 : 2);
+      }
+      final trend = Trend.of(TrackerTrend(s.mood), s.days, length: 90);
+      expect(trend.isWeekly, isTrue);
+      expect(trend.points, hasLength(13));
+      expect(trend.points.last, (from: 83, to: 89, value: 5.0, count: 5));
+      expect(trend.points[10], isNull);
+      expect(trend.points.first, (from: 0, to: 5, value: 2.0, count: 4));
+      // Shorter times and other numbers stay as they are.
+      final short = Trend.of(TrackerTrend(s.mood), s.days, length: 28);
+      expect((short.isWeekly, short.points.length), (false, 28));
+      expect(
+        Trend.of(TrackerTrend(s.water), s.days, length: 90).points,
+        hasLength(90),
+      );
+    });
+
     test('an amount logged on fewer days is told, with the same average', () {
       SampleDays beer(bool Function(int) had, {bool made = false}) {
         final s = blank(count: 95);
@@ -1082,6 +1220,54 @@ void main() {
       );
       expect(score.total, 75);
       expect(score.parts.map((p) => (p.points, p.outOf)), [(75, 75), (0, 25)]);
+    });
+
+    test('only a day with every target met is 100', () {
+      final s = steady();
+      final four = rules([
+        for (final m in [
+          ScoreMeasure.sleep,
+          ScoreMeasure.steps,
+          ScoreMeasure.restingHeartRate,
+          ScoreMeasure.variability,
+        ])
+          ScorePart.usual(m),
+      ]);
+      int? total() => Score.of(four, s.days, today).total;
+      expect(total(), 100);
+      // 7 h 21 min of 7 h 30 min.
+      s.health[today]![DayMetric.asleepMinutes] = 441;
+      expect(total(), 99);
+      s.health[today]![DayMetric.asleepMinutes] = 449;
+      expect(total(), 99);
+      s.health[today]![DayMetric.asleepMinutes] = 450;
+      s.health[today.addDays(-1)]![DayMetric.steps] = 7999;
+      expect(total(), 99);
+      // 90% of a normal of 50.
+      s.health[today.addDays(-1)]![DayMetric.steps] = 8000;
+      s.health[today]![DayMetric.variability] = 45;
+      expect(total(), 100);
+    });
+
+    test('over time, each day has the score of the rules set now', () {
+      final s = SampleDays(last: today, count: 119);
+      s.health[today]!.remove(DayMetric.asleepMinutes);
+      s.health.remove(today.addDays(-5));
+      final line = ScoreTrend(ScoreRules.initial, s.days);
+      final trend = Trend.of(line, s.days, length: 90);
+      expect(trend.values, [
+        for (final d in s.days.skip(29))
+          Score.of(ScoreRules.initial, s.days, d.day).total?.toDouble(),
+      ]);
+      expect(trend.values[84], isNull);
+      expect(trend.headline, startsWith('Your own score'));
+      expect(
+        trend.averageText,
+        matches(r'^Average \d\d, from \d\d of 90 days$'),
+      );
+      expect(line.describeChange(70.4, 78.6), '9 points higher');
+      expect(line.describeChange(70.4, 69.6), isNull);
+      expect(ScoreTrend(rules([]), s.days).isEmpty, isTrue);
     });
 
     test('a missing part is left out and said, not counted as zero', () {

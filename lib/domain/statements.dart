@@ -232,6 +232,12 @@ class StatementBook {
   /// the 7 before for 14. For 28 and 90, the start of that time next to its
   /// end, as on Trends.
   List<Statement> over(Subject s, int length) => switch (s) {
+    HealthSubject(:final metric)
+        when length > 14 && HealthTrend(metric).isReading =>
+      [_reading(HealthTrend(metric), s.id, length)],
+    TrackerSubject(:final tracker) when length > 14 && showsLatest(tracker) => [
+      _reading(TrackerTrend(tracker), s.id, length),
+    ],
     HealthSubject(:final metric) => [
       _averages(HealthTrend(metric), s.id, length),
       // How long workouts are doesn't tell how many there were.
@@ -413,6 +419,31 @@ class StatementBook {
         _ => 'That is $gap now, $_bigger',
       }}',
       change,
+    );
+  }
+
+  /// From the first reading to the last, such as your weight, in the words of
+  /// Trends.
+  Statement _reading(TrendMetric m, String subject, int length) {
+    final t = Trend.of(m, days, length: length);
+    final isMissing = t.all.count == 0;
+    final (first, last) = _whole(length, fullDays: false);
+    return Statement(
+      subject: subject,
+      period: _period(length),
+      text: isMissing
+          ? '${_Words(m).nothing} in the last $length days.'
+          : '${t.headline}. ${t.detail}',
+      name: m.label,
+      change: !t.hasAverages || t.readingDoubtful
+          ? Change.tooEarly
+          : _judge(
+              t.comparison,
+              t.averageChanged,
+              t.comparison.after.average! > t.comparison.before.average!,
+            ),
+      isMissing: isMissing,
+      dates: [(label: 'Last $length days', value: _dates(first, last))],
     );
   }
 

@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'package:intl/intl.dart';
+
 import '../data/database.dart';
 import 'daily.dart';
 import 'day.dart';
@@ -12,8 +14,8 @@ import 'tracker_type.dart';
 import 'units.dart';
 
 /// Something with one value a day that can be drawn over time.
-sealed class TrendMetric {
-  const TrendMetric();
+abstract class Series {
+  const Series();
 
   /// Remembers a choice. Stored, so never change how it is made.
   String get id;
@@ -26,6 +28,14 @@ sealed class TrendMetric {
   bool get growsDuringDay;
   bool get isYesNo => false;
 
+  /// From 1 to 5, in whole steps.
+  bool get isRating => false;
+
+  /// Whether each value stands for itself, as with your weight. Then the first
+  /// and the last one say more than an average, and how often you weighed
+  /// yourself says nothing.
+  bool get isReading => false;
+
   /// One value, or an average of several. Next to [beside], both are rounded
   /// alike, and as exactly as it takes to tell them apart.
   String format(double v, [double? beside]);
@@ -36,6 +46,11 @@ sealed class TrendMetric {
   /// "3 bpm lower", or null when both look the same. Goes by the values as
   /// [format] shows them next to each other, so that it always agrees.
   String? describeChange(double from, double to);
+}
+
+/// Something you logged, or that was measured.
+sealed class TrendMetric extends Series {
+  const TrendMetric();
 }
 
 class HealthTrend extends TrendMetric {
@@ -50,6 +65,9 @@ class HealthTrend extends TrendMetric {
   double? valueOn(DailySummary day) => day.health[metric];
   @override
   bool get growsDuringDay => growsUntilMidnight(metric);
+  @override
+  bool get isReading =>
+      metric == DayMetric.weight || metric == DayMetric.bodyFat;
   @override
   String format(double v, [double? beside]) => formatMetric(metric, v, beside);
   @override
@@ -88,9 +106,13 @@ class TrackerTrend extends TrendMetric {
   }
 
   @override
-  bool get growsDuringDay => true;
+  bool get growsDuringDay => !isReading;
   @override
   bool get isYesNo => tracker.type == TrackerType.yesNo;
+  @override
+  bool get isRating => tracker.type == TrackerType.rating;
+  @override
+  bool get isReading => showsLatest(tracker);
   @override
   String format(double v, [double? beside]) => _write(_shown(v, beside));
 
@@ -139,7 +161,7 @@ class TrackerTrend extends TrendMetric {
 ///
 /// The average of the days you did it says nothing about how many there were.
 /// From a workout each day to one a week, it can stay the same.
-double? Function(DailySummary)? didOn(TrendMetric m, List<DailySummary> all) {
+double? Function(DailySummary)? didOn(Series m, List<DailySummary> all) {
   switch (m) {
     case HealthTrend(metric: DayMetric.exerciseMinutes):
       // A day without a workout has no number at all. It was a rest day if the
@@ -152,7 +174,7 @@ double? Function(DailySummary)? didOn(TrendMetric m, List<DailySummary> all) {
           ? null
           : 0;
     case TrackerTrend(:final tracker)
-        when tracker.type == TrackerType.amount || m.isYesNo:
+        when tracker.type == TrackerType.amount && !m.isReading || m.isYesNo:
       final known = knownDays(Habit.logged(tracker.id), all, [tracker]);
       return (d) => !known(d.day)
           ? null
@@ -224,6 +246,10 @@ class YesNoComparison {
       saysNo && !isClear && (_isClear(answered) || _isClear(all));
 }
 
+/// A value to draw: that of one day, or the average of [count] days from [from]
+/// to [to]. Those two are places in [Trend.days].
+typedef TrendPoint = ({int from, int to, double value, int count});
+
 /// One metric over some days, with what can honestly be said about it.
 class Trend {
   Trend._(
@@ -237,7 +263,7 @@ class Trend {
 
   /// [days] must be in order without holes, and end on the current day.
   factory Trend.of(
-    TrendMetric metric,
+    Series metric,
     List<DailySummary> days, {
     required int length,
   }) {
@@ -265,7 +291,7 @@ class Trend {
   /// app compares them.
   static const needed = 5;
 
-  final TrendMetric metric;
+  final Series metric;
   final int length;
   final List<DailySummary> days;
 
@@ -281,21 +307,75 @@ class Trend {
   late final Group all = Group(values.nonNulls);
   double? get average => all.average;
 
+  /// Whether a [Series.isRating] is drawn week by week. Single days, with gaps
+  /// between them, make loose strokes that nobody can read over so long a time.
+  bool get isWeekly => metric.isRating && length >= 90;
+
+  /// What to draw. Null where there is nothing, so that a gap stays a gap.
+  late final List<TrendPoint?> points = isWeekly
+      ? [
+          // Counted back from the last day, so that this week is a whole one.
+          for (var to = (days.length - 1) % 7; to < days.length; to += 7)
+            _average(max(0, to - 6), to),
+        ]
+      : [for (var i = 0; i < days.length; i++) _average(i, i)];
+
+  TrendPoint? _average(int from, int to) {
+    final some = Group(values.sublist(from, to + 1).nonNulls);
+    return some.average == null
+        ? null
+        : (from: from, to: to, value: some.average!, count: some.count);
+  }
+
+  /// The first and the last value, with their place in [days]. Null without
+  /// any.
+  late final (DayValue, DayValue)? _ends = switch (values.indexWhere(
+    (v) => v != null,
+  )) {
+    -1 => null,
+    final i => (
+      (day: i, value: values[i]!),
+      (
+        day: values.lastIndexWhere((v) => v != null),
+        value: values.nonNulls.last,
+      ),
+    ),
+  };
+
   /// How many days the start and the end of the period have: whole weeks, so
   /// that both have the same number of weekends, and four of them at most.
-  late final int part = min(4, length ~/ 14) * 7;
+  ///
+  /// Many people weigh themselves once a week. Four weeks then hold too few
+  /// values to compare, so for readings it is the first half and the second.
+  late final int part = metric.isReading
+      ? length ~/ 2
+      : min(4, length ~/ 14) * 7;
   bool get longEnough => part >= needed;
 
   Comparison _compare(List<double?>? v) {
+    final step = metric.isReading ? _usualStep : 1;
     Iterable<DayValue> some(bool Function(int) isIn) => [
       if (v != null)
         for (final (i, x) in v.indexed)
-          if (x != null && isIn(i)) (day: i, value: x),
+          if (x != null && isIn(i)) (day: (i / step).round(), value: x),
     ];
     return Comparison(
       some((i) => i < part),
       some((i) => i >= days.length - part),
     );
+  }
+
+  /// How many days there usually are from one value to the next. A comparison
+  /// looks at how alike neighbours are, and those of a weekly value are a week
+  /// apart.
+  int get _usualStep {
+    final at = [
+      for (final (i, v) in values.indexed)
+        if (v != null) i,
+    ];
+    final steps = [for (var i = 1; i < at.length; i++) at[i] - at[i - 1]]
+      ..sort();
+    return steps.isEmpty ? 1 : steps[steps.length ~/ 2];
   }
 
   bool _isEnough(Comparison c) =>
@@ -352,10 +432,15 @@ class Trend {
 
   bool get hasChanged => averageChanged || daysChanged;
 
+  /// Whether only the number of days was compared, as there are too few of them
+  /// to compare what you logged.
+  bool get _onlyDaysCompared => !hasAverages && _yesNo == null && _hasDaysDone;
+
   /// "Resting heart rate fell from 61 bpm to 58 bpm".
   String get headline {
     if (_onlyToday) return '${metric.label}: nothing in this time yet';
     if (all.count == 0) return '${metric.label}: nothing in this time';
+    if (metric.isReading) return _readingHeadline;
     if (averageChanged) {
       final (a, b) = (comparison.before.average!, comparison.after.average!);
       final (from, to) = (metric.format(a, b), metric.format(b, a));
@@ -377,8 +462,76 @@ class Trend {
     }
     if (cannotTell) return '${metric.label}: can’t be compared fairly';
     if (_daysDoubtful) return '${metric.label}: can’t say for sure';
+    if (_onlyDaysCompared) {
+      return '${metric.label}: ${metric is HealthTrend ? '' : 'logged '}about '
+          'as often as before';
+    }
     return enoughToCompare ? '${metric.label}: no clear change' : metric.label;
   }
+
+  /// Whether a change of a reading can't be told from its usual ups and downs.
+  late final bool readingDoubtful =
+      hasAverages &&
+      !averageChanged &&
+      difference != null &&
+      comparison.isDoubtful(atLeast: needed);
+
+  /// "Weight fell from 87.2 kg to 80 kg", from the first value to the last.
+  /// Without a clear change, it gives only the two.
+  String get _readingHeadline {
+    var ((value: a, day: _), (value: b, day: _)) = _ends!;
+    if (all.count == 1) return '${metric.label}: ${metric.format(a)}';
+    if (averageChanged) {
+      final (c, d) = (comparison.before.average!, comparison.after.average!);
+      // One odd value at an end must not turn it around.
+      if ((b - a).sign != (d - c).sign || metric.describeChange(a, b) == null) {
+        (a, b) = (c, d);
+      }
+      return '${metric.label} ${d > c ? 'rose' : 'fell'} from '
+          '${metric.format(a, b)} to ${metric.format(b, a)}';
+    }
+    if (hasAverages && !readingDoubtful) {
+      return '${metric.label}: no clear change';
+    }
+    return metric.describeChange(a, b) == null
+        ? '${metric.label}: ${metric.format(a)}, as at the start'
+        : '${metric.label}: ${metric.format(a, b)}, then ${metric.format(b, a)}';
+  }
+
+  String get _readingDetail {
+    final (first, last) = _ends!;
+    DateTime date(DayValue v) => days[v.day].day.date;
+    final format = DateFormat(
+      date(first).year == date(last).year ? 'd MMM' : 'd MMM y',
+    );
+    String on(DayValue v, DayValue beside) =>
+        '${metric.format(v.value, beside.value)} on ${format.format(date(v))}';
+    if (all.count == 1) {
+      return 'The only value in this time, from ${format.format(date(first))}.';
+    }
+    final (before, after) = (
+      comparison.before.average,
+      comparison.after.average,
+    );
+    return '${on(first, last)} and ${on(last, first)}. ${switch (0) {
+      _ when !longEnough => _tooShort,
+      _ when !hasAverages => 'There are too few values to say whether that is a change or only '
+          'ups and downs. Each half of this time needs $needed.',
+      _ when readingDoubtful => 'That could be a change, or only your usual ups and downs.',
+      _ when averageChanged => 'On average it was ${metric.format(before!, after!)} in the first '
+          '$part days and ${metric.format(after, before)} in the last $part. '
+          'The gap is bigger than your usual ups and downs.',
+      _ => _sameAverages,
+    }}';
+  }
+
+  static const _tooShort =
+      'A week is too short to tell a change from normal ups and downs.';
+
+  /// Only for values that were compared.
+  String get _sameAverages =>
+      'The first $part days and the last $part differ by no more than your '
+      'usual ups and downs.';
 
   String get _onDaysDone => metric is HealthTrend
       ? 'on days with a workout'
@@ -418,9 +571,8 @@ class Trend {
           'here tomorrow.';
     }
     if (all.count == 0) return 'Try a longer time, or another number.';
-    if (!longEnough) {
-      return 'A week is too short to tell a change from normal ups and downs.';
-    }
+    if (metric.isReading) return _readingDetail;
+    if (!longEnough) return _tooShort;
     if (!enoughToCompare) {
       return 'There are too few days yet to say whether it is changing. The '
           'start and the end of this time each need $needed.';
@@ -430,9 +582,12 @@ class Trend {
           'say whether it is changing.';
     }
     if (_daysDoubtful && !hasChanged) return '$daysText. $doubt';
+    if (_onlyDaysCompared && !hasChanged) {
+      return '$daysText. That is about as often. There are too few of those '
+          'days to compare the averages.';
+    }
     if (!hasChanged) {
-      return '${daysText == null ? '' : '$daysText. '}The first $part days and '
-          'the last $part differ by no more than your usual ups and downs.';
+      return '${daysText == null ? '' : '$daysText. '}$_sameAverages';
     }
     return [
       if (averageChanged)

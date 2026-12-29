@@ -265,7 +265,10 @@ void main() {
           length: length,
         );
         if (t.hasChanged) claimed++;
-        if (t.headline.endsWith('no clear change')) usual++;
+        if (t.headline.endsWith('no clear change') ||
+            t.headline.endsWith('about as often as before')) {
+          usual++;
+        }
       }
       return (claimed: claimed / _runs, usual: usual / _runs);
     }
@@ -381,6 +384,55 @@ void main() {
         expect(rate, lessThan(.06), reason: '$length days, $alike alike');
       }
     }
+  });
+
+  group('a weight once a week', () {
+    /// How often a change is claimed over 90 days. Weights vary by half a kilo,
+    /// and fall by [fall] in all. Not each week has one, or has it on the same
+    /// day.
+    double claimed({double fall = 0, double alike = 0}) {
+      var claimed = 0, tested = 0;
+      for (var run = 0; run < _runs; run++) {
+        final s = SampleDays(last: today, count: _count)
+          ..entries.clear()
+          ..health.clear();
+        final y = noise(alike);
+        final off = random.nextInt(7);
+        for (var i = off; i < _count; i += 7) {
+          if (chance(.05)) continue;
+          final at = min(_count - 1, i + random.nextInt(3));
+          final kilos = 80 + .5 * y[at] + fall * (1 - at / (_count - 1));
+          s.health[first.addDays(at)] = {
+            DayMetric.weight: (kilos * 10).round() / 10,
+          };
+        }
+        final t = Trend.of(
+          const HealthTrend(DayMetric.weight),
+          s.days,
+          length: 90,
+        );
+        if (t.hasAverages) tested++;
+        if (t.hasChanged) {
+          claimed++;
+          expect(t.headline, matches('^Weight (rose|fell) from'));
+        }
+      }
+      // Weekly values are enough, or this would test nothing.
+      expect(tested / _runs, greaterThan(.85));
+      return claimed / _runs;
+    }
+
+    test('is hardly ever said to change when it doesn’t', () {
+      for (final alike in [0.0, .5, .7]) {
+        expect(claimed(alike: alike), lessThan(.03), reason: '$alike');
+      }
+      // Weights that wander for weeks.
+      expect(claimed(alike: .95), lessThan(.08));
+    });
+
+    test('is said to fall when it does', () {
+      expect(claimed(fall: 7), greaterThan(.9));
+    });
   });
 
   test('a real change is found, sudden or slow', () {
