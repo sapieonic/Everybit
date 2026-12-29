@@ -9,7 +9,9 @@ import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/score.dart';
+import 'package:everybit/domain/summary.dart';
 import 'package:everybit/ui/charts.dart';
+import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/day_hero.dart';
 import 'package:everybit/ui/day_line.dart';
 import 'package:everybit/ui/insight_providers.dart';
@@ -379,6 +381,8 @@ void main() {
       double coffee = 0,
       double pulse = 0,
       int count = 60,
+      Size size = const Size(390, 2600),
+      double textScale = 1,
       Future<void> Function(SampleDays s)? also,
     }) async {
       final s = SampleDays(
@@ -389,6 +393,8 @@ void main() {
       );
       await start(
         tester,
+        size: size,
+        textScale: textScale,
         before: () async {
           await s.saveTo(repo.db);
           await also?.call(s);
@@ -486,6 +492,139 @@ void main() {
       }
     });
 
+    testWidgets('a tap or a slide on the chart reads a day', (tester) async {
+      final semantics = tester.ensureSemantics();
+      late SampleDays s;
+      // As small as a phone, so that the page can scroll.
+      await open(
+        tester,
+        size: const Size(390, 700),
+        also: (made) async => s = made,
+      );
+      await choose(tester, 'What to show', 'Steps');
+      String said(int ago) {
+        final day = today.addDays(-ago);
+        return '${formatDate(day.date, now: today.date)}: '
+            '${formatNumber(s.health[day]![DayMetric.steps]!)}';
+      }
+
+      const hint = 'Tap or slide to read a day.';
+      expect(find.text(hint), findsOneWidget);
+      final chart = find.byType(LineChart);
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      final box = tester.getRect(chart);
+      // The numbers beside the chart take some of its width.
+      final data = tester.widget<LineChart>(chart).data;
+      final side = data.titlesData.leftTitles.sideTitles.reservedSize;
+      Offset at(int ago) => Offset(
+        box.left + side + (box.width - side) * (28 - ago) / 27,
+        box.center.dy,
+      );
+      await tester.tapAt(at(5));
+      await tester.pumpAndSettle();
+      expect(find.text(said(5)), findsOneWidget);
+      expect(find.text(hint), findsNothing);
+      // It stays, and a slide goes on to other days.
+      final finger = await tester.startGesture(at(5));
+      for (final ago in [8, 12, 20]) {
+        await finger.moveTo(at(ago));
+        await tester.pump();
+      }
+      expect(find.text(said(20)), findsOneWidget);
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(find.text(said(20)), findsOneWidget);
+      // Up and down belongs to the page.
+      final page = tester
+          .state<ScrollableState>(find.byType(Scrollable).hitTestable().first)
+          .position;
+      final before = page.pixels;
+      await tester.dragFrom(at(14), const Offset(0, -80));
+      await tester.pumpAndSettle();
+      expect(page.pixels, greaterThan(before));
+      expect(find.text(said(20)), findsOneWidget);
+
+      // A screen reader goes a day at a time.
+      final node = tester.getSemantics(find.byType(LineChart));
+      expect(node.label, startsWith('Steps from '));
+      expect(node.value, said(20));
+      expect(node.increasedValue, said(19));
+      tester.semantics.increase(find.semantics.byLabel(RegExp('^Steps from ')));
+      await tester.pumpAndSettle();
+      expect(find.text(said(19)), findsOneWidget);
+      semantics.dispose();
+
+      // Another time has other days.
+      await tap(tester, find.text('7 days'));
+      expect(find.text(hint), findsOneWidget);
+    });
+
+    testWidgets('marks below the chart name dates, and never overlap', (
+      tester,
+    ) async {
+      for (final (scale, size) in [
+        (1.0, const Size(390, 2600)),
+        (2.0, const Size(320, 6000)),
+      ]) {
+        await open(tester, count: 119, size: size, textScale: scale);
+        for (final (length, marks) in [
+          ('7 days', ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']),
+          ('28 days', ['5 Dec', '12 Dec', '19 Dec', '26 Dec']),
+          ('90 days', ['Oct', 'Nov', 'Dec']),
+        ]) {
+          await tap(tester, find.text(length));
+          final found = [
+            for (final m in marks)
+              for (final e
+                  in find
+                      .descendant(
+                        of: find.byType(TrendChart),
+                        matching: find.text(m),
+                      )
+                      .evaluate())
+                tester.getRect(find.byWidget(e.widget)),
+          ];
+          if (scale == 1) expect(found, hasLength(marks.length));
+          expect(found.length, greaterThan(1), reason: length);
+          for (var i = 1; i < found.length; i++) {
+            expect(found[i].left, greaterThan(found[i - 1].right));
+          }
+        }
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('mood over 90 days is drawn and read by week', (tester) async {
+      await open(tester, count: 119);
+      await choose(tester, 'What to show', 'Mood');
+      await tap(tester, find.text('90 days'));
+      expect(find.text('Each dot is the average of a week.'), findsOneWidget);
+      final chart = find.byType(LineChart);
+      final data = tester.widget<LineChart>(chart).data;
+      expect(data.lineBarsData.single.spots, hasLength(13));
+      await tester.tapAt(
+        tester.getRect(chart).centerRight - const Offset(2, 0),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining(
+          RegExp(r'^Week to Fri 25 Dec: [\d.]+ of 5, from 7 days$'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a daily habit with nothing else to ask says so', (
+      tester,
+    ) async {
+      await open(tester);
+      // The same glass at 09:00 each day.
+      await choose(tester, 'Habit', 'Water');
+      expect(find.text('Too few days without it'), findsOneWidget);
+      expect(find.textContaining('a time or an amount above'), findsOneWidget);
+    });
+
     testWidgets('normal for a workout doesn’t speak of most days', (
       tester,
     ) async {
@@ -515,14 +654,20 @@ void main() {
     ) async {
       await open(tester, coffee: 60);
       expect(find.text('Choose a habit to see the comparison.'), findsOne);
+      // Coffee every day leaves nothing to compare with, so it starts with a
+      // time.
       await choose(tester, 'Habit', 'Coffee');
-      // Coffee every day leaves nothing to compare with.
-      expect(find.text('Too early to say'), findsOneWidget);
-      expect(find.textContaining('10 more for “No coffee”'), findsOneWidget);
+      expect(find.text('Coffee after 15:00'), findsOneWidget);
+      // Whoever asks for it anyway is told, and gets the way back.
+      await tap(tester, find.text('Any at all'));
+      expect(find.text('Too few days without it'), findsOneWidget);
+      expect(find.textContaining('This was so on 59 of 59 days.'), findsOne);
       expect(find.text('59 days'), findsOneWidget);
       expect(find.text('0 days'), findsOneWidget);
-      await tap(tester, find.text('After a time'));
-      expect(find.text('Coffee after 15:00'), findsOneWidget);
+      await tap(
+        tester,
+        find.widgetWithText(OutlinedButton, 'Coffee after 15:00'),
+      );
       expect(find.text('No coffee after 15:00'), findsOneWidget);
       expect(
         find.textContaining(RegExp(r'^You slept .* less the night after$')),
@@ -552,6 +697,7 @@ void main() {
       await open(tester, coffee: 60);
       // Too few days to compare, so nothing to explain about the link.
       await choose(tester, 'Habit', 'Coffee');
+      await tap(tester, find.text('Any at all'));
       expect(find.text('Explain'), findsOneWidget);
       await tap(tester, find.text('After a time'));
       expect(find.text('Explain'), findsNWidgets(2));
@@ -698,6 +844,54 @@ void main() {
       expect(find.textContaining('won’t match'), findsOneWidget);
       expect(find.textContaining(' of 60'), findsOneWidget);
       expect(find.textContaining(' of 40'), findsOneWidget);
+    });
+
+    testWidgets('the score has a line over time, by the rules of now', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        count: 119,
+        also: (_) => store.setPreference(
+          ScoreRules.key,
+          ScoreRules.initial.withOn(true).encode(),
+        ),
+      );
+      expect(find.textContaining('choose “Your own score”'), findsOneWidget);
+      await choose(tester, 'What to show', 'Your own score');
+      expect(find.textContaining('Your own score: '), findsOneWidget);
+      expect(find.textContaining('by the rules you have set now'), findsOne);
+      final data = tester.widget<LineChart>(find.byType(LineChart)).data;
+      final days = SampleDays(last: today, count: 119).days;
+      final rules = ScoreRules.decode(await saved(ScoreRules.key));
+      expect(data.lineBarsData.single.spots.map((x) => x.y), [
+        for (final d in days.skip(119 - 28)) Score.of(rules, days, d.day).total,
+      ]);
+      // Without the score, its line goes too.
+      await store.setPreference(ScoreRules.key, ScoreRules.initial.encode());
+      await tester.pumpAndSettle();
+      expect(find.text('Your own score'), findsOneWidget); // The heading.
+      expect(find.byType(TrendChart), findsOneWidget);
+    });
+
+    testWidgets('a screen reader says what each target belongs to', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await open(tester);
+      await tap(tester, find.text('Set up a score'));
+      expect(
+        tester.getSemantics(find.text('7 h 30 min')),
+        isSemantics(label: 'Sleep, target: 7 h 30 min', isLiveRegion: true),
+      );
+      await tap(tester, find.byTooltip('Raise the target for Sleep'));
+      expect(find.bySemanticsLabel('Sleep, target: 7 h 45 min'), findsOne);
+      expect(
+        find.bySemanticsLabel(RegExp('^Sleep. Full points from 7 h 45 min')),
+        findsOne,
+      );
+      expect(find.bySemanticsLabel('Sleep: Counts a little'), findsOne);
+      semantics.dispose();
     });
 
     testWidgets('before last night has synced, the score is yesterday’s', (

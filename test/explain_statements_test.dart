@@ -65,10 +65,12 @@ void main() {
       'missing', 'one side', 'total', 'day', 'day missing',
       'whole total', 'whole average', 'whole days', 'whole missing',
       'only yes', 'doubtful', 'rare',
+      'reading up', 'reading down', 'reading same', 'reading tooEarly',
     ]) {
       expect(seen[kind], greaterThan(20), reason: '$kind in $seen');
     }
     expect(seen['unfair'], isNotNull, reason: '$seen');
+    expect(seen['one reading'], isNotNull, reason: '$seen');
   });
 
   test('small amounts are never 0, and different ones never look equal', () {
@@ -428,6 +430,60 @@ class _Check {
     DayMetric.averageHeartRate,
   }.contains(m);
 
+  /// Weight and body fat go from the first value to the last, and compare the
+  /// first half of the time with the second.
+  void _reading(HealthSubject s, int length, Statement x) {
+    final t = x.text;
+    final all = [
+      for (var i = 0; i < length; i++)
+        if (_value(s, life.today.addDays(i + 1 - length)) case final v?)
+          (day: i, value: v),
+    ];
+    expect(x.isMissing, all.isEmpty, reason: t);
+    if (all.isEmpty) return expect(t, startsWith('Nothing is recorded for'));
+    if (all.length == 1) {
+      _saw('one reading');
+      expect(t, contains('The only value in this time'));
+      return expect(x.change, Change.tooEarly);
+    }
+    // "60 kg on 30 Nov and 87.5 kg on 26 Dec."
+    final ends = RegExp(
+      r'\. ([^.]+?(?:\.\d)?\S*(?: kg)?) on (\d+) \w+ and (.+?) on (\d+) ',
+    ).firstMatch(t);
+    expect(ends, isNotNull, reason: t);
+    for (final (at, group) in [(all.first, 1), (all.last, 3)]) {
+      _near(ends![group]!, at.value, s, t);
+      final day = life.today.addDays(at.day + 1 - length).date.day;
+      expect(ends[group + 1], '$day', reason: t);
+    }
+    final gaps = [
+      for (var i = 1; i < all.length; i++) all[i].day - all[i - 1].day,
+    ]..sort();
+    final apart = gaps[gaps.length ~/ 2];
+    List<DayValue> half(bool isFirst) => [
+      for (final v in all)
+        if (v.day < length ~/ 2 == isFirst)
+          (day: (v.day / apart).round(), value: v.value),
+    ];
+    final c = Comparison(half(true), half(false));
+    final (a, b) = (c.before.average ?? 0, c.after.average ?? 0);
+    final differ = a.toStringAsFixed(1) != b.toStringAsFixed(1);
+    final Change wanted = c.before.count < 5 || c.after.count < 5
+        ? .tooEarly
+        : !differ
+        ? .same
+        : c.isClear(atLeast: 5)
+        ? (b > a ? .up : .down)
+        : c.isDoubtful(atLeast: 5)
+        ? .tooEarly
+        : .same;
+    expect(x.change, wanted, reason: t);
+    expect(t.contains(' rose from '), wanted == .up, reason: t);
+    expect(t.contains(' fell from '), wanted == .down, reason: t);
+    expect(t.contains('no more than your usual'), wanted == .same, reason: t);
+    _saw('reading ${wanted.name}');
+  }
+
   void stretch(Subject s, int length, Statement x) {
     final t = x.text;
     // Which days, worked out again. Weeks and growing numbers leave out today.
@@ -437,6 +493,11 @@ class _Check {
       _ => true,
     };
     final week = length <= 14;
+    if (!week &&
+        s is HealthSubject &&
+        (s.metric == .weight || s.metric == .bodyFat)) {
+      return _reading(s, length, x);
+    }
     final skip = week || grows ? 1 : 0;
     final (int now, int then) = length == 7
         ? (7, 21)
