@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import '../domain/typed_amount.dart';
 import '../domain/units.dart';
 import 'common.dart';
 import 'day_line.dart';
+import 'form_draft.dart';
 import 'form_errors.dart';
 import 'providers.dart';
 import 'tracker_icon.dart';
@@ -48,7 +50,7 @@ typedef _Input = ({
   String usualName,
 });
 
-class _EntryScreenState extends ConsumerState<EntryScreen> {
+class _EntryScreenState extends ConsumerState<EntryScreen> with KeepsDraft {
   final _value = TextEditingController();
   final _note = TextEditingController();
   final _tags = TextEditingController();
@@ -63,6 +65,9 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
   bool _saveUsual = false;
   bool _busy = false;
   bool _missing = false;
+
+  /// Whether this was filled in from a draft.
+  bool _restored = false;
 
   /// The unit that the amount you typed was meant in. Null while the amount is
   /// the app's own.
@@ -94,6 +99,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
 
   Future<void> _load() async {
     final repo = ref.read(repositoryProvider);
+    final draft = await takeDraft();
     final old = widget.entryId == null
         ? null
         : await repo.entry(widget.entryId!);
@@ -107,6 +113,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       _old = old;
       _known = known;
       _show(_start = _fresh(tracker, old));
+      if (draft != null) _restore(draft);
     });
   }
 
@@ -212,6 +219,71 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
       asUsual: mine.asUsual,
       usualName: mine.usualName,
     );
+  }
+
+  @override
+  String get draftPath => widget.entryId == null
+      ? '/log/${widget.trackerId}'
+      : '/entry/${widget.entryId}';
+
+  @override
+  String get draftTitle => _tracker!.name;
+
+  /// Only what you changed, with the type and unit it was meant for.
+  @override
+  Map<String, Object?>? get draft {
+    final (t, was, mine) = (_tracker, _start, _input);
+    if (t == null || was == null || _busy || _missing || !_changed) return null;
+    final typed = mine.value != was.value;
+    // "Now" is the time you were logging, not the time you come back.
+    final at = _old == null || mine.at != was.at ? _moment : null;
+    return {
+      'type': t.type.code,
+      'unit': typed && _typedFor != null ? _typedFor!.unit : t.unit,
+      if (typed) 'value': mine.value,
+      if (mine.note != was.note) 'note': mine.note,
+      if (mine.tags != was.tags) 'tags': mine.tags,
+      if (mine.choice != was.choice) 'choice': mine.choice?.$2,
+      'at': at?.utc.millisecondsSinceEpoch,
+      'offset': at?.offset.inMinutes,
+      'as_usual': mine.asUsual,
+      'usual_name': mine.usualName,
+    };
+  }
+
+  void _restore(Map<String, Object?> draft) {
+    final was = _start!;
+    final type = TrackerType.fromCode(draft['type']! as String);
+    final unit = draft['unit'] as String?;
+    final value = draft['value'] as String?;
+    final choice = draft['choice'] as num?;
+    _show(
+      _fitting((
+        value: value ?? was.value,
+        note: draft['note'] as String? ?? was.note,
+        tags: draft['tags'] as String? ?? was.tags,
+        choice: choice == null ? was.choice : (type, choice.toDouble()),
+        at: switch (draft['at']) {
+          final int ms => Moment(
+            DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+            Duration(minutes: draft['offset']! as int),
+          ),
+          _ => was.at,
+        },
+        asUsual: draft['as_usual']! as bool,
+        usualName: draft['usual_name']! as String,
+      ), from: _tracker!.copyWith(type: type, unit: Value(unit))),
+    );
+    if (value != null && type == TrackerType.amount) _typedFor = (unit: unit);
+    _restored = true;
+  }
+
+  void _startOver() {
+    _errors.clear();
+    setState(() {
+      _restored = false;
+      _show(_start!);
+    });
   }
 
   @override
@@ -380,6 +452,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> {
             builder: (context, _) => Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (_restored) DraftNotice(onStartOver: _startOver),
                 KeyedSubtree(
                   key: _errors.keyOf(InputField.value),
                   child: _valueField(t),

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 
 import '../backup/backup_service.dart';
 import '../data/database.dart';
+import '../data/draft_store.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
 import '../domain/period.dart';
@@ -212,14 +213,21 @@ final backupDueProvider = Provider<bool>((ref) {
   return ref.read(nowProvider)().difference(since) >= const Duration(days: 7);
 });
 
-/// Removes deleted entries once their day is over. If the app is closed then, at
-/// the next start.
+final draftStoreProvider = Provider(
+  (ref) =>
+      DraftStore(ref.watch(repositoryProvider).db, now: ref.watch(nowProvider)),
+);
+
+/// Removes what is only kept for a day, once that day is over: deleted entries
+/// and unfinished forms. If the app is closed then, at the next start.
 final forgetOldProvider = Provider<void>((ref) {
   final repo = ref.watch(repositoryProvider);
+  final drafts = ref.watch(draftStoreProvider);
   final now = ref.watch(nowProvider);
   void forget() {
     // If it fails, the next time does it.
     repo.forgetDeleted().ignore();
+    drafts.forgetOld().ignore();
   }
 
   Timer? timer;
