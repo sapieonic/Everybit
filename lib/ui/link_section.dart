@@ -302,12 +302,13 @@ class _HabitDetailsState extends State<_HabitDetails> {
             ],
           ),
         if (h.kind == HabitKind.atLeast) ...[
-          const SizedBox(height: 8),
+          // Its label stands on its border, and grows with the text.
+          const SizedBox(height: 16),
           TextField(
             controller: _amount,
             keyboardType: decimalPad,
             decoration: InputDecoration(
-              labelText: 'At least, over the whole day',
+              label: const FittedTitle('At least, over the whole day'),
               suffixText: t.unit,
               errorText: _error,
               errorMaxLines: 3,

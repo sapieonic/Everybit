@@ -9,6 +9,7 @@ import 'package:everybit/ui/health_privacy.dart';
 import 'package:everybit/ui/health_providers.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -568,6 +569,13 @@ void main() {
     await start(tester, small: true);
     await tap(tester, find.text('Connect'));
     await tap(tester, find.text('What happens to my data?'));
+    final title = tester.renderObject<RenderParagraph>(
+      find.descendant(
+        of: find.text('Your health data'),
+        matching: find.byType(RichText),
+      ),
+    );
+    expect(title.didExceedMaxLines, isFalse);
     await show(tester, find.text('You stay in charge'));
     await tester.pageBack();
     await tester.pumpAndSettle();

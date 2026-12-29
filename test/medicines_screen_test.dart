@@ -607,6 +607,10 @@ void main() {
       expect(find.text('500 mg, when needed'), findsOneWidget);
       expect(find.text('None logged yet'), findsOneWidget);
       expect(find.text('Nothing due today'), findsOneWidget);
+      for (final b in ['Log one now', 'Another time']) {
+        final height = tester.getSize(find.text(b)).height;
+        expect(height, lessThan(30), reason: '$b, on one line');
+      }
 
       // A shaky double tap is one dose.
       await tester.ensureVisible(button('Log one now'));

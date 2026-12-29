@@ -223,15 +223,18 @@ class _NeededRowState extends ConsumerState<_NeededRow> {
     final isToday = widget.day == today;
     final dose = neededDoseOn(widget.day, widget.schedules);
     final rule = currentSchedule(widget.schedules);
+    // Both fit beside each other on a usual phone.
+    const size = Size(0, 48);
+    const inside = EdgeInsets.symmetric(horizontal: 12);
     final buttons = [
       if (isToday)
         FilledButton(
-          style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+          style: FilledButton.styleFrom(minimumSize: size, padding: inside),
           onPressed: _logNow,
           child: Text('Log one now', semanticsLabel: 'Log one $name now'),
         ),
       OutlinedButton(
-        style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
+        style: OutlinedButton.styleFrom(minimumSize: size, padding: inside),
         onPressed: _logThen,
         child: isToday
             ? Text('Another time', semanticsLabel: '$name, at another time')
