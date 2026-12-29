@@ -42,6 +42,7 @@ class Launcher extends StatefulWidget {
     final open = fresh ? startFresh : openEverybit;
     final repo = Repository(await open(folder, PhoneKeyStore()));
     await repo.addStarters();
+    await repo.clearOutTrackers();
     refreshAfterBackgroundSaves(repo.db);
     return repo;
   }

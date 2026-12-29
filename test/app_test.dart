@@ -65,12 +65,25 @@ void main() {
 
   /// Scrolls the form until it shows [f].
   Future<void> reach(WidgetTester tester, Finder f) async {
+    // Text that was just typed scrolls itself into view first.
+    await tester.pumpAndSettle();
+    // The form for a tracker is built as a whole.
+    if (find.byType(SingleChildScrollView).evaluate().isNotEmpty &&
+        f.evaluate().isNotEmpty) {
+      await tester.ensureVisible(f);
+      await tester.pumpAndSettle();
+      return;
+    }
     await tester.scrollUntilVisible(
       f,
       150,
       scrollable: find
           .descendant(
-            of: find.byType(ListView).hitTestable(),
+            of: find
+                .byWidgetPredicate(
+                  (w) => w is ListView || w is CustomScrollView,
+                )
+                .hitTestable(),
             matching: find.byType(Scrollable),
           )
           .first,
@@ -695,7 +708,7 @@ void main() {
   /// Opens a tracker for editing from the Trackers tab.
   Future<void> openTracker(WidgetTester tester, String name) async {
     await tap(tester, find.text('Trackers').first);
-    await tap(tester, find.text(name).hitTestable());
+    await reachAndTap(tester, find.text(name).hitTestable());
   }
 
   Future<Tracker> tracker(String name) async =>
@@ -1066,16 +1079,7 @@ void main() {
     await tap(tester, find.text('At least'));
     await reach(tester, field('At least, each day'));
     await tester.enterText(field('At least, each day'), '45');
-    await tester.scrollUntilVisible(
-      find.widgetWithText(ChoiceChip, 'Alcohol'),
-      -150,
-      scrollable: find
-          .descendant(
-            of: find.byType(ListView).hitTestable(),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
+    await reach(tester, find.widgetWithText(ChoiceChip, 'Alcohol'));
     await tap(tester, find.widgetWithText(ChoiceChip, 'Alcohol'));
     await tap(tester, button('Save tracker'));
     final alcohol = await tracker('Alcohol');

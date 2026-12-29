@@ -1,6 +1,9 @@
+import 'dart:math';
+
 import 'package:intl/intl.dart';
 
 import '../data/database.dart';
+import 'reading_names.dart';
 import 'tracker_type.dart';
 import 'units.dart';
 
@@ -8,10 +11,17 @@ import 'units.dart';
 /// all of them together.
 bool showsLatest(Tracker t) =>
     t.type == TrackerType.amount &&
-    switch (t.dayRule) {
-      null => isReading(t.unit),
-      final chosen => chosen == DayRule.latest,
-    };
+    (t.dayRule ?? suitedRule(name: t.name, unit: t.unit)) == DayRule.latest;
+
+/// What suits an amount tracker until you choose. The unit decides. Without
+/// one, the name does when it clearly is a reading, as "Pulse" is.
+DayRule suitedRule({required String name, required String? unit}) {
+  final u = unit?.trim() ?? '';
+  final isLatest =
+      isReading(u) ||
+      (u.isEmpty || isOnlyNumber(u)) && (readingIn(name)?.isClear ?? false);
+  return isLatest ? DayRule.latest : DayRule.sum;
+}
 
 /// One tracker's result for one day, worked out from that day's entries.
 class DaySummary {
@@ -67,20 +77,20 @@ class DaySummary {
     switch (tracker.type) {
       case TrackerType.amount:
         var sum = total, goal = tracker.goalValue, unit = tracker.unit ?? '';
+        // Nothing was drunk yet, but nobody weighs nothing.
+        if (isEmpty && (goal == null || showsLatest(tracker))) {
+          return ('–', null);
+        }
         if (inLitres(unit, goal ?? sum)) {
           sum /= 1000;
           goal = goal == null ? null : goal / 1000;
           unit = 'L';
         }
-        if (goal == null) {
-          return isEmpty
-              ? ('–', null)
-              : (formatNumber(sum), unitFor(sum, unit));
-        }
+        if (goal == null) return (formatNumber(sum), _unitAfter(sum, unit));
         final word = tracker.goalKind == GoalKind.atMost ? 'of at most' : 'of';
         return (
           formatNumber(sum),
-          '$word ${formatNumber(goal)} ${unitFor(goal, unit)}'.trimRight(),
+          '$word ${formatNumber(goal)} ${_unitAfter(goal, unit)}'.trimRight(),
         );
       case TrackerType.yesNo:
         return (anyYes == null ? '–' : (anyYes! ? 'Yes' : 'No'), null);
@@ -96,9 +106,22 @@ class DaySummary {
 
 final _number = NumberFormat('#,##0.##', 'en');
 
-String formatNumber(double v, [int decimals = 2]) => decimals == 2
-    ? _number.format(v)
-    : NumberFormat('#,##0.${'#' * decimals}', 'en').format(v);
+/// Below 0.01 it keeps two digits however many zeros come first, as 4 ml in
+/// litres isn't 0. What is smaller still is only a computer's rounding.
+String formatNumber(double v, [int decimals = 2]) {
+  final size = v.abs();
+  if (size >= 1e-9 && size < .01) {
+    decimals = max(decimals, 1 - (log(size) / ln10).floor());
+  }
+  return decimals == 2
+      ? _number.format(v)
+      : NumberFormat('#,##0.${'#' * decimals}', 'en').format(v);
+}
+
+/// The unit as it goes after a number. A number of its own must not run into
+/// it: "1 × 250 ml".
+String _unitAfter(double v, String unit) =>
+    splitUnit(unit) == null ? unitFor(v, unit) : '× $unit';
 
 /// "250 ml", "1.5 L", "2 cups". Millilitres turn into litres from 1,000 up.
 String formatAmount(double v, String? unit, [int decimals = 2]) {
@@ -107,7 +130,7 @@ String formatAmount(double v, String? unit, [int decimals = 2]) {
     return '${formatNumber(v / 1000, decimals)} L';
   }
   final number = formatNumber(v, decimals);
-  return u.isEmpty ? number : '$number ${unitFor(v, u)}';
+  return u.isEmpty ? number : '$number ${_unitAfter(v, u)}';
 }
 
 /// A value as people read it, for lists and messages.

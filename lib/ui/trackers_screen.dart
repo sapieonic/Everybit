@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import '../domain/units.dart';
 import 'common.dart';
 import 'providers.dart';
 import 'theme.dart';
+import 'tracker_actions.dart';
 import 'tracker_icon.dart';
 
 /// "Amount in ml, at least 2 L a day".
@@ -19,78 +21,183 @@ String describe(Tracker t) {
   final goal = t.goalKind == null
       ? ''
       : ', ${t.goalKind!.label.toLowerCase()} '
-            '${formatAmount(t.goalValue!, t.unit)} a day';
+            '${formatAmount(t.goalValue!, t.unit)}'
+            // Not of a weight, which isn't more after two days.
+            '${showsLatest(t) ? '' : ' a day'}';
   return '$base$goal';
 }
 
-class TrackersScreen extends ConsumerWidget {
+class TrackersScreen extends ConsumerStatefulWidget {
   const TrackersScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<TrackersScreen> createState() => _TrackersScreenState();
+}
+
+class _TrackersScreenState extends ConsumerState<TrackersScreen> {
+  /// The order you have just made, until the saved one arrives. Without it, the
+  /// row you let go of would jump back for a moment.
+  List<Tracker>? _moved;
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(trackersProvider, (_, _) => setState(() => _moved = null));
     final trackers = ref.watch(trackersProvider).value;
+    final counts = ref.watch(entryCountsProvider).value;
     final text = Theme.of(context).textTheme;
-    if (trackers == null) return const SizedBox();
-    final active = [
-      for (final t in trackers)
-        if (!t.hidden) t,
-    ];
+    if (trackers == null || counts == null) return const SizedBox();
+    final active =
+        _moved ??
+        [
+          for (final t in trackers)
+            if (!t.hidden) t,
+        ];
     final deleted = [
       for (final t in trackers)
-        if (t.hidden) t,
+        // Without entries, it is only kept in case one comes back.
+        if (t.hidden && counts.containsKey(t.id)) t,
     ];
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(sides, 16, sides, belowList),
-      children: [
-        const ScreenTitle('Trackers'),
-        Material(
-          color: Palette.of(context).tint,
-          borderRadius: BorderRadius.circular(24),
-          clipBehavior: Clip.antiAlias,
-          child: ListTile(
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: 6,
-            ),
-            leading: const TrackerIcon.glyph(Glyph.pill),
-            title: WholeWords('Medicines', style: text.titleMedium),
-            subtitle: Text(
-              'Doses, times and reminders',
-              style: text.bodySmall?.copyWith(
-                color: Palette.of(context).softOnTint,
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(sides, 16, sides, 0),
+          sliver: SliverList.list(
+            children: [
+              const ScreenTitle('Trackers'),
+              Material(
+                color: Palette.of(context).tint,
+                borderRadius: BorderRadius.circular(24),
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  leading: const TrackerIcon.glyph(Glyph.pill),
+                  title: WholeWords('Medicines', style: text.titleMedium),
+                  subtitle: Text(
+                    'Doses, times and reminders',
+                    style: text.bodySmall?.copyWith(
+                      color: Palette.of(context).softOnTint,
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push('/medicines'),
+                ),
               ),
+              const SizedBox(height: 12),
+              if (active.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Text('Make a tracker for anything you want to log.'),
+                ),
+              if (active.length > 1)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Text(
+                    'Hold a tracker and drag it to change the order.',
+                    style: text.bodySmall,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: sides),
+          sliver: SliverReorderableList(
+            itemCount: active.length,
+            onReorderStart: (_) => HapticFeedback.mediumImpact(),
+            onReorderItem: (from, to) => _move(active, from, to),
+            proxyDecorator: (child, _, _) => Material(
+              elevation: 6,
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
+              child: child,
             ),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => context.push('/medicines'),
+            itemBuilder: (context, i) => ReorderableDelayedDragStartListener(
+              key: ValueKey(active[i].id),
+              index: i,
+              child: _cardRow(context, active, i),
+            ),
           ),
         ),
-        const SizedBox(height: 12),
-        if (active.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(4),
-            child: Text('Make a tracker for anything you want to log.'),
-          )
-        else
-          RowsCard(rows: [for (final t in active) _row(context, ref, t)]),
-        const SizedBox(height: 14),
-        OutlinedButton.icon(
-          onPressed: () => context.push('/tracker'),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('New tracker'),
-        ),
-        if (deleted.isNotEmpty) ...[
-          const SectionTitle(
-            'Deleted',
-            detail: 'Their entries stay in your history.',
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(sides, 14, sides, belowList),
+          sliver: SliverList.list(
+            children: [
+              OutlinedButton.icon(
+                onPressed: () => context.push('/tracker'),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('New tracker'),
+              ),
+              if (deleted.isNotEmpty) ...[
+                const SectionTitle(
+                  'Deleted',
+                  detail: 'Their entries stay in your history.',
+                ),
+                RowsCard(rows: [for (final t in deleted) _row(context, t)]),
+              ],
+            ],
           ),
-          RowsCard(rows: [for (final t in deleted) _row(context, ref, t)]),
-        ],
+        ),
       ],
     );
   }
 
-  Widget _row(BuildContext context, WidgetRef ref, Tracker t) {
+  /// One row of what looks like a single card, as in [RowsCard]. A row that can
+  /// be dragged needs a background of its own.
+  Widget _cardRow(BuildContext context, List<Tracker> active, int i) {
+    const round = Radius.circular(24);
+    return Material(
+      color: Palette.of(context).card,
+      clipBehavior: Clip.antiAlias,
+      borderRadius: BorderRadius.vertical(
+        top: i == 0 ? round : Radius.zero,
+        bottom: i == active.length - 1 ? round : Radius.zero,
+      ),
+      child: Column(
+        children: [
+          if (i > 0) const Divider(height: 1, indent: 14),
+          _row(context, active[i], active: active),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _move(List<Tracker> active, int from, int to) async {
+    if (from == to) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final now = [...active];
+    final t = now.removeAt(from);
+    now.insert(to, t);
+    setState(() => _moved = now);
+    final undo = await trySaving(
+      messenger,
+      () => ref.read(repositoryProvider).reorderTrackers([
+        for (final t in now) t.id,
+      ]),
+    );
+    if (undo != null) {
+      showMessage(
+        messenger,
+        '${t.name} moved ${to < from ? 'up' : 'down'}',
+        undo: undo,
+      );
+    } else if (mounted) {
+      setState(() => _moved = null);
+    }
+  }
+
+  /// With [active], the row can move among those.
+  Widget _row(BuildContext context, Tracker t, {List<Tracker>? active}) {
     void edit() => context.push('/tracker/${t.id}');
+    MenuItemButton item(IconData icon, String label, VoidCallback onPressed) =>
+        MenuItemButton(
+          leadingIcon: Icon(icon),
+          onPressed: onPressed,
+          child: Text(label),
+        );
+    final at = active?.indexOf(t) ?? -1;
     return ListTile(
       contentPadding: const EdgeInsets.only(left: 14, right: 4),
       minTileHeight: 68,
@@ -102,20 +209,38 @@ class TrackersScreen extends ConsumerWidget {
         // Above the tab bar, and above a message with Undo.
         useRootOverlay: true,
         menuChildren: [
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.edit_outlined),
-            onPressed: edit,
-            child: const Text('Edit'),
-          ),
-          MenuItemButton(
-            leadingIcon: Icon(
-              t.hidden ? Icons.undo_rounded : Icons.delete_outline_rounded,
+          item(Icons.edit_outlined, 'Edit', edit),
+          if (active != null) ...[
+            if (at > 0)
+              item(
+                Icons.arrow_upward_rounded,
+                'Move up',
+                () => _move(active, at, at - 1),
+              ),
+            if (at < active.length - 1)
+              item(
+                Icons.arrow_downward_rounded,
+                'Move down',
+                () => _move(active, at, at + 1),
+              ),
+          ],
+          if (t.hidden) ...[
+            item(
+              Icons.undo_rounded,
+              'Bring back',
+              () => bringBackTracker(context, ref, t),
             ),
-            onPressed: () => t.hidden
-                ? _bringBack(context, ref, t)
-                : _delete(context, ref, t),
-            child: Text(t.hidden ? 'Bring back' : 'Delete'),
-          ),
+            item(
+              Icons.delete_forever_outlined,
+              'Delete for good',
+              () => deleteTrackerForGood(context, ref, t),
+            ),
+          ] else
+            item(
+              Icons.delete_outline_rounded,
+              'Delete',
+              () => deleteTracker(context, ref, t),
+            ),
         ],
         builder: (_, menu, _) => IconButton(
           tooltip: 'Edit or ${t.hidden ? 'bring back' : 'delete'} ${t.name}',
@@ -124,34 +249,5 @@ class TrackersScreen extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _delete(BuildContext context, WidgetRef ref, Tracker t) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final done = await trySaving(
-      messenger,
-      () => ref.read(repositoryProvider).deleteTracker(t),
-    );
-    if (done == null) return;
-    showMessage(
-      messenger,
-      done.kept
-          ? '${t.name} deleted. Its entries stay in your history.'
-          : '${t.name} deleted',
-      undo: done.undo,
-    );
-  }
-
-  Future<void> _bringBack(
-    BuildContext context,
-    WidgetRef ref,
-    Tracker t,
-  ) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final undo = await trySaving(
-      messenger,
-      () => ref.read(repositoryProvider).bringBackTracker(t),
-    );
-    if (undo != null) showMessage(messenger, '${t.name} is back', undo: undo);
   }
 }

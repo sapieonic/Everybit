@@ -35,6 +35,9 @@ const _spellings = {
   'h': {'h', 'hr', 'hrs', 'hour', 'hours'},
   'm': {'m', 'metre', 'metres', 'meter', 'meters'},
   'km': {'km', 'kms', 'kilometre', 'kilometres', 'kilometer', 'kilometers'},
+  'st': {'st', 'stone', 'stones'},
+  '°c': {'°c', 'celsius'},
+  '°f': {'°f', 'fahrenheit'},
 };
 
 /// Whether [word] is a measure and not just any word.
@@ -45,6 +48,30 @@ bool isKnownUnit(String word) =>
 /// the field for the unit.
 bool isOnlyNumber(String unit) =>
     RegExp(r'^[\p{N}\s.,/+-]+$', unicode: true).hasMatch(unit);
+
+/// The number and the unit in "250 ml", for when both were typed where only the
+/// unit belongs. The amount is null when it can't be read for certain, as in
+/// "1/2 cup" or "1,500 ml". Null for a unit without a number.
+({double? amount, String unit})? splitUnit(String? unit) {
+  final m = RegExp(
+    r'^([.,+-]*\p{N}[\p{N}\s.,/+-]*?)(\s*)([\p{L}°%].*)$',
+    unicode: true,
+  ).firstMatch((unit ?? '').trim());
+  if (m == null) return null;
+  final (number, space, word) = (m[1]!, m[2]!, m[3]!);
+  // "250ml" is an amount, "7up" is a name.
+  if (space.isEmpty &&
+      !isKnownUnit(word) &&
+      !isCounted(word) &&
+      !isReading(word)) {
+    return null;
+  }
+  final plain =
+      RegExp(r'^\d{1,9}([.,]\d{1,2})?$').hasMatch(number) &&
+      !word.contains(RegExp(r'\d'));
+  final amount = plain ? double.parse(number.replaceAll(',', '.')) : 0.0;
+  return (amount: amount == 0 ? null : amount, unit: word);
+}
 
 /// Units of the same kind, each in terms of the smallest.
 const _kinds = [
@@ -64,6 +91,11 @@ const _kinds = [
 /// What to multiply by to get from one unit to another, when that is the same
 /// for everyone. A cup is not: only you know yours.
 double? knownFactor(String? from, String? to) {
+  // Up to 0.3.2 you could save "250 ml" as a unit. One of those is 250 ml.
+  if (splitUnit(from) case (amount: final n?, :final unit)) {
+    final rest = sameUnit(unit, to) ? 1.0 : knownFactor(unit, to);
+    return rest == null ? null : n * rest;
+  }
   final (a, b) = (plainUnit(from), plainUnit(to));
   for (final kind in _kinds) {
     if (kind[a] case final x?) {
@@ -127,9 +159,8 @@ bool isReading(String? unit) => _readings.contains(plainUnit(unit));
 /// The unit as it is said with [v]: "1 cup", "2 cups", whichever was typed.
 String unitFor(double v, String unit) {
   final low = unit.toLowerCase();
-  // As it is shown: 1.004 is "1 cup".
-  final shown = double.parse(v.toStringAsFixed(2));
-  final many = shown == 0 || shown > 1;
+  // As it is shown: 1.004 is "1 cup", and 0.004 is "0.004 cup".
+  final many = v == 0 || double.parse(v.toStringAsFixed(2)) > 1;
   for (final MapEntry(key: one, value: more) in _countable.entries) {
     if (low == (many ? one : more)) {
       final right = many ? more : one;

@@ -99,17 +99,18 @@ void main() {
       expect((await repo.entriesOn(today)).single.number, 250);
     });
 
-    test('doesn’t hold up deleting its tracker, whose Undo brings both '
-        'back', () async {
+    test('doesn’t hold up deleting its tracker, and can still come back '
+        'then', () async {
       final w = await repo.createTracker(water);
       await repo.deleteEntry(await log(w, 250));
       final (:kept, :undo) = await repo.deleteTracker(w);
       expect(kept, isFalse);
-      expect(await repo.trackers(), isEmpty);
-      expect(await deleted(), isEmpty);
-      await undo.undo();
+      // Out of sight, but there for its entry.
+      expect((await repo.trackers()).single.hidden, isTrue);
       await repo.bringBackEntry((await deleted()).single);
       expect((await repo.entriesOn(today)).single.number, 250);
+      await undo.undo();
+      expect((await repo.trackers()).single.hidden, isFalse);
     });
 
     test('is never both here and deleted', () async {

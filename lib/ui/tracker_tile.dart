@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../data/database.dart';
+import '../domain/day.dart';
 import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import '../domain/units.dart';
+import 'common.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
 
@@ -13,15 +16,22 @@ class TrackerTile extends StatelessWidget {
   const TrackerTile(
     this.summary, {
     super.key,
+    required this.day,
     required this.isToday,
     required this.onTap,
+    this.last,
     this.usual,
     this.onUsual,
   });
 
   final DaySummary summary;
+  final LocalDay day;
   final bool isToday;
   final VoidCallback onTap;
+
+  /// For a reading such as your weight, the entry before today's. It shows with
+  /// its date as long as today has none.
+  final Entry? last;
 
   /// What the plus logs. There is no plus without it.
   final QuickItem? usual;
@@ -135,10 +145,30 @@ class TrackerTile extends StatelessWidget {
     );
   }
 
+  /// "72.4 kg yesterday", in the two sizes of [_value].
+  (String, String?)? get _before {
+    final last = this.last;
+    if (last == null) return null;
+    final amount = formatAmount(last.number ?? 0, summary.tracker.unit);
+    final (number, unit) = switch (amount.indexOf(' ')) {
+      -1 => (amount, ''),
+      final i => (amount.substring(0, i), '${amount.substring(i + 1)} '),
+    };
+    final on = switch (dayName(last.day, day)) {
+      'Yesterday' => 'yesterday',
+      'Today' => 'today',
+      // Whole, on a line of its own when there is no room.
+      final date => 'on $date'.replaceAll(' ', '\u00a0'),
+    };
+    return (number, '$unit$on');
+  }
+
   (String, String?) _value() {
     if (summary.isEmpty) {
       return switch (summary.tracker.type) {
         _ when !isToday => ('Not logged', null),
+        // You still weigh something on a day you didn't check.
+        _ when showsLatest(summary.tracker) => _before ?? ('Tap to log', null),
         // With a goal, "0 of 2 L" says more.
         TrackerType.amount when summary.tracker.goalKind != null =>
           summary.value,
