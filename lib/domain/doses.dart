@@ -65,7 +65,8 @@ int compareInDay(ClockTime a, ClockTime b) {
 bool appliesOn(Schedule s, LocalDay day) =>
     s.firstDay.compareTo(day) <= 0 &&
     (s.lastDay == null || s.lastDay!.compareTo(day) >= 0) &&
-    s.weekdays.contains(day.date.weekday);
+    s.weekdays.contains(day.date.weekday) &&
+    (s.everyDays == null || day.daysSince(s.countFrom!) % s.everyDays! == 0);
 
 /// The times one medicine is due on [day], from all of its schedules.
 Set<ClockTime> timesOn(LocalDay day, Iterable<Schedule> schedules) => {

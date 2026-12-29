@@ -94,6 +94,30 @@ void main() {
     await db.close();
   });
 
+  test('version 4 keeps schedules and trackers as they were', () async {
+    final v4 = await verifier.schemaAt(4);
+    v4.rawDatabase.execute('''
+      INSERT INTO trackers (id, name, type, unit, sort_order, created_at, icon)
+        VALUES ('w', 'Weight', 'amount', 'kg', 0, 1, 'scales');
+      INSERT INTO medicines (id, name, dose, sort_order, created_at)
+        VALUES ('a', 'Iron', '1 tablet', 0, 1);
+      INSERT INTO schedules
+          (id, medicine_id, first_day, last_day, times, weekdays, dose)
+        VALUES ('a1', 'a', '2026-12-01', NULL, '["09:00"]', '[1,7]', 'half');
+    ''');
+    final db = EverybitDatabase(v4.newConnection());
+    final t = await db.select(db.trackers).getSingle();
+    expect((t.name, t.icon, t.dayRule), ('Weight', 'scales', null));
+    final s = await db.select(db.schedules).getSingle();
+    expect(
+      ('${s.firstDay}', '${s.times}', '${s.weekdays}', s.dose),
+      ('2026-12-01', '[09:00]', '{1, 7}', 'half'),
+    );
+    expect((s.everyDays, s.countFrom), (null, null));
+    expect(await db.select(db.deletedEntries).get(), isEmpty);
+    await db.close();
+  });
+
   test('an older app refuses a newer database, and changes nothing', () async {
     final newer = await verifier.schemaAt(2);
     newer.rawDatabase.execute('PRAGMA user_version = 99');

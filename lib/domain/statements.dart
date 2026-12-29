@@ -10,7 +10,6 @@ import 'metrics.dart';
 import 'noise.dart';
 import 'summary.dart';
 import 'tracker_type.dart';
-import 'units.dart';
 import 'trends.dart';
 
 /// Something Explain can talk about: a daily number, a tracker or a tag.
@@ -609,7 +608,7 @@ class StatementBook {
 
   Statement? _total(Tracker t, Subject s, int length) {
     // Weights don't add up.
-    if (isReading(t.unit)) return null;
+    if (showsLatest(t)) return null;
     final (first, last) = _whole(length, fullDays: true);
     final own = [for (var i = first; i <= last; i++) ?days[i].trackers[t.id]];
     if (own.isEmpty) return null;

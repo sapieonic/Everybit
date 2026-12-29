@@ -128,6 +128,28 @@ void main() {
     );
   });
 
+  test('every other day goes on over weeks and months', () {
+    final s = Schedule(
+      id: 's',
+      medicineId: 'a',
+      // Changed on a day without a dose, which must not shift the rhythm.
+      firstDay: LocalDay(2026, 12, 25),
+      times: const [ClockTime(9, 0)],
+      weekdays: const {1, 2, 3, 4, 5, 6, 7},
+      dose: '1 tablet',
+      everyDays: 2,
+      countFrom: LocalDay(2026, 12, 24),
+    );
+    expect(
+      [
+        for (var i = -2; i < 10; i++)
+          if (appliesOn(s, today.addDays(i)))
+            '${today.addDays(i)}'.substring(5),
+      ],
+      ['12-26', '12-28', '12-30', '01-01', '01-03'],
+    );
+  });
+
   test('an answer shows even when the schedule no longer has its time', () {
     final doses = on(
       today,

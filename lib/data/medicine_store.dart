@@ -337,6 +337,7 @@ class MedicineStore {
       throw InvalidValue('Write how much you take, such as 1 tablet.');
     }
     if (dose.length > 60) throw InvalidValue('Use fewer words for the dose.');
+    if (d.times.isEmpty) throw InvalidValue('Add at least one time.');
     checkSchedule(d.times, d.weekdays);
     return MedicineDraft(
       name: name,

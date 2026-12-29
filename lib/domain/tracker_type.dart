@@ -33,10 +33,46 @@ enum GoalKind {
   );
 }
 
+/// How the entries of one day make one number. Two glasses of water add up, two
+/// weighings don't.
+enum DayRule {
+  sum('sum', 'Add up'),
+  latest('latest', 'Latest counts');
+
+  const DayRule(this.code, this.label);
+  final String code;
+  final String label;
+
+  static DayRule fromCode(String code) => values.firstWhere(
+    (d) => d.code == code,
+    orElse: () => throw FormatException('Unknown day rule', code),
+  );
+}
+
+/// The places in a form that something can be wrong with.
+enum InputField {
+  name,
+  type,
+  unit,
+  usual,
+  goal,
+
+  /// The amount, rating, answer or words of an entry or a usual.
+  value,
+  usualName,
+  dose,
+  times,
+  days,
+  lastDay,
+}
+
 /// Explains why a value cannot be saved, in words fit for the screen.
 class InvalidValue implements Exception {
-  InvalidValue(this.message);
+  InvalidValue(this.message, {this.field});
   final String message;
+
+  /// Where to show it. Null when it isn't about one field.
+  final InputField? field;
   @override
   String toString() => message;
 }
@@ -44,7 +80,7 @@ class InvalidValue implements Exception {
 /// The one place that decides whether a value suits a tracker type. Used when
 /// saving an entry and again when reading a backup.
 void checkValue(TrackerType type, double? number, String? words) {
-  Never bad(String m) => throw InvalidValue(m);
+  Never bad(String m) => throw InvalidValue(m, field: InputField.value);
   if (type == TrackerType.words) {
     if (number != null) bad('This tracker records words, not a number.');
     if (words == null || words.trim().isEmpty) bad('Write a few words first.');

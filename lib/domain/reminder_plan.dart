@@ -248,8 +248,13 @@ Iterable<Reminder> _planOne(
             d,
       ];
       // One that began by the first day and never ends covers all that follow.
+      // "Every other day" moves through the weekdays, so it never does.
       final goesOn = schedules.any(
-        (s) => s.lastDay == null && appliesOn(s, first) && s.times.contains(t),
+        (s) =>
+            s.lastDay == null &&
+            s.everyDays == null &&
+            appliesOn(s, first) &&
+            s.times.contains(t),
       );
       if (goesOn && wanted.length == coming.length) {
         weekly.add(first);

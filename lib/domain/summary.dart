@@ -4,6 +4,15 @@ import '../data/database.dart';
 import 'tracker_type.dart';
 import 'units.dart';
 
+/// Whether a day of [t] is its latest entry, as with your weight, rather than
+/// all of them together.
+bool showsLatest(Tracker t) =>
+    t.type == TrackerType.amount &&
+    switch (t.dayRule) {
+      null => isReading(t.unit),
+      final chosen => chosen == DayRule.latest,
+    };
+
 /// One tracker's result for one day, worked out from that day's entries.
 class DaySummary {
   DaySummary(this.tracker, List<Entry> dayEntries)
@@ -20,7 +29,7 @@ class DaySummary {
 
   /// What an amount tracker comes to: the sum, or for readings the latest one,
   /// as two weighings don't add up.
-  double get total => !isReading(tracker.unit)
+  double get total => !showsLatest(tracker)
       ? _sum
       : isEmpty
       ? 0

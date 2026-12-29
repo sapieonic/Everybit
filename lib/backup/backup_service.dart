@@ -48,7 +48,8 @@ class BackupService {
   /// 2: also medicines, explanations and preferences.
   /// 3: each schedule has its own dose.
   /// 4: a tracker can have an icon.
-  static const _dataVersion = 4;
+  /// 5: a tracker can say how its day is counted, and a schedule can skip days.
+  static const _dataVersion = 5;
 
   Future<Uint8List> export(String password, {required DateTime at}) async {
     final data = await _db.transaction(
@@ -152,6 +153,7 @@ class BackupService {
       await _db.delete(_db.medicines).go();
       await _db.delete(_db.usuals).go();
       await _db.delete(_db.entries).go();
+      await _db.delete(_db.deletedEntries).go();
       await _db.delete(_db.trackers).go();
       await _db.batch((batch) {
         batch.insertAll(_db.trackers, b.trackers);
@@ -196,7 +198,12 @@ class BackupService {
     unique([for (final p in b.preferences) p.key]);
     for (final s in b.schedules) {
       if (!medicines.contains(s.medicineId)) bad();
-      checkSchedule(s.times, s.weekdays);
+      checkSchedule(
+        s.times,
+        s.weekdays,
+        everyDays: s.everyDays,
+        countFrom: s.countFrom,
+      );
     }
     for (final d in b.doses) {
       if (!medicines.contains(d.medicineId)) bad();
@@ -225,6 +232,7 @@ class BackupService {
     'sort_order': t.sortOrder,
     'created_at': _ms(t.createdAt),
     'icon': t.icon,
+    'day_rule': t.dayRule?.code,
   };
 
   static Tracker _trackerIn(Map<String, Object?> m) => Tracker(
@@ -242,6 +250,9 @@ class BackupService {
     sortOrder: m['sort_order'] as int,
     createdAt: _time(m['created_at']),
     icon: m['icon'] as String?,
+    dayRule: m['day_rule'] == null
+        ? null
+        : DayRule.fromCode(m['day_rule'] as String),
   );
 
   static Map<String, Object?> _entryOut(Entry e) => {
@@ -320,6 +331,8 @@ class BackupService {
     'times': [for (final t in s.times) '$t'],
     'weekdays': s.weekdays.toList()..sort(),
     'dose': s.dose,
+    'every_days': s.everyDays,
+    'count_from': s.countFrom?.toString(),
   };
 
   static Schedule _scheduleIn(Map<String, Object?> m) => Schedule(
@@ -332,6 +345,10 @@ class BackupService {
     times: [for (final t in m['times'] as List) ClockTime.parse(t as String)],
     weekdays: (m['weekdays'] as List).cast<int>().toSet(),
     dose: m['dose'] as String,
+    everyDays: m['every_days'] as int?,
+    countFrom: m['count_from'] == null
+        ? null
+        : LocalDay.parse(m['count_from'] as String),
   );
 
   static Map<String, Object?> _doseOut(Dose d) => {

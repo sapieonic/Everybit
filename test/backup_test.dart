@@ -196,13 +196,46 @@ void main() {
     expect(await a.select(a.entries).get(), isNotEmpty);
   });
 
-  test('says it is version 4, so that 0.2.1 refuses it', () async {
-    // 0.2.1 would restore it, and lose the icons you picked.
+  test('says it is version 5, so that 0.3.2 refuses it', () async {
+    // 0.3.2 would restore it, and ask for every other day's dose daily.
     final file = await BackupService(
       source,
       cost: quick,
     ).export(password, at: madeAt);
-    expect((await BackupCodec.unlock(file, password))['data_version'], 4);
+    expect((await BackupCodec.unlock(file, password))['data_version'], 5);
+  });
+
+  test('keeps schedules that skip days or have no times', () async {
+    await fill(source);
+    await fillMore(source);
+    final db = source.db;
+    await db
+        .update(db.trackers)
+        .write(const TrackersCompanion(dayRule: Value(DayRule.latest)));
+    Schedule schedule(String id, List<ClockTime> times, {int? every}) =>
+        Schedule(
+          id: id,
+          medicineId: 'm1',
+          firstDay: LocalDay(2026, 12, 25),
+          times: times,
+          weekdays: const {1, 2, 3, 4, 5, 6, 7},
+          dose: '1 tablet',
+          everyDays: every,
+          countFrom: every == null ? null : LocalDay(2026, 12, 24),
+        );
+    await db.batch(
+      (b) => b.insertAll(db.schedules, [
+        schedule('s3', const [ClockTime(9, 0)], every: 2),
+        schedule('s4', const []),
+      ]),
+    );
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    final service = BackupService(target);
+    await service.restore(await service.open(file, password));
+    expect(await dump(target), await dump(source));
   });
 
   test('Fitbit data stays when you restore', () async {

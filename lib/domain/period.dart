@@ -770,7 +770,7 @@ class AverageFigure extends Figure {
       DayMetric.asleepMinutes => (_brief(average, beside), 'a night'),
       DayMetric.restingHeartRate => (metric.format(average, beside), null),
       _ when _isRating => (_brief(average, beside), 'of 5'),
-      _ when _isAmount && isReading(tracker!.unit) => (
+      _ when _isAmount && showsLatest(tracker!) => (
         metric.format(average, beside),
         'on average',
       ),
