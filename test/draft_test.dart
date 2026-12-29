@@ -6,12 +6,14 @@ import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/ui/medicine_providers.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_phone.dart';
 import 'helpers.dart';
 import 'widget_helpers.dart';
 
@@ -30,6 +32,9 @@ void main() {
         overrides: [
           repositoryProvider.overrideWithValue(repo),
           nowProvider.overrideWithValue(() => now),
+          remindersProvider.overrideWithValue(
+            FakePhone(() => Moment.fromLocal(now).wall),
+          ),
         ],
         child: const EverybitApp(),
       ),
