@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:everybit/backup/backup_codec.dart';
 import 'package:everybit/backup/backup_service.dart';
 import 'package:everybit/data/database.dart';
+import 'package:everybit/data/draft_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
@@ -236,6 +237,40 @@ void main() {
     final service = BackupService(target);
     await service.restore(await service.open(file, password));
     expect(await dump(target), await dump(source));
+  });
+
+  test('unfinished forms stay only for what is still there', () async {
+    await fill(source);
+    await fillMore(source);
+    final file = await BackupService(
+      source,
+      cost: quick,
+    ).export(password, at: madeAt);
+    final water = (await source.trackers()).first.id;
+    final entry = (await source.db.select(source.db.entries).get()).first.id;
+    final drafts = DraftStore(target.db);
+    for (final path in [
+      '/entry/gone',
+      '/entry/$entry',
+      '/log/$water',
+      '/log/gone',
+      '/medicine',
+      '/medicine/gone',
+      '/medicine/m1',
+    ]) {
+      await drafts.keep((path: path, title: 'A form', fields: const {}));
+    }
+    final service = BackupService(target);
+    await service.restore(await service.open(file, password));
+    expect(
+      [for (final d in await drafts.watch().first) d.path],
+      unorderedEquals([
+        '/entry/$entry',
+        '/log/$water',
+        '/medicine',
+        '/medicine/m1',
+      ]),
+    );
   });
 
   test('Fitbit data stays when you restore', () async {

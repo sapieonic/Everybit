@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../data/database.dart';
+import '../data/draft_store.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
 import '../domain/medicine.dart';
@@ -215,6 +216,11 @@ class BackupService {
         batch.insertAll(_db.doses, b.doses);
         batch.insertAll(_db.explanations, b.explanations);
         batch.insertAll(_db.preferences, b.preferences);
+      });
+      await DraftStore(_db).keepOnly({
+        for (final t in b.trackers) t.id,
+        for (final e in b.entries) e.id,
+        for (final m in b.medicines) m.id,
       });
       await repo.setLastBackup(b.madeAt);
     });
