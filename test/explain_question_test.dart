@@ -478,10 +478,13 @@ void main() {
         medicines: medicines ?? [medicine('iron'), medicine('zinc')],
         schedules: [
           schedule('iron', ['09:00', '21:00'], first: '2026-12-01'),
+          schedule('paracetamol', [], first: '2026-12-01'),
         ],
         doses: [
           for (var i = 0; i < 5; i++) dose('iron', today.addDays(-i), .taken),
           dose('iron', today.addDays(-5), .skipped),
+          dose('paracetamol', today, .taken),
+          dose('paracetamol', today.addDays(-2), .taken),
         ],
         now: DateTime.utc(2026, 12, 26, 15),
       ))
@@ -513,6 +516,16 @@ void main() {
         facts('How many doses did I miss this month?').keys.first,
         'Last 28 days, up to now',
       );
+    });
+
+    test('those taken when needed were never due, and are not left out', () {
+      final both = [medicine('iron'), medicine('paracetamol')];
+      expect(facts('Did I miss any doses?', medicines: both), {
+        'Last 7 days, up to now':
+            '5 taken, 1 skipped, 7 not marked, and 2 taken when needed',
+        'iron': '5 taken, 1 skipped, 7 not marked',
+        'paracetamol': '2 taken when needed',
+      });
     });
 
     test('without medicines there is nothing to say', () {

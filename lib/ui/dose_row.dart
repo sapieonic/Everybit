@@ -169,7 +169,7 @@ class DoseRow extends ConsumerWidget {
     if (choice == null || !context.mounted) return;
     switch (choice) {
       case _Change.time:
-        final when = await _askTime(context, ref, dose, _at(answer));
+        final when = await askWhenTaken(context, ref, _at(answer), due: dose);
         if (when == null || !context.mounted) return;
         await _save(context, ref, dose, DoseStatus.taken, at: when);
       case _Change.taken:
@@ -229,11 +229,11 @@ Future<void> markTaken(
       if (choice == null || !context.mounted) return;
       if (choice == _Taken.onTime) when = onTime;
       if (choice == _Taken.other) {
-        when = await _askTime(context, ref, dose, onTime);
+        when = await askWhenTaken(context, ref, onTime, due: dose);
         if (when == null) return;
       }
     case MarkTap.then:
-      when = await _askTime(context, ref, dose, onTime);
+      when = await askWhenTaken(context, ref, onTime, due: dose);
       if (when == null) return;
   }
   if (!context.mounted) return;
@@ -356,25 +356,23 @@ Future<T?> _choose<T>(
   ),
 );
 
-Future<Moment?> _askTime(
+/// Asks when a dose was taken. Null when you cancel. Starts at [start] and
+/// keeps its time zone. Without a dose in [due], it was taken when needed, so
+/// no time is too early.
+Future<Moment?> askWhenTaken(
   BuildContext context,
   WidgetRef ref,
-  DueDose dose,
-  Moment start,
-) => showDialog<Moment>(
+  Moment start, {
+  DueDose? due,
+}) => showDialog<Moment>(
   context: context,
   builder: (_) =>
-      _WhenTaken(dose: dose, start: start, now: ref.read(nowProvider)()),
+      _WhenTaken(due: due, start: start, now: ref.read(nowProvider)()),
 );
 
-/// Asks when a dose was taken. Starts at [start] and keeps its time zone.
 class _WhenTaken extends StatefulWidget {
-  const _WhenTaken({
-    required this.dose,
-    required this.start,
-    required this.now,
-  });
-  final DueDose dose;
+  const _WhenTaken({required this.due, required this.start, required this.now});
+  final DueDose? due;
   final Moment start;
   final DateTime now;
 
@@ -387,7 +385,8 @@ class _WhenTakenState extends State<_WhenTaken> {
 
   @override
   Widget build(BuildContext context) {
-    final early = isTooEarly(_moment.wall, widget.dose.day, widget.dose.due);
+    final due = widget.due;
+    final early = due != null && isTooEarly(_moment.wall, due.day, due.due);
     return AlertDialog(
       title: const Text('When did you take it?'),
       scrollable: true,

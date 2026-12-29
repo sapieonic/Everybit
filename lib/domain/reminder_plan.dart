@@ -24,10 +24,16 @@ import 'medicine.dart';
 // true on Saturday morning. A single daily one could only say "09:00", and be
 // taken for Saturday's dose.
 //
+// "Every other day" moves through the weekdays, so it can only have one-offs. A
+// course gets repeating ones while its last day is beyond the weeks ahead, and
+// one-offs for its last weeks, so that they end when it does.
+//
 // So the worst that can happen without a rebuild is one reminder too many, or
-// one weekday that goes quiet after [weeksAhead] weeks in which you never
-// opened the app or used a reminder's button. Topped-up one-offs alone would
-// all go quiet, which is the wrong way to fail.
+// one weekday, or a medicine for every other day, that goes quiet after
+// [weeksAhead] weeks in which you never opened the app or used a reminder's
+// button. Topped-up one-offs alone would all go quiet, which is the wrong way
+// to fail. For the same reason a long course would rather remind you once more
+// after its last day than fall silent before it.
 
 /// Android refuses more than 500 alarms for one app. Staying well below leaves
 /// room for other features.
@@ -258,11 +264,11 @@ Iterable<Reminder> _planOne(
           if (timesOn(d, schedules).contains(t) && !answered.contains((d, t)))
             d,
       ];
-      // One that began by the first day and never ends covers all that follow.
-      // "Every other day" moves through the weekdays, so it never does.
+      // One that began by the first day and goes on after these weeks covers
+      // all of them. "Every other day" never does.
       final goesOn = schedules.any(
         (s) =>
-            s.lastDay == null &&
+            (s.lastDay == null || s.lastDay!.compareTo(coming.last) >= 0) &&
             s.everyDays == null &&
             appliesOn(s, first) &&
             s.times.contains(t),

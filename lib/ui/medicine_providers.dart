@@ -29,6 +29,18 @@ final schedulesProvider = StreamProvider<List<Schedule>>(
   (ref) => ref.watch(medicineStoreProvider).watchSchedules(),
 );
 
+/// Those you take now: not stopped, and not past their last day.
+final runningMedicinesProvider = Provider.autoDispose<List<Medicine>>((ref) {
+  final today = ref.watch(todayProvider);
+  final schedules = ref.watch(schedulesProvider).value ?? const [];
+  return [
+    for (final m in ref.watch(medicinesProvider).value ?? const <Medicine>[])
+      if (!m.stopped &&
+          !isFinished(m, schedules.where((s) => s.medicineId == m.id), today))
+        m,
+  ];
+});
+
 final _answersProvider = StreamProvider.autoDispose.family<List<Dose>, DaySpan>(
   (ref, days) =>
       ref.watch(medicineStoreProvider).watchDoses(days.from, days.to),
@@ -183,8 +195,7 @@ Future<void> askToShowReminders(Reminders phone) async {
 
 /// True when you want to be reminded and the phone shows no notifications.
 final remindersBlockedProvider = Provider.autoDispose<bool>((ref) {
-  final medicines = ref.watch(medicinesProvider).value ?? const [];
-  return medicines.any((m) => m.remind && !m.stopped) &&
+  return ref.watch(runningMedicinesProvider).any((m) => m.remind) &&
       ref.watch(reminderAccessProvider).value?.allowed == false;
 });
 

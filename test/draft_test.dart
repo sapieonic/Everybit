@@ -6,12 +6,14 @@ import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/ui/medicine_providers.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_phone.dart';
 import 'helpers.dart';
 import 'widget_helpers.dart';
 
@@ -30,6 +32,9 @@ void main() {
         overrides: [
           repositoryProvider.overrideWithValue(repo),
           nowProvider.overrideWithValue(() => now),
+          remindersProvider.overrideWithValue(
+            FakePhone(() => Moment.fromLocal(now).wall),
+          ),
         ],
         child: const EverybitApp(),
       ),
@@ -288,6 +293,45 @@ void main() {
       (ClockTime(13, 0), '{1, 2, 3, 4, 5, 6}'),
     );
     expect(offer('Iron'), findsNothing);
+  });
+
+  testWidgets('every way to take a medicine comes back', (tester) async {
+    await start(tester);
+    final store = MedicineStore(repo.db, now: () => now);
+    await go(tester, '/medicine');
+    await tester.enterText(field('Name'), 'Iron');
+    await tester.enterText(field('Dose'), '1 tablet');
+    await tap(tester, find.text('Add a time'));
+    await tap(tester, find.text('OK'));
+    // The clock opens on this hour, which has just passed.
+    await tap(tester, find.textContaining('I already took the'));
+    await tap(tester, find.text('Every other day'));
+    await tap(tester, find.text('From today'));
+    await tap(tester, find.text('Add a last day'));
+    await tap(tester, find.text('OK'));
+    final last = today.addDays(6);
+    await closedByAndroid(tester);
+    await tap(tester, offer('Iron'));
+    await tap(tester, button('Save medicine'));
+    final m = (await store.medicines()).single;
+    final taken = (await store.doses(today, today)).single;
+    expect((taken.medicineId, '${taken.due}'), (m.id, '13:00'));
+    final rule = (await store.schedules()).singleWhere(
+      (s) => s.lastDay == last,
+    );
+    expect((rule.everyDays, rule.countFrom), (2, today));
+
+    await go(tester, '/medicine');
+    await tester.enterText(field('Name'), 'Paracetamol');
+    await tester.enterText(field('Dose'), '500 mg');
+    await tap(tester, find.text('Only when needed'));
+    await closedByAndroid(tester);
+    await tap(tester, offer('Paracetamol'));
+    expect(find.text('Add a time'), findsNothing);
+    await tap(tester, find.text('Start over'));
+    expect(shown(tester, 'Name'), '');
+    expect(find.text('Add a time'), findsOneWidget);
+    expect(find.text('Every other day'), findsOneWidget);
   });
 
   testWidgets('changes to a medicine come back, and starting over shows what '

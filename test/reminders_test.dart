@@ -29,12 +29,23 @@ MedicineDraft draft(
   Set<int> weekdays = MedicineDraft.everyDay,
   bool remind = true,
   String dose = '1 tablet',
+  LocalDay? everyOther,
+  LocalDay? lastDay,
 }) => MedicineDraft(
   name: name,
   dose: dose,
   times: [for (final x in times) t(x)],
   weekdays: weekdays,
   remind: remind,
+  everyOther: everyOther,
+  lastDay: lastDay,
+);
+
+const needed = MedicineDraft(
+  name: 'Paracetamol',
+  dose: '500 mg',
+  times: [],
+  whenNeeded: true,
 );
 
 void main() {
@@ -139,6 +150,93 @@ void main() {
       },
       {DateTime.saturday, DateTime.tuesday},
     );
+  });
+
+  group('a course', () {
+    test('that ends soon is over without opening the app', () async {
+      await store.create(draft(['01:00', '09:00'], lastDay: today.addDays(6)));
+      await sync();
+      expect(reminders().every((r) => !r.repeats), isTrue);
+      wait(const Duration(days: 60));
+      expect(cameFor(phone), namesOf(await doses(today, today.addDays(6))));
+      expect(phone.came, hasLength(14));
+      expect(phone.alarms, isEmpty);
+    });
+
+    test('that ends much later doesn’t fall silent before it does', () async {
+      final last = today.addDays(100);
+      await store.create(draft(['09:00'], lastDay: last));
+      await sync();
+      expect(phone.alarms, hasLength(7));
+      // Without the app. Some come after the last day too: too many is better
+      // than too few.
+      wait(const Duration(days: 101));
+      expect(cameFor(phone).take(101), namesOf(await doses(today, last)));
+      // With it, they stop where they should.
+      now = DateTime(2026, 12, 26, 6);
+      phone = FakePhone(wall);
+      await sync();
+      while (now.isBefore(DateTime(2027, 5))) {
+        wait(const Duration(days: 9));
+        await sync();
+      }
+      expect(cameFor(phone), namesOf(await doses(today, last)));
+      expect(phone.alarms, isEmpty);
+    });
+
+    test(
+      'leaves the screen when the course is over, and starts again',
+      () async {
+        final (m, _) = await store.create(draft(['21:00'], lastDay: today));
+        await sync();
+        wait(const Duration(hours: 20));
+        expect(screen(), ['21:00 Iron']);
+        wait(const Duration(hours: 4));
+        await sync();
+        expect(screen(), isEmpty);
+        expect(phone.alarms, isEmpty);
+        await store.restart(m);
+        await sync();
+        expect(phone.alarms, hasLength(7));
+      },
+    );
+  });
+
+  test('every other day comes on just those days, also when changed', () async {
+    final (m, _) = await store.create(
+      draft(['09:00', '21:00'], everyOther: today),
+    );
+    await sync();
+    wait(const Duration(days: 20));
+    await store.update(m, draft(['08:00'], everyOther: today, dose: '2'));
+    await sync();
+    wait(const Duration(days: 50));
+    final last = LocalDay.ofWall(wall());
+    expect(
+      cameFor(phone),
+      namesOf([
+        for (final d in await doses(today, last))
+          if (!d.wall.isAfter(wall())) d,
+      ]),
+    );
+    expect(phone.came, hasLength(20 + 25));
+  });
+
+  test('when needed never reminds, also when it took over today', () async {
+    final (m, _) = await store.create(draft(['07:00', '21:00']));
+    await sync();
+    wait(const Duration(hours: 2));
+    expect(screen(), ['07:00 Iron']);
+    await store.update(m, needed);
+    await sync();
+    expect(phone.alarms, isEmpty);
+    await store.logNeeded(m.id);
+    await sync();
+    wait(const Duration(days: 9));
+    expect(phone.came, hasLength(1));
+    await store.update(m, draft(['09:00']));
+    await sync();
+    expect(phone.alarms, hasLength(7));
   });
 
   test('a dose taken early stays quiet, and only that one', () async {
@@ -984,6 +1082,7 @@ void main() {
   });
 
   test('any mix of use: a reminder for each open dose, and no other', () async {
+    var neededInAll = 0;
     for (var seed = 0; seed < 12; seed++) {
       final random = Random(seed);
       await db.close();
@@ -1003,17 +1102,37 @@ void main() {
         weekdays: some([1, 2, 3, 4, 5, 6, 7]).toSet(),
         remind: random.nextInt(6) > 0,
         dose: '${1 + random.nextInt(3)}',
+        everyOther: random.nextInt(4) == 0
+            ? LocalDay.ofWall(wall()).addDays(random.nextInt(2))
+            : null,
+        lastDay: random.nextInt(4) == 0
+            ? LocalDay.ofWall(wall()).addDays(random.nextInt(90))
+            : null,
       );
       for (var i = 0; i < 3; i++) {
-        await store.create(any());
+        await store.create(draft(some(clock).take(3).toList(), name: 'n$i'));
       }
       final expected = <String>[];
+      var logged = 0;
       for (var step = 0; step < 150; step++) {
         final medicines = await store.medicines();
         final m = medicines[random.nextInt(medicines.length)];
-        switch (random.nextInt(6)) {
-          case 0:
+        switch (random.nextInt(9)) {
+          case 0 || 6:
             await store.update(m, any());
+          case 7 when random.nextInt(3) == 0:
+            await store.update(m, needed);
+          case 7 || 8:
+            for (final m in medicines) {
+              if (takesWhenNeeded(
+                m,
+                (await store.schedules()).where((s) => s.medicineId == m.id),
+                LocalDay.ofWall(wall()),
+              )) {
+                await store.logNeeded(m.id);
+                logged++;
+              }
+            }
           case 1:
             await store.stop(m);
           case 2 || 3:
@@ -1111,7 +1230,22 @@ void main() {
         reason: 'seed $seed',
       );
       expect(expected.length, greaterThan(100));
+      // What you took when needed is all there, and in no count.
+      final end = LocalDay.ofWall(wall());
+      final all = [
+        for (final d in await doses(LocalDay(2026, 3, 1), end))
+          if (d.state != DoseState.upcoming) d,
+      ];
+      final extra = all.where((d) => d.asNeeded).toList();
+      expect(extra, hasLength(logged), reason: 'seed $seed');
+      neededInAll += logged;
+      expect(
+        DoseCount(all).total,
+        all.length - extra.length,
+        reason: 'seed $seed',
+      );
     }
+    expect(neededInAll, greaterThan(40));
   });
 
   test('Android finds the icon, receivers and entry point by name', () {
