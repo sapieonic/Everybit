@@ -10,6 +10,7 @@ import '../domain/tracker_type.dart';
 import 'common.dart';
 import 'day_hero.dart';
 import 'day_line.dart';
+import 'deleted_entries.dart';
 import 'health_providers.dart';
 import 'insight_providers.dart';
 import 'medicines_screen.dart';
@@ -169,6 +170,7 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
             ],
           ),
         ],
+        DeletedEntriesLine(day),
         if (readings != null && !readings.isEmpty) ...[
           const SectionTitle('Hour by hour'),
           PlainCard(

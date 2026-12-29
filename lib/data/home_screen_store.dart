@@ -92,7 +92,7 @@ class HomeScreenStore {
         'Not removed, because you have edited it since.',
       );
     }
-    await repo.deleteEntry(entry);
+    await repo.takeBackEntry(entry);
     return const HomeScreenNote('Removed again');
   });
 }

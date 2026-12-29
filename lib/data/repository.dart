@@ -294,6 +294,9 @@ class Repository {
           return (kept: true, undo: Undoable(() => _bringBack(now)));
         }
         final usuals = await _usualsOf(t.id);
+        final deleted = await (db.select(
+          db.deletedEntries,
+        )..where((d) => d.trackerId.equals(t.id))).get();
         await _erase(t.id);
         return (
           kept: false,
@@ -303,6 +306,9 @@ class Repository {
               await db.into(db.trackers).insert(now);
               for (final u in usuals) {
                 await _putBackUsual(u);
+              }
+              for (final d in deleted) {
+                await _putInDeleted(d);
               }
             }),
           ),
@@ -324,8 +330,10 @@ class Repository {
         TrackersCompanion(hidden: Value(hidden)),
       );
 
-  /// Only for a tracker without entries.
+  /// Only for a tracker without entries. Those you deleted a short while ago
+  /// go with it, as they can't be here without their tracker.
   Future<void> _erase(String id) async {
+    await _forget((d) => d.trackerId.equals(id));
     await (db.delete(db.usuals)..where((u) => u.trackerId.equals(id))).go();
     await (db.delete(db.trackers)..where((t) => t.id.equals(id))).go();
   }
@@ -492,18 +500,48 @@ class Repository {
     return Undoable(() => _putBack(old));
   });
 
-  Future<Undoable> deleteEntry(Entry entry) async {
-    await _remove(entry.id);
-    return Undoable(() => _putBack(entry));
-  }
+  /// Removes an entry, and keeps it for [keptFor] in case you want it back.
+  Future<Undoable> deleteEntry(Entry entry) => db.transaction(() async {
+    final now = await this.entry(entry.id);
+    final t = await tracker(entry.trackerId);
+    if (now == null || t == null) {
+      throw InvalidValue('This entry is no longer here.');
+    }
+    final deleted = DeletedEntry(
+      id: now.id,
+      trackerId: now.trackerId,
+      at: now.at,
+      offsetMinutes: now.offsetMinutes,
+      day: now.day,
+      number: now.number,
+      words: now.words,
+      note: now.note,
+      tags: now.tags,
+      createdAt: now.createdAt,
+      updatedAt: now.updatedAt,
+      type: t.type,
+      unit: t.unit,
+      deletedAt: _stamp(),
+    );
+    await _putInDeleted(deleted);
+    await _remove(now.id);
+    return Undoable(() => bringBackEntry(deleted));
+  });
+
+  /// Takes back an entry that was logged by mistake a moment ago. As with Undo,
+  /// there is nothing to keep.
+  Future<void> takeBackEntry(Entry entry) => _remove(entry.id);
 
   Future<void> _remove(String id) =>
       (db.delete(db.entries)..where((e) => e.id.equals(id))).go();
 
   /// Writes every column, empty ones too. Passing the entry itself would skip
   /// those, and leave a note that an undone edit had added.
-  Future<void> _putBack(Entry e) =>
-      db.into(db.entries).insertOnConflictUpdate(e.toCompanion(false));
+  Future<void> _putBack(Entry e) => db.transaction(() async {
+    await db.into(db.entries).insertOnConflictUpdate(e.toCompanion(false));
+    // So that it is never both here and deleted.
+    await _forget((d) => d.id.equals(e.id));
+  });
 
   /// The same for many, in one go.
   Future<void> _putBackAll(List<Entry> all) => db.batch(
@@ -511,6 +549,97 @@ class Repository {
       for (final e in all) e.toCompanion(false),
     ]),
   );
+
+  // Deleted entries ----------------------------------------------------------
+
+  /// How long a deleted entry can still come back.
+  static const keptFor = Duration(days: 1);
+
+  /// The entries of [day] that you deleted a short while ago, the last deleted
+  /// first.
+  Stream<List<DeletedEntry>> watchDeleted(LocalDay day) =>
+      (db.select(db.deletedEntries)
+            ..where((d) => d.day.equalsValue(day))
+            ..orderBy([
+              (d) => OrderingTerm.desc(d.deletedAt),
+              (d) => OrderingTerm(expression: d.id),
+            ]))
+          .watch();
+
+  /// When the next deleted entry goes for good, or null without any.
+  Stream<DateTime?> watchNextToForget() {
+    final first = db.deletedEntries.deletedAt.min();
+    return (db.selectOnly(db.deletedEntries)..addColumns([first]))
+        .map((r) => r.read(first))
+        .watchSingle()
+        .map(
+          (ms) => ms == null
+              ? null
+              : DateTime.fromMillisecondsSinceEpoch(
+                  ms,
+                  isUtc: true,
+                ).add(keptFor),
+        )
+        .distinct();
+  }
+
+  /// Removes for good what was deleted [keptFor] ago or longer.
+  Future<void> forgetDeleted() => _forget(
+    (d) => d.deletedAt.isSmallerOrEqualValue(
+      _stamp().subtract(keptFor).millisecondsSinceEpoch,
+    ),
+  );
+
+  Future<void> _forget(
+    Expression<bool> Function($DeletedEntriesTable d) which,
+  ) => (db.delete(db.deletedEntries)..where(which)).go();
+
+  /// Puts a deleted entry back as it was. Not when its tracker counts in
+  /// something else by now, as "250" for ml would then say 250 cups.
+  Future<Undoable> bringBackEntry(DeletedEntry deleted) =>
+      db.transaction(() async {
+        final d = await (db.select(
+          db.deletedEntries,
+        )..where((x) => x.id.equals(deleted.id))).getSingleOrNull();
+        final t = await tracker(deleted.trackerId);
+        if (d == null || t == null) {
+          throw InvalidValue('This entry is no longer here.');
+        }
+        if (!stillFits(d, t)) {
+          throw InvalidValue(
+            '${t.name} has been changed since, so this entry would say '
+            'something else.',
+          );
+        }
+        await _putBack(
+          Entry(
+            id: d.id,
+            trackerId: d.trackerId,
+            at: d.at,
+            offsetMinutes: d.offsetMinutes,
+            day: d.day,
+            number: d.number,
+            words: d.words,
+            note: d.note,
+            tags: d.tags,
+            createdAt: d.createdAt,
+            updatedAt: d.updatedAt,
+          ),
+        );
+        return Undoable(
+          () => db.transaction(() async {
+            await _remove(d.id);
+            await _putInDeleted(d);
+          }),
+        );
+      });
+
+  /// Whether [d] still means the same in [t] as when you deleted it.
+  static bool stillFits(DeletedEntry d, Tracker t) =>
+      d.type == t.type && sameUnit(d.unit, t.unit);
+
+  Future<void> _putInDeleted(DeletedEntry d) =>
+      db.into(db.deletedEntries).insertOnConflictUpdate(d.toCompanion(false));
 
   static String? _blankToNull(String? s) =>
       s == null || s.trim().isEmpty ? null : s.trim();
@@ -538,9 +667,14 @@ class Repository {
   }) => db.transaction(() async {
     checkValue(tracker.type, number, words);
     await _checkUnchanged(tracker);
-    if (label.trim().isEmpty) throw InvalidValue('Give the usual a name.');
+    if (label.trim().isEmpty) {
+      throw InvalidValue('Give the usual a name.', field: InputField.usualName);
+    }
     if (label.trim().characters.length > 60) {
-      throw InvalidValue('Use a shorter name for the usual.');
+      throw InvalidValue(
+        'Use a shorter name for the usual.',
+        field: InputField.usualName,
+      );
     }
     final usual = Usual(
       id: newId(),

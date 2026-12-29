@@ -212,6 +212,34 @@ final backupDueProvider = Provider<bool>((ref) {
   return ref.read(nowProvider)().difference(since) >= const Duration(days: 7);
 });
 
+/// Removes deleted entries once their day is over. If the app is closed then, at
+/// the next start.
+final forgetOldProvider = Provider<void>((ref) {
+  final repo = ref.watch(repositoryProvider);
+  final now = ref.watch(nowProvider);
+  void forget() {
+    // If it fails, the next time does it.
+    repo.forgetDeleted().ignore();
+  }
+
+  Timer? timer;
+  final next = repo.watchNextToForget().listen((at) {
+    timer?.cancel();
+    timer = at == null
+        ? null
+        // A little later, as a timer may be a moment early.
+        : Timer(at.difference(now()) + const Duration(seconds: 1), forget);
+  });
+  // A timer stands still while the phone sleeps.
+  final life = AppLifecycleListener(onResume: forget);
+  ref.onDispose(() {
+    timer?.cancel();
+    next.cancel();
+    life.dispose();
+  });
+  forget();
+});
+
 /// Reads [provider] before it is needed, and keeps it. Doesn't draw the screen
 /// again when it arrives, as nothing of it shows yet.
 void loadAhead(WidgetRef ref, ProviderListenable<Object?> provider) {
