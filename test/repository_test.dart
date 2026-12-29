@@ -578,6 +578,30 @@ void main() {
       expect(await repo.entriesOn(day), hasLength(2));
     });
 
+    test('a deleted one can still change, next to a new one of the same '
+        'name', () async {
+      final old = await repo.createTracker(water);
+      await repo.addEntry(old, at: at(2026, 12, 26, 9), number: 250);
+      await repo.deleteTracker(old);
+      final deleted = await only();
+      await repo.createTracker(water);
+      const litres = TrackerDraft(
+        name: 'Water',
+        type: TrackerType.amount,
+        unit: 'L',
+      );
+      final undo = await repo.updateTracker(deleted, litres, factor: .001);
+      expect((await repo.entriesOn(day)).single.number, .25);
+      await undo.undo();
+      expect((await repo.entriesOn(day)).single.number, 250);
+      // It can't become a second one in use.
+      await expectLater(
+        repo.replaceTracker(deleted, litres),
+        throwsA(isA<InvalidValue>()),
+      );
+      expect(await repo.trackers(), hasLength(2));
+    });
+
     test('a unit is more than a number', () async {
       TrackerDraft chai(String unit) =>
           TrackerDraft(name: 'Chai', type: TrackerType.amount, unit: unit);

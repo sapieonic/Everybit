@@ -108,6 +108,7 @@ class Repository {
       db.transaction(() async {
         await _checkUnchanged(old);
         final d = await _checked(draft, old: old);
+        await _checkNameFree(d.name, old.id);
         await _setHidden(old.id, true);
         final fresh = await _insert(d, old.sortOrder);
         return Undoable(
@@ -342,7 +343,8 @@ class Repository {
     if ((d.unit?.trim().length ?? 0) > 15) {
       throw InvalidValue('Use a unit of at most 15 letters.');
     }
-    await _checkNameFree(name, old?.id);
+    // A deleted one may share its name with the one that came after it.
+    if (old == null || !old.hidden) await _checkNameFree(name, old?.id);
     final isAmount = d.type == TrackerType.amount;
     final unit = d.unit?.trim() ?? '';
     if (isAmount && isOnlyNumber(unit)) {
