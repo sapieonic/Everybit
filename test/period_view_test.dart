@@ -525,6 +525,43 @@ void main() {
     }
   });
 
+  testWidgets('on its side, the page has most of the height', (tester) async {
+    for (final scale in [1.0, 2.0]) {
+      await start(
+        tester,
+        size: const Size(640, 320),
+        textScale: scale,
+        before: fill,
+      );
+      for (final view in ['Day', 'Week', 'Month']) {
+        await tap(tester, choice(view));
+        final page = find
+            .descendant(
+              of: find.byType(TodayScreen),
+              matching: find.byType(ListView),
+            )
+            .first;
+        expect(tester.getSize(page).height, greaterThan(250), reason: view);
+        // The switch is there, and makes room when you scroll.
+        expect(choice(view).hitTestable(), findsOneWidget);
+        await tester.drag(page, const Offset(0, -150));
+        await tester.pumpAndSettle();
+        expect(choice(view).hitTestable(), findsNothing);
+        await tester.drag(page, const Offset(0, 300));
+        await tester.pumpAndSettle();
+      }
+      expect(
+        tester.getSize(find.byType(AddButton)).shortestSide,
+        greaterThanOrEqualTo(48),
+      );
+    }
+    // Upright, it stays in place.
+    await start(tester, size: const Size(390, 844), before: fill);
+    await tester.drag(find.byType(ListView).first, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(choice('Day').hitTestable(), findsOneWidget);
+  });
+
   testWidgets('each kind of card is there', (tester) async {
     await start(tester, before: fill, size: const Size(390, 5000));
     for (final view in ['Week', 'Month']) {

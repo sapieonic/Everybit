@@ -3,6 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import 'common.dart';
 import 'theme.dart';
 
+/// Whether the bars would take too much of the height, as on a phone on its
+/// side. They are lower then.
+bool isLowScreen(BuildContext context) =>
+    MediaQuery.sizeOf(context).height < 480;
+
 /// The tabs at the bottom, with room in the middle for [AddButton].
 class TabBarWithGap extends StatelessWidget {
   const TabBarWithGap({
@@ -17,8 +22,6 @@ class TabBarWithGap extends StatelessWidget {
   final int selected;
   final ValueChanged<int> onSelected;
 
-  static const _height = 80.0;
-
   @override
   Widget build(BuildContext context) {
     final p = Palette.of(context);
@@ -29,7 +32,7 @@ class TabBarWithGap extends StatelessWidget {
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: _height,
+            height: isLowScreen(context) ? 56 : 80,
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -64,7 +67,7 @@ class TabBarWithGap extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(chosen ? chosenIcon : icon, color: colour),
-              const SizedBox(height: 4),
+              SizedBox(height: isLowScreen(context) ? 0 : 4),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
@@ -95,12 +98,12 @@ class AddButton extends StatelessWidget {
   const AddButton({super.key, required this.onPressed});
   final VoidCallback onPressed;
 
-  static const size = 72.0;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colours = theme.colorScheme;
+    final low = isLowScreen(context);
+    final size = low ? 60.0 : 72.0;
     return tightText(
       Semantics(
         button: true,
@@ -122,7 +125,11 @@ class AddButton extends StatelessWidget {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Icon(Icons.add_rounded, size: 28, color: colours.onPrimary),
+                  Icon(
+                    Icons.add_rounded,
+                    size: low ? 22 : 28,
+                    color: colours.onPrimary,
+                  ),
                   Text(
                     'Add',
                     style: theme.textTheme.titleMedium?.copyWith(

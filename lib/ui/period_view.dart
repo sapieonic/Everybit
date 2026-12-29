@@ -70,8 +70,11 @@ class ViewSwitch extends StatelessWidget {
 /// A week or a month on Today: what you logged, what your Fitbit measured and
 /// your medicines, next to the one before.
 class PeriodView extends ConsumerWidget {
-  const PeriodView(this.kind, {super.key});
+  const PeriodView(this.kind, {super.key, this.top});
   final PeriodKind kind;
+
+  /// Goes above everything else, and scrolls away with it.
+  final Widget? top;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -95,6 +98,7 @@ class PeriodView extends ConsumerWidget {
       padding: const EdgeInsets.only(top: 4, bottom: belowList),
       children: [
         for (final part in [
+          ?top,
           // Any larger, and "December" would break in the middle.
           MediaQuery.withClampedTextScaling(
             maxScaleFactor: 1.5,

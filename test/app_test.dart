@@ -10,8 +10,8 @@ import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/ui/common.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
-import 'package:everybit/ui/theme.dart';
 import 'package:everybit/ui/tracker_tile.dart';
+import 'package:everybit/ui/theme.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -64,6 +64,17 @@ void main() {
   Future<void> tap(WidgetTester tester, Finder f) async {
     await tester.tap(f);
     await tester.pumpAndSettle();
+  }
+
+  /// The card about how to begin pushes the lower ones off an empty Today.
+  Future<void> openTile(WidgetTester tester, String name) async {
+    final tile = find.descendant(
+      of: find.byType(TrackerTile),
+      matching: find.text(name),
+    );
+    await tester.ensureVisible(tile);
+    await tester.pumpAndSettle();
+    await tap(tester, tile);
   }
 
   /// Scrolls the form until it shows [f].
@@ -285,7 +296,7 @@ void main() {
       const TrackerDraft(name: 'Ate out', type: TrackerType.yesNo),
     );
     await tester.pumpAndSettle();
-    await tap(tester, find.text('Coffee'));
+    await openTile(tester, 'Coffee');
     await tester.enterText(field('Amount'), '1,5');
     await tap(tester, button('Save'));
     await tap(tester, find.text('Meals'));
@@ -318,7 +329,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    await tap(tester, find.text('Meals'));
+    await openTile(tester, 'Meals');
     await tester.enterText(field('What was it?'), 'poha, tea');
     await tap(tester, find.text('Keep as a usual'));
     await tester.enterText(field('Name for the usual'), 'Breakfast');
@@ -590,6 +601,46 @@ void main() {
     await tap(tester, button('Replace'));
     expect(find.text('Restored 1 entry'), findsOneWidget);
     expect((await repo.entriesOn(today)).single.number, 250);
+  });
+
+  testWidgets('an empty Today says how to begin, until the first entry', (
+    tester,
+  ) async {
+    await start(tester);
+    final welcome = find.text('Your day starts here');
+    expect(welcome, findsOneWidget);
+    expect(find.textContaining('Tap Add'), findsOneWidget);
+    expect(find.textContaining('curve'), findsOneWidget);
+    // Not on other days, nor for the week.
+    await tap(tester, find.byTooltip('Previous day'));
+    expect(welcome, findsNothing);
+    await tap(tester, find.text('Back to today'));
+    expect(welcome, findsOneWidget);
+    await repo.addEntry(
+      (await repo.trackers()).firstWhere((t) => t.name == 'Water'),
+      at: Moment.fromLocal(now),
+      number: 250,
+    );
+    await tester.pumpAndSettle();
+    expect(welcome, findsNothing);
+    // It is about beginning, not about an empty day.
+    now = DateTime(2026, 12, 27, 9);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('things logged today'), findsOneWidget);
+    expect(welcome, findsNothing);
+  });
+
+  testWidgets('Data tells that there is a widget', (tester) async {
+    await start(tester);
+    await tap(tester, find.text('Data'));
+    await tester.scrollUntilVisible(
+      find.text('Log from your home screen'),
+      100,
+      scrollable: find.byType(Scrollable).hitTestable().first,
+    );
+    expect(find.textContaining('choose Widgets'), findsOneWidget);
   });
 
   testWidgets('a wrong file is refused before you type a password', (
@@ -1214,7 +1265,7 @@ void main() {
     tester,
   ) async {
     await start(tester);
-    await tap(tester, find.text('Meals'));
+    await openTile(tester, 'Meals');
     tester.view.viewInsets = const FakeViewPadding(bottom: 300 * 3);
     await tester.pumpAndSettle();
     await tester.drag(find.byType(WhenField), const Offset(0, -400));
@@ -1275,7 +1326,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('things logged today'), findsOneWidget);
 
-    await tap(tester, find.text('Meals'));
+    await openTile(tester, 'Meals');
     await tester.enterText(field('What was it?'), 'Dosa and chutney');
     await tester.pump();
     await tester.binding.handlePopRoute();
@@ -1337,7 +1388,7 @@ void main() {
 
   testWidgets('a long Hindi meal can be kept as a usual', (tester) async {
     await start(tester);
-    await tap(tester, find.text('Meals').last);
+    await openTile(tester, 'Meals');
     await tester.enterText(
       field('What was it?'),
       'सुबह ब्रोकोली और मिक्स्ड वेजिटेबल सैंडविच, ग्रीन टी, थोड़े अंगूर',

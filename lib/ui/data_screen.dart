@@ -186,6 +186,14 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           ],
         ),
         const HealthSection(),
+        const SectionTitle('Log from your home screen'),
+        const PlainCard(
+          child: Text(
+            'Everybit has a widget that logs your usuals without opening the '
+            'app. Press and hold an empty spot on your home screen, choose '
+            'Widgets, then Everybit.',
+          ),
+        ),
       ],
     );
   }

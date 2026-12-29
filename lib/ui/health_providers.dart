@@ -28,6 +28,25 @@ final latestReadingsProvider = StreamProvider<Map<HealthKind, DateTime>>(
   (ref) => ref.watch(healthStoreProvider).watchLatest(),
 );
 
+/// The app you connected, when not one reading of it has ever arrived. Null
+/// before the first look is over, and once there was any.
+final silentAppProvider = Provider<String?>((ref) {
+  final connection = ref.watch(healthConnectionProvider).value;
+  if (connection == null || connection.seen.containsKey(connection.app)) {
+    return null;
+  }
+  final readings = ref.watch(latestReadingsProvider).value;
+  if (readings == null || readings.isNotEmpty) return null;
+  final looked =
+      ref.watch(healthLastSyncProvider).value != null ||
+      ref.watch(
+        healthSyncProvider.select(
+          (s) => s.stage == SyncStage.idle && s.problem != null,
+        ),
+      );
+  return looked ? connection.app : null;
+});
+
 /// What Health Connect allows right now, for the connect screen. Looked up
 /// again when you come back from the store or from the settings.
 final healthAccessProvider = FutureProvider.autoDispose<HealthAccess>((ref) {

@@ -458,6 +458,50 @@ void main() {
     await expectRow(tester, 'Steps', 'Today, 10:05');
   });
 
+  testWidgets('Today says that no Fitbit data has come, until some has', (
+    tester,
+  ) async {
+    await start(tester);
+    await tap(tester, find.text('Today'));
+    final silent = find.text('No Fitbit data yet');
+    // The way to connect says enough.
+    expect(silent, findsNothing);
+    await tap(tester, find.textContaining('Connect your Fitbit'));
+    await tap(tester, button('Continue to Health Connect'));
+    // It can't know whether anything is coming.
+    expect(find.textContaining('on its way'), findsNothing);
+    expect(
+      find.text('Connected. Looking for your Fitbit data…'),
+      findsOneWidget,
+    );
+    expect(silent, findsOneWidget);
+    await tap(tester, silent);
+    expect(find.text('Your data'), findsOneWidget);
+    await show(tester, find.text('Nothing from Google Health yet'));
+    await show(tester, find.textContaining('Partner apps'));
+
+    // Steps of the phone itself are not from the Fitbit.
+    source.put(walk('phone', app: phoneItself));
+    await show(tester, button('Sync now'));
+    await tap(tester, button('Sync now'));
+    await tap(tester, find.text('Today'));
+    expect(silent, findsOneWidget);
+
+    source.put(walk('a'));
+    await tap(tester, find.text('Data'));
+    await show(tester, button('Sync now'));
+    await tap(tester, button('Sync now'));
+    await tap(tester, find.text('Today'));
+    expect(silent, findsNothing);
+    // Data came once, so the set-up works.
+    source.delete('a');
+    await tap(tester, find.text('Data'));
+    await show(tester, button('Sync now'));
+    await tap(tester, button('Sync now'));
+    await tap(tester, find.text('Today'));
+    expect(silent, findsNothing);
+  });
+
   testWidgets('a change of source that was interrupted says to choose again', (
     tester,
   ) async {
