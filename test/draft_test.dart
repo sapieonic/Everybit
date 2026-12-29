@@ -334,6 +334,25 @@ void main() {
     expect(find.text('Every other day'), findsOneWidget);
   });
 
+  testWidgets('one whose medicine has gone says so, once', (tester) async {
+    await start(tester);
+    final store = MedicineStore(repo.db, now: () => now);
+    final (m, _) = await store.create(
+      const MedicineDraft(name: 'Iron', dose: '1', times: [ClockTime(9, 0)]),
+    );
+    await go(tester, '/medicine/${m.id}');
+    await tester.enterText(field('Dose'), '2');
+    await leave(tester);
+    await close(tester);
+    await store.delete(m);
+    await comeBack(tester);
+    await open(tester);
+    await tap(tester, offer('Iron'));
+    expect(find.text('This medicine is no longer here.'), findsOneWidget);
+    expect(offer('Iron'), findsNothing);
+    expect(await kept(), isEmpty);
+  });
+
   testWidgets('changes to a medicine come back, and starting over shows what '
       'is saved', (tester) async {
     await start(tester);
