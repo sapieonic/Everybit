@@ -1127,6 +1127,32 @@ void main() {
     expect(button('Add a medicine'), findsOneWidget);
   });
 
+  testWidgets('a shaky double tap there marks one dose, not the next', (
+    tester,
+  ) async {
+    await start(
+      tester,
+      before: () async {
+        for (final name in ['Iron', 'Zinc', 'Folate']) {
+          await add(name, ['15:00'], on: DateTime(2026, 12, 26, 5));
+        }
+      },
+    );
+    await tap(tester, onToday);
+    await tap(tester, find.text('3 not marked'));
+    final spot = tester.getCenter(button('Taken').first);
+    await tester.tapAt(spot);
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.tapAt(spot);
+    await tester.pumpAndSettle();
+    expect(await store.doses(today, today), hasLength(1));
+    // The next one is there for a tap of its own.
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.tapAt(spot);
+    await tester.pumpAndSettle();
+    expect(await store.doses(today, today), hasLength(2));
+  });
+
   testWidgets('a screen reader tells two doses of one medicine apart', (
     tester,
   ) async {
