@@ -1138,6 +1138,72 @@ void main() {
       expect((d.night!.start, d.night!.end), (t(25, 23), t(26, 7)));
     });
 
+    test('a night with a long break awake keeps both parts', () {
+      final d = DaySleep.of([
+        sleep(t(25, 22), t(26, 0, 30)),
+        sleep(t(26, 3), t(26, 6, 30), 'L60 A30 D60 R60'),
+      ]);
+      final n = d.night!;
+      expect((n.start, n.end, n.pieces), (t(25, 22), t(26, 6, 30), 2));
+      // The part without stages counts whole, the other without its half hour
+      // awake.
+      expect((n.asleep, n.inBed), (150 + 180, 360));
+      expect(n.parts.map((p) => p.asleep), [150, 180]);
+      expect(n.breaks, [150]);
+      expect(d.naps, isEmpty);
+      // Deep sleep of half a night is not the deep sleep of the night.
+      expect((n.hasStages, n.stagesTellAll), (true, false));
+    });
+
+    test('what belongs to the night, and what does not', () {
+      /// How many parts the night has, and the minutes of each nap.
+      String of(List<(DateTime, DateTime)> all) {
+        final d = DaySleep.of([for (final (from, to) in all) sleep(from, to)]);
+        final naps = [for (final n in d.naps) n.asleep.round()];
+        return '${d.night?.pieces ?? 0} $naps';
+      }
+
+      final late = (t(26, 0, 30), t(26, 7));
+      // Dozed off on the sofa, and went to bed three hours later.
+      expect(of([(t(25, 20, 30), t(25, 21, 15)), late]), '1 [45]');
+      // Jet lag: fast asleep at 18:30, wide awake from 22:00.
+      expect(of([(t(25, 18, 30), t(25, 22)), late]), '2 []');
+      expect(of([(t(25, 18, 30), t(25, 20)), late]), '1 [90]');
+      // Slept in again after the child went to school, or just nodded off.
+      expect(of([late, (t(26, 9), t(26, 11))]), '2 []');
+      expect(of([(t(25, 22), t(26, 4)), (t(26, 7, 30), t(26, 9))]), '2 []');
+      expect(of([(t(25, 22), t(26, 4)), (t(26, 7, 30), t(26, 8))]), '1 [30]');
+      // A nap by day stays one, however short the night was.
+      expect(
+        of([(t(26, 3), t(26, 5)), (t(26, 9, 30), t(26, 10, 30))]),
+        '1 [60]',
+      );
+      expect(of([late, (t(26, 13), t(26, 14))]), '1 [60]');
+      // Before and after a night shift are two sleeps.
+      expect(of([(t(25, 19), t(25, 22)), (t(26, 7), t(26, 13))]), '1 [180]');
+      // Six hours awake is the most.
+      expect(of([(t(25, 22), t(25, 23)), (t(26, 5), t(26, 8))]), '2 []');
+      expect(of([(t(25, 22), t(25, 23)), (t(26, 5, 1), t(26, 8))]), '1 [60]');
+      // Only a doze in the evening is not a night.
+      expect(of([(t(25, 21), t(25, 21, 40))]), '0 [40]');
+    });
+
+    test('two devices that saw the same broken night count once', () {
+      final parts = [
+        sleep(t(25, 22), t(26, 0, 30), 'L150'),
+        sleep(t(26, 3), t(26, 6, 30), 'L210'),
+      ];
+      for (final other in [
+        // One slept through the break, the other has the same parts.
+        [sleep(t(25, 21, 50), t(26, 6, 40))],
+        [sleep(t(25, 22, 5), t(26, 0, 20)), sleep(t(26, 3, 5), t(26, 6, 40))],
+      ]) {
+        final d = DaySleep.of([...other, ...parts]);
+        expect((d.night!.asleep, d.night!.pieces), (360, 2));
+        expect(d.naps, isEmpty);
+      }
+    });
+
     test('naps are listed by themselves', () {
       final d = DaySleep.of([
         sleep(t(25, 23), t(26, 6)),

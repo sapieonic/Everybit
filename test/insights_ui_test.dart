@@ -371,6 +371,60 @@ void main() {
       expect(find.text('Last night you slept 7 h 14 min.'), findsOneWidget);
       semantics.dispose();
     });
+
+    testWidgets('a broken night shows its parts and the time awake', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await start(
+        tester,
+        before: () async {
+          await saveNumbers(repo, today, {DayMetric.asleepMinutes: 330});
+          await saveRecords([
+            // The Fitbit shares no stages for a short sleep.
+            healthRecord(HealthKind.sleep, wall(25, 22), wall(26, 0, 30)),
+            healthRecord(
+              HealthKind.sleep,
+              wall(26, 3),
+              wall(26, 6, 30),
+              detail: stages('L60 A30 D60 R60'),
+            ),
+          ]);
+        },
+      );
+      expect(
+        spoken(tester, '5 h 30 min'),
+        contains('From 22:00 to 06:30, in 2 parts'),
+      );
+      await tap(tester, find.text('asleep'));
+      expect(find.text('5 h 30 min'), findsOneWidget);
+      expect(find.text('22:00 to 06:30, in 2 parts'), findsOneWidget);
+      for (final (name, value) in [
+        ('22:00 to 00:30', '2 h 30 min'),
+        ('Awake in between', '2 h 30 min'),
+        ('03:00 to 06:30', '3 h'),
+      ]) {
+        expect(
+          find.widgetWithText(NameAndValue, name).evaluate().length,
+          1,
+          reason: name,
+        );
+        expect(
+          find.descendant(
+            of: find.widgetWithText(NameAndValue, name),
+            matching: find.text(value),
+          ),
+          findsOneWidget,
+          reason: name,
+        );
+      }
+      expect(
+        find.textContaining('shared no sleep stages for 22:00 to 00:30'),
+        findsOneWidget,
+      );
+      expect(find.text('Naps'), findsNothing);
+      semantics.dispose();
+    });
   });
 
   group('Trends', () {

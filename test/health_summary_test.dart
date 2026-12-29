@@ -204,8 +204,7 @@ void main() {
       }
     });
 
-    test('an evening part joins the night from 20:00, up to two hours before '
-        'the rest', () {
+    test('an evening part joins the night it belongs to', () {
       LocalDay dayOfEarly(DateTime start, DateTime end, DateTime rest) =>
           sums.daysOfSleep([
             saved(berlin, HealthKind.sleep, rest, t(26, 7), id: 'rest'),
@@ -213,8 +212,15 @@ void main() {
           ])['early']!;
       final evening = LocalDay(2026, 12, 25);
       expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 1)), day);
-      expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 1, 1)), evening);
-      expect(dayOfEarly(t(25, 19, 59), t(25, 23), t(26, 1)), evening);
+      expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 5)), day);
+      expect(dayOfEarly(t(25, 20), t(25, 23), t(26, 5, 1)), evening);
+      // A short sleep only when the rest follows soon.
+      expect(dayOfEarly(t(25, 20), t(25, 20, 40), t(25, 22, 40)), day);
+      expect(dayOfEarly(t(25, 20), t(25, 20, 40), t(25, 22, 41)), evening);
+      // Before 20:00, only a long one.
+      expect(dayOfEarly(t(25, 19, 59), t(25, 22, 59), t(26, 1)), day);
+      expect(dayOfEarly(t(25, 19, 59), t(25, 22, 58), t(26, 0)), evening);
+      expect(dayOfEarly(t(25, 17, 59), t(25, 23), t(26, 1)), evening);
       expect(dayOfEarly(t(25, 19), t(26, 0, 10), t(26, 1)), day);
     });
 

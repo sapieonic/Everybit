@@ -1084,17 +1084,17 @@ void main() {
       source.put(rest);
       await next();
       expect(await asleep(), (null, 460.0));
-      // Now more than two hours later.
-      source.put(part('rest', t(1, 1, 45), 300));
+      // Now more than six hours later.
+      source.put(part('rest', t(1, 5, 45), 100));
       await next();
-      expect(await asleep(), (100.0, 300.0));
+      expect(await asleep(), (100.0, 100.0));
       source.put(rest);
       await next();
       expect(await asleep(), (null, 460.0));
-      // The early part ends sooner than two hours before the rest.
-      source.put(part('early', t(2, 22), 20));
+      // The early part is now a doze, more than two hours before the rest.
+      source.put(part('early', t(2, 21, 40), 40));
       await next();
-      expect(await asleep(), (20.0, 360.0));
+      expect(await asleep(), (null, 360.0));
     });
 
     test('has any number of parts, and a nap before 20:00 is none', () async {
@@ -1113,6 +1113,48 @@ void main() {
       source.delete('b');
       await next();
       expect(await number(1, DayMetric.asleepMinutes), 360);
+    });
+
+    test('is one night after a long break awake', () async {
+      source.put(early);
+      source.put(part('rest', t(1, 3), 210));
+      await connect();
+      await sync.run();
+      expect(await asleep(), (null, 310.0));
+    });
+
+    test('that an earlier version cut short is added up again once', () async {
+      // Both parts end on the same day, so only the numbers change.
+      source.put(part('early', t(2, 22), 150));
+      source.put(part('rest', t(1, 3), 210));
+      await connect();
+      await sync.run();
+      expect(await asleep(), (null, 360.0));
+      Future<void> asBefore() =>
+          (db.update(db.healthDays)
+                ..where((d) => d.metric.equalsValue(DayMetric.asleepMinutes)))
+              .write(const HealthDaysCompanion(value: Value(210)));
+      Future<void> caughtUp(String version) => db
+          .into(db.settings)
+          .insertOnConflictUpdate(
+            Setting(key: 'health_caught_up', value: version),
+          );
+      final heart = (await store.kindSyncs())[HealthKind.heartRate]!.encode();
+
+      await asBefore();
+      await caughtUp('1');
+      // Even if Health Connect has nothing to say.
+      source.availability = HealthAvailability.missing;
+      later(const Duration(hours: 1));
+      await sync.run();
+      expect(await asleep(), (null, 360.0));
+      // What the version before did by itself isn't done again.
+      expect((await store.kindSyncs())[HealthKind.heartRate]!.encode(), heart);
+
+      await asBefore();
+      later(const Duration(hours: 1));
+      await sync.run();
+      expect(await number(1, DayMetric.asleepMinutes), 210);
     });
 
     test('that an earlier version split is put together once', () async {

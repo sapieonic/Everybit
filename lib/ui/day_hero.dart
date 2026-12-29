@@ -78,7 +78,8 @@ class DayHero extends ConsumerWidget {
       '$big ${small.join(', ')}',
       if (night != null)
         'From ${formatTime(context, night.start)} to '
-            '${formatTime(context, night.wokeAt())}',
+            '${formatTime(context, night.wokeAt())}'
+            '${night.pieces > 1 ? ', in ${night.pieces} parts' : ''}',
       if (asleep != null) '$count $logged',
       if (next != null) 'Next dose at ${formatTime(context, next)}',
     ].join('. ');
@@ -255,7 +256,8 @@ class _Arc extends StatelessWidget {
                       card: p.card,
                       sleep: [
                         for (final b in [?sleep?.night, ...?sleep?.naps])
-                          (arc.at(b.start), arc.at(b.wokeAt())),
+                          for (final part in b.parts)
+                            (arc.at(part.start), arc.at(part.wokeAt())),
                       ],
                       awakeFrom: switch (sleep?.night) {
                         final n? => arc.at(n.wokeAt()),

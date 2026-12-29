@@ -12,6 +12,7 @@ import 'explain_button.dart';
 import 'health_words.dart';
 import 'insight_providers.dart';
 import 'providers.dart';
+import 'theme.dart';
 import 'tracker_icon.dart';
 
 /// The night you woke up from on one day.
@@ -143,13 +144,29 @@ class _SleepScreenState extends ConsumerState<SleepScreen> {
               '${n.pieces > 1 ? ', in ${n.pieces} parts' : ''}',
               style: text.bodySmall,
             ),
+            if (n.pieces > 1) ...[
+              const SizedBox(height: 14),
+              for (final (i, part) in n.parts.indexed) ...[
+                if (i > 0) _Stretch('Awake in between', n.breaks[i - 1]),
+                _Stretch(_span(context, part), part.asleep, asleep: true),
+              ],
+            ],
             const SizedBox(height: 20),
-            if (n.hasStages)
-              Hypnogram(n)
-            else
+            if (n.hasStages) ...[
+              Hypnogram(n),
+              if (n.parts.where((p) => !p.hasStages).toList() case final none
+                  when none.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(
+                  'Your Fitbit shared no sleep stages for '
+                  '${none.map((p) => _span(context, p)).join(' and ')}. Time '
+                  'you lay awake then may be counted as sleep.',
+                ),
+              ],
+            ] else
               const Text(
-                'There are no sleep stages for this night, so time awake in '
-                'between may be counted as sleep.',
+                'There are no sleep stages for this night, so time you lay '
+                'awake may be counted as sleep.',
               ),
           ],
         ),
@@ -163,6 +180,28 @@ class _SleepScreenState extends ConsumerState<SleepScreen> {
       ],
     ];
   }
+}
+
+/// One part of a broken night, or the time awake before the next part.
+class _Stretch extends StatelessWidget {
+  const _Stretch(this.name, this.minutes, {this.asleep = false});
+  final String name;
+  final double minutes;
+  final bool asleep;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: NameAndValue(
+        name: Text(
+          name,
+          style: asleep ? null : TextStyle(color: Palette.of(context).soft),
+        ),
+        value: formatMinutes(minutes),
+      ),
+    ),
+  );
 }
 
 class _Pair extends StatelessWidget {
