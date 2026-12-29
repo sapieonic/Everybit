@@ -82,6 +82,22 @@ String _howMany(List<Entry> entries, List<Usual> usuals) => [
   if (usuals.isNotEmpty) _count(usuals.length, 'usual', 'usuals'),
 ].join(' and ');
 
+/// What no other type has room for: "Its goal (at most 3 cups) and its usual
+/// amount (1 cup) go." Null when there is neither.
+String? _leftBehind(Tracker old) {
+  if (old.type != TrackerType.amount) return null;
+  final parts = [
+    if (old.goalKind case final kind?)
+      'goal (${kind.label.toLowerCase()} '
+          '${formatAmount(old.goalValue!, old.unit)})',
+    if (old.usualAmount case final usual?)
+      'usual amount (${formatAmount(usual, old.unit)})',
+  ];
+  return parts.isEmpty
+      ? null
+      : 'Its ${parts.join(' and its ')} ${parts.length == 1 ? 'goes' : 'go'}.';
+}
+
 class _TypeDialog extends StatelessWidget {
   const _TypeDialog(this.old, this.next, this.entries, this.usuals);
   final Tracker old;
@@ -93,6 +109,7 @@ class _TypeDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final to = next.type.label.toLowerCase();
+    final leftBehind = _leftBehind(old);
     final stuck = <String>[];
     final examples = <String, String>{};
     for (final e in entries) {
@@ -119,7 +136,8 @@ class _TypeDialog extends StatelessWidget {
           '${_count(stuck.length, 'entry', 'entries')} can’t be changed to '
           '$to, such as “${stuck.first}”.\n\n'
           'So the ${old.name} you have now is deleted, and a new one takes its '
-          'place. What you logged stays in your history as it is.',
+          'place. What you logged stays in your history as it is.'
+          '${leftBehind == null ? '' : ' $leftBehind'}',
         ),
         actions: [
           TextButton(
@@ -186,6 +204,11 @@ class _TypeDialog extends StatelessWidget {
             Text(
               'The ${usuals.length == 1 ? 'usual changes' : 'usuals change'} '
               'along with it.',
+            ),
+          if (leftBehind != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(leftBehind),
             ),
         ],
       ),
@@ -324,7 +347,10 @@ class _UnitDialogState extends State<_UnitDialog> {
                   onChanged: (_) => setState(() => _wrong = false),
                   onSubmitted: (_) => _done(),
                   decoration: InputDecoration(
-                    labelText: '1 $one is how many $other?',
+                    // "250 ml" has a number of its own.
+                    labelText:
+                        '${splitUnit(one) == null ? '1 $one' : one} is how '
+                        'many $other?',
                     suffixText: other,
                     errorText: _wrong ? 'Enter a number such as 150' : null,
                   ),
