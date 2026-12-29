@@ -196,6 +196,14 @@ final dayEntriesProvider = StreamProvider.autoDispose
     .family<List<Entry>, LocalDay>(
       (ref, day) => ref.watch(repositoryProvider).watchDay(day),
     );
+
+/// The newest entry of a tracker, by its ID.
+final lastEntryProvider = StreamProvider.autoDispose.family<Entry?, String>(
+  (ref, id) => ref.watch(repositoryProvider).watchLastEntry(id),
+);
+final entryCountsProvider = StreamProvider<Map<String, int>>(
+  (ref) => ref.watch(repositoryProvider).watchEntryCounts(),
+);
 final lastBackupProvider = StreamProvider<DateTime?>(
   (ref) => ref.watch(repositoryProvider).watchLastBackup(),
 );
