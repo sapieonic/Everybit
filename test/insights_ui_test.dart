@@ -515,14 +515,20 @@ void main() {
     ) async {
       await open(tester, coffee: 60);
       expect(find.text('Choose a habit to see the comparison.'), findsOne);
+      // Coffee every day leaves nothing to compare with, so it starts with a
+      // time.
       await choose(tester, 'Habit', 'Coffee');
-      // Coffee every day leaves nothing to compare with.
-      expect(find.text('Too early to say'), findsOneWidget);
-      expect(find.textContaining('10 more for “No coffee”'), findsOneWidget);
+      expect(find.text('Coffee after 15:00'), findsOneWidget);
+      // Whoever asks for it anyway is told, and gets the way back.
+      await tap(tester, find.text('Any at all'));
+      expect(find.text('Too few days without it'), findsOneWidget);
+      expect(find.textContaining('This was so on 59 of 59 days.'), findsOne);
       expect(find.text('59 days'), findsOneWidget);
       expect(find.text('0 days'), findsOneWidget);
-      await tap(tester, find.text('After a time'));
-      expect(find.text('Coffee after 15:00'), findsOneWidget);
+      await tap(
+        tester,
+        find.widgetWithText(OutlinedButton, 'Coffee after 15:00'),
+      );
       expect(find.text('No coffee after 15:00'), findsOneWidget);
       expect(
         find.textContaining(RegExp(r'^You slept .* less the night after$')),
@@ -552,6 +558,7 @@ void main() {
       await open(tester, coffee: 60);
       // Too few days to compare, so nothing to explain about the link.
       await choose(tester, 'Habit', 'Coffee');
+      await tap(tester, find.text('Any at all'));
       expect(find.text('Explain'), findsOneWidget);
       await tap(tester, find.text('After a time'));
       expect(find.text('Explain'), findsNWidgets(2));

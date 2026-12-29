@@ -10,7 +10,6 @@ import '../domain/health.dart';
 import '../domain/links.dart';
 import '../domain/metrics.dart';
 import '../domain/summary.dart';
-import '../domain/tracker_type.dart';
 import 'charts.dart';
 import 'common.dart';
 import 'explain_button.dart';
@@ -168,7 +167,12 @@ class LinkSection extends ConsumerWidget {
             onChanged: (id) => setHabit(
               id.startsWith('#:')
                   ? Habit.tag(id.substring(2))
-                  : _usual(trackers.firstWhere((t) => t.id == id.substring(2))),
+                  : startingHabit(
+                      trackers.firstWhere((t) => t.id == id.substring(2)),
+                      choice.outcome,
+                      days,
+                      trackers,
+                    ),
             ),
           ),
           if (tracker != null && habit != null)
@@ -177,7 +181,7 @@ class LinkSection extends ConsumerWidget {
               key: ValueKey((tracker.id, tracker.unit, habit.kind)),
               tracker: tracker,
               habit: habit,
-              usualAmount: _usualAmount(tracker),
+              usualAmount: usualAmount(tracker, days),
               onChanged: setHabit,
             ),
           const SizedBox(height: 10),
@@ -199,31 +203,21 @@ class LinkSection extends ConsumerWidget {
                       choice.outcome,
                       days,
                       trackers,
-                      clock: (m) =>
-                          formatTime(context, DateTime.utc(2000, 1, 1, 0, m)),
+                      clock: (m) => _clock(context, m),
                     ),
+                    trackers: trackers,
+                    narrower: () => narrowerHabits(
+                      tracker!,
+                      choice.outcome,
+                      days,
+                      trackers,
+                    ),
+                    onChanged: setHabit,
                   ),
           ),
         ],
       ],
     );
-  }
-
-  /// The question asked first about a tracker.
-  static Habit _usual(Tracker t) => switch (t.type) {
-    TrackerType.yesNo => Habit.yes(t.id),
-    TrackerType.rating => Habit.rated(t.id, 4),
-    _ => Habit.logged(t.id),
-  };
-
-  /// A sensible amount to start from: your goal, or an ordinary day.
-  double _usualAmount(Tracker t) {
-    if (t.goalValue case final goal? when goal > 0) return goal;
-    final totals = [
-      for (final d in days)
-        if (d.trackers[t.id] case final s?) s.total,
-    ]..sort();
-    return totals.isEmpty ? 1 : totals[totals.length ~/ 2];
   }
 }
 
@@ -252,8 +246,6 @@ class _HabitDetailsState extends State<_HabitDetails> {
         : '',
   );
   String? _error;
-
-  static const _afternoon = 15 * 60;
 
   @override
   void dispose() {
@@ -289,7 +281,7 @@ class _HabitDetailsState extends State<_HabitDetails> {
                         t.id,
                         widget.usualAmount,
                       ),
-                      HabitKind.after => Habit.after(t.id, _afternoon),
+                      HabitKind.after => Habit.after(t.id, usualHabitMinute),
                       _ => Habit.logged(t.id),
                     });
                   },
@@ -358,14 +350,54 @@ class _HabitDetailsState extends State<_HabitDetails> {
       ],
     );
   }
-
-  static String _clock(BuildContext context, int m) =>
-      formatTime(context, DateTime.utc(2000, 1, 1, 0, m));
 }
 
+String _clock(BuildContext context, int m) =>
+    formatTime(context, DateTime.utc(2000, 1, 1, 0, m));
+
 class _Result extends StatelessWidget {
-  const _Result(this.r);
+  const _Result(
+    this.r, {
+    required this.trackers,
+    required this.narrower,
+    required this.onChanged,
+  });
   final LinkResult r;
+  final List<Tracker> trackers;
+
+  /// See [narrowerHabits].
+  final List<Habit> Function() narrower;
+  final ValueChanged<Habit> onChanged;
+
+  /// What to ask in place of a habit you have nearly every day.
+  List<Widget> _narrower(BuildContext context) {
+    final habits = narrower();
+    final tracker = trackers.firstWhere((t) => t.id == r.habit.trackerId);
+    final what = Habit.kindsFor(tracker.type).contains(HabitKind.atLeast)
+        ? 'a time or an amount'
+        : 'a time';
+    return [
+      const SizedBox(height: 6),
+      Text(
+        habits.isEmpty
+            ? 'Try $what above, one that only some of your days reach.'
+            : 'Try $what instead:',
+      ),
+      for (final h in habits) ...[
+        const SizedBox(height: 10),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton(
+            onPressed: () => onChanged(h),
+            child: Text(
+              h.names(trackers, (m) => _clock(context, m)).$1,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ],
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -395,6 +427,8 @@ class _Result extends StatelessWidget {
           const SizedBox(height: 8),
         ],
         Text(r.detail),
+        if (r.isNearlyAlways && r.habit.kind == HabitKind.logged)
+          ..._narrower(context),
         const SizedBox(height: 6),
         if (r.isCompared) ...[
           Text(

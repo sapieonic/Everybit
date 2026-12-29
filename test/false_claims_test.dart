@@ -165,6 +165,40 @@ void main() {
     });
   });
 
+  test('no link is claimed when you never answer no', () {
+    // Water is logged on most days only. Nights after the other days are
+    // shorter, whatever you had, as on a bad day you log less.
+    for (final (logs, shorter) in [(.9, 0), (.7, 40), (.4, 40)]) {
+      var clear = 0, early = 0;
+      for (var run = 0; run < _runs; run++) {
+        final s = SampleDays(last: today, count: _count)
+          ..entries.clear()
+          ..health.clear();
+        var quiet = false;
+        for (var i = 0; i < _count; i++) {
+          final day = first.addDays(i);
+          s.health[day] = {
+            DayMetric.asleepMinutes: 430 + 40 * bell() - (quiet ? shorter : 0),
+          };
+          quiet = !chance(logs);
+          if (!quiet) s.add(s.water, day, 9, number: 250);
+          if (chance(.4)) s.add(s.ateOut, day, 20, number: 1);
+        }
+        final r = findLink(
+          const Habit.yes('ate_out'),
+          DayMetric.asleepMinutes,
+          s.days,
+          s.trackers,
+        );
+        expect(r.silenceIsNo, isTrue);
+        if (r.state == LinkState.clear) clear++;
+        if (r.state == LinkState.tooEarly) early++;
+      }
+      expect(clear / _runs, lessThan(.04), reason: '$logs');
+      expect(early / _runs, lessThan(.2), reason: '$logs');
+    }
+  });
+
   group('a real link is found', () {
     // 28 days, 11 of them with the habit, and nights that vary by 45 minutes.
     double found(int minutes) => links(() {

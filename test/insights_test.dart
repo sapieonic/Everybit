@@ -232,6 +232,114 @@ void main() {
       ]);
     });
 
+    test('without a single no, days with other entries count as a no', () {
+      SampleDays yesOnly() {
+        final s = blank(count: 6);
+        for (var i = 0; i < 4; i++) {
+          s.add(s.water, s.first.addDays(i), 9, number: 250);
+        }
+        s.add(s.ateOut, s.first.addDays(1), 20, number: 1);
+        // Alone on its day, so nobody knows what days like it are like.
+        s.add(s.ateOut, s.first.addDays(4), 20, number: 1);
+        return s;
+      }
+
+      final s = yesOnly();
+      expect(nights(s, const Habit.yes('ate_out')), [
+        [2],
+        [1, 3, 4],
+      ]);
+      final r = findLink(
+        const Habit.yes('ate_out'),
+        DayMetric.asleepMinutes,
+        s.days,
+        s.trackers,
+      );
+      expect(r.detail, contains('You never answer no. So each day'));
+      expect(topicFromLink(r).text, contains('You never answer no.'));
+
+      // One no, even today, and a day without an answer can be either.
+      final no = yesOnly();
+      no.add(no.ateOut, today, 20, number: 0);
+      expect(nights(no, const Habit.yes('ate_out')), [
+        [2, 5],
+        isEmpty,
+      ]);
+      // A rating is never guessed.
+      s.add(s.mood, s.first, 20, number: 4);
+      expect(nights(s, const Habit.rated('mood', 4)), [
+        [1],
+        isEmpty,
+      ]);
+    });
+
+    test('a daily habit starts with a time, else an amount', () {
+      /// Coffee each day, one more at 16:00 and two at noon on some days.
+      (SampleDays, Habit) start({
+        bool Function(int ago)? late,
+        bool Function(int ago)? double,
+        bool Function(int ago)? had,
+        int count = 60,
+        DayMetric outcome = DayMetric.asleepMinutes,
+      }) {
+        final s = blank(count: count);
+        for (var ago = 0; ago < count; ago++) {
+          final day = today.addDays(-ago);
+          s.add(s.water, day, 9, number: 250);
+          if (had?.call(ago) ?? true) s.add(s.coffee, day, 8, number: 1);
+          if (late?.call(ago) ?? false) s.add(s.coffee, day, 16, number: 1);
+          if (double?.call(ago) ?? false) s.add(s.coffee, day, 12, number: 2);
+          s.health[day] = {DayMetric.asleepMinutes: 430};
+        }
+        return (s, startingHabit(s.coffee, outcome, s.days, s.trackers));
+      }
+
+      String of((SampleDays, Habit) x) => x.$2.names(x.$1.trackers, clock24).$1;
+      expect(of(start(late: (ago) => ago.isEven)), 'Coffee after 15:00');
+      expect(of(start(double: (ago) => ago.isEven)), 'Coffee, 3 cups or more');
+      // Nothing to choose from, so it starts as ever.
+      expect(of(start()), 'Coffee');
+      // On half of the days, on nine of ten, and too early to call it daily.
+      expect(
+        of(start(late: (ago) => ago.isEven, had: (ago) => ago % 4 < 2)),
+        'Coffee',
+      );
+      expect(of(start(late: (ago) => ago.isEven, count: 9)), 'Coffee');
+
+      final (s, _) = start(late: (ago) => ago.isEven);
+      final r = findLink(
+        const Habit.logged('coffee'),
+        DayMetric.asleepMinutes,
+        s.days,
+        s.trackers,
+      );
+      expect((r.isNearlyAlways, r.headline), (true, 'Too few days without it'));
+      expect(
+        r.detail,
+        'This was so on 59 of 59 days. A fair comparison needs 10 days without '
+        'it.',
+      );
+    });
+
+    test('where a daily habit starts doesn’t depend on what it shows', () {
+      // Late coffee costs an hour or nothing, or the amount does.
+      final chosen = {
+        for (final cost in [0.0, 60.0])
+          for (var seed = 0; seed < 20; seed++)
+            () {
+              final s = sample(seed: seed, coffee: cost);
+              final h = startingHabit(
+                s.coffee,
+                DayMetric.asleepMinutes,
+                s.days,
+                s.trackers,
+              );
+              return (h.kind, h.number);
+            }(),
+      };
+      expect(chosen, {(HabitKind.after, 900.0)});
+    });
+
     test('amounts add up over the day, and 0.1 + 0.2 reaches 0.3', () {
       final s = blank(count: 4);
       s.add(s.coffee, s.first, 9, number: .1);
