@@ -237,9 +237,12 @@ void main() {
         ].indexed)
           saved(berlin, HealthKind.sleep, from, to, id: '$i'),
       ]);
-      expect([for (final d in days.values) d.date.day], [
-        25, 25, 25, 25, 25, 26, 26, //
-      ]);
+      expect(
+        [for (final d in days.values) d.date.day],
+        [
+          25, 25, 25, 25, 25, 26, 26, //
+        ],
+      );
     });
 
     test('readings before midnight belong to the morning after', () {
