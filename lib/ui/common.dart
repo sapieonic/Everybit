@@ -596,7 +596,7 @@ class DayRow extends StatelessWidget {
                 context,
                 day,
                 today: today,
-                title: _hint,
+                title: 'Which day?',
               );
               if (picked != null && context.mounted) onChanged(picked);
             },
@@ -641,26 +641,49 @@ class DayRow extends StatelessWidget {
   );
 }
 
-/// Shows a calendar without the days still to come. Null if you cancel.
+/// Shows a calendar, without the days still to come unless there is a [last]
+/// day. Null if you cancel. Every day in the app is chosen here.
+///
+/// The [title] has one line, and on a phone on its side no more room than for
+/// "Which day?".
 Future<LocalDay?> pickDay(
   BuildContext context,
   LocalDay day, {
   required LocalDay today,
   required String title,
+  LocalDay? first,
+  LocalDay? last,
 }) async {
   DateTime plain(LocalDay d) => DateTime(d.date.year, d.date.month, d.date.day);
   final picked = await showDatePicker(
     context: context,
     initialDate: plain(day),
-    firstDate: DateTime(2000),
-    lastDate: plain(day.compareTo(today) > 0 ? day : today),
+    firstDate: first == null ? DateTime(2000) : plain(first),
+    lastDate: plain(last ?? (day.compareTo(today) > 0 ? day : today)),
     // Until 04:00 the phone is a date ahead.
     currentDate: plain(today),
     helpText: title,
     // Typing a date would mean month first, unlike the rest of the app.
     initialEntryMode: DatePickerEntryMode.calendarOnly,
     // Larger than this, the days no longer fit side by side and lose a digit.
-    builder: (_, child) => tightText(child!),
+    builder: (context, child) {
+      if (MediaQuery.widthOf(context) >= 360) return tightText(child!);
+      // On a narrow screen, "September 2026" only fits beside the arrows as long
+      // as it doesn't grow at all.
+      final theme = Theme.of(context);
+      final month = DatePickerTheme.defaults(context).toggleButtonTextStyle;
+      final grown = MediaQuery.textScalerOf(context).scale(10) / 10;
+      return Theme(
+        data: theme.copyWith(
+          datePickerTheme: theme.datePickerTheme.copyWith(
+            toggleButtonTextStyle: month?.apply(
+              fontSizeFactor: 1 / grown.clamp(1, _tightest),
+            ),
+          ),
+        ),
+        child: tightText(child!),
+      );
+    },
   );
   return picked == null
       ? null
@@ -804,7 +827,7 @@ class _WhenFieldState extends State<WhenField> {
       context,
       moment.day,
       today: today,
-      title: 'Which day does it count towards?',
+      title: 'Which day?',
     );
     if (day == null || !mounted) return;
     if (day == moment.day) {

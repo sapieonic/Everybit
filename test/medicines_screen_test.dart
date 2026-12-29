@@ -641,6 +641,40 @@ void main() {
       expect(phone.alarms, isEmpty);
     });
 
+    testWidgets('large text keeps the words of a button off its edge', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        size: const Size(320, 700),
+        textScale: 2,
+        before: () async {
+          await store.create(
+            const MedicineDraft(
+              name: 'Paracetamol',
+              dose: '1 tablet',
+              times: [],
+              whenNeeded: true,
+            ),
+          );
+        },
+      );
+      void expectOneLine(String words) =>
+          expect(tester.getRect(find.text(words)).height, lessThan(50));
+      await tap(tester, onToday);
+      await tap(tester, button('Log one now'));
+      await tap(tester, button('Log one now'));
+      expectOneLine('Log another');
+      await tap(tester, find.text('Cancel'));
+      await edit(tester, 'Paracetamol');
+      await tester.scrollUntilVisible(
+        find.text('Stop this medicine'),
+        200,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
+      expectOneLine('Stop this medicine');
+    });
+
     testWidgets('at another time, corrected, removed and undone', (
       tester,
     ) async {

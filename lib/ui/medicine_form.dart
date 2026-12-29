@@ -454,27 +454,18 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   Future<void> _pickLastDay() async {
     _closeKeyboard();
     final today = ref.read(todayProvider);
-    DateTime plain(LocalDay d) =>
-        DateTime(d.date.year, d.date.month, d.date.day);
     // One that has passed since you chose it is no longer on the calendar.
     final last = _lastDay;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: plain(
-        last == null || last.compareTo(today) < 0 ? today.addDays(6) : last,
-      ),
-      firstDate: plain(today),
-      lastDate: plain(today.addDays(3 * 366)),
-      currentDate: plain(today),
-      helpText: 'The last day you take it',
-      initialEntryMode: DatePickerEntryMode.calendarOnly,
-      builder: (_, child) => tightText(child!),
+    final picked = await pickDay(
+      context,
+      last == null || last.compareTo(today) < 0 ? today.addDays(6) : last,
+      today: today,
+      title: 'Last day',
+      first: today,
+      last: today.addDays(3 * 366),
     );
     if (picked == null || !mounted) return;
-    _change(
-      InputField.lastDay,
-      () => _lastDay = LocalDay(picked.year, picked.month, picked.day),
-    );
+    _change(InputField.lastDay, () => _lastDay = picked);
   }
 
   /// Changes something, which takes away what was wrong with it.
@@ -781,7 +772,7 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
     const SizedBox(height: 20),
     OutlinedButton(
       onPressed: _busy ? null : _stopOrStart,
-      child: Text(_over ? 'Start again' : 'Stop this medicine'),
+      child: FittedTitle(_over ? 'Start again' : 'Stop this medicine'),
     ),
     _note(
       _over

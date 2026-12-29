@@ -6,6 +6,7 @@ import 'package:everybit/data/database.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/health.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -49,6 +50,13 @@ Future<void> saveNumbers(
 
 Finder button(String text) => find.widgetWithText(FilledButton, text);
 Finder field(String label) => find.widgetWithText(TextField, label);
+
+/// Whether some of this text is missing, with "…" in its place.
+bool isCut(WidgetTester tester, String text) => tester
+    .renderObject<RenderParagraph>(
+      find.descendant(of: find.text(text), matching: find.byType(RichText)),
+    )
+    .didExceedMaxLines;
 
 /// How well two colours can be told apart, from 1 to 21.
 double contrast(Color a, Color b) {

@@ -9,6 +9,7 @@ import 'package:everybit/ui/tab_bar.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'widget_helpers.dart';
@@ -412,6 +413,46 @@ void main() {
     expect(find.text('Sat, Dec 26'), findsNothing);
     await tap(tester, find.text('5'));
     expect(find.text('Sat 5 Dec'), findsOneWidget);
+  });
+
+  testWidgets('no word above the calendar is cut by large text', (
+    tester,
+  ) async {
+    for (final size in const [Size(320, 700), Size(740, 360)]) {
+      await start(tester, size: size, text: 2);
+      final coffee = await tracker('Coffee');
+      tester.element(find.byType(Scaffold).first).push('/log/${coffee.id}');
+      await tester.pumpAndSettle();
+      await tap(tester, find.byTooltip('Change the day'));
+      final calendar = find.byType(DatePickerDialog);
+      // To September, the longest there is.
+      for (var i = 0; i < 3; i++) {
+        await tap(tester, find.byTooltip('Previous month'));
+      }
+      final words = tester.renderObjectList<RenderParagraph>(
+        find.descendant(of: calendar, matching: find.byType(RichText)),
+      );
+      expect(
+        [
+          for (final p in words)
+            if (p.didExceedMaxLines) p.text.toPlainText(),
+        ],
+        isEmpty,
+        reason: '$size',
+      );
+      expect(find.text('September 2026'), findsOneWidget);
+      expect(find.text('Which day?'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets('the example for tags is whole with large text', (tester) async {
+    await start(tester, size: const Size(320, 700), text: 2);
+    final meals = await tracker('Meals');
+    tester.element(find.byType(Scaffold).first).push('/log/${meals.id}');
+    await tester.pumpAndSettle();
+    await tap(tester, field('Tags'));
+    expect(isCut(tester, 'late, travel'), isFalse);
   });
 
   testWidgets('the clock grows no further than its numbers fit', (

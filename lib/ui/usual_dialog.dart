@@ -157,7 +157,7 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
               controller: _tags,
               decoration: const InputDecoration(
                 labelText: 'Tags',
-                hintText: 'outside food, travel',
+                hintText: 'late, travel',
                 helperText: 'Separate tags with commas',
                 helperMaxLines: 4,
               ),
@@ -190,7 +190,7 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
         textCapitalization: TextCapitalization.sentences,
         onChanged: (_) => _errors.clear(InputField.value),
         decoration: InputDecoration(
-          labelText: amount ? 'Amount' : 'What was it?',
+          label: FittedTitle(amount ? 'Amount' : 'What was it?'),
           suffixText: _tracker.unit,
           errorText: error,
           errorMaxLines: 5,

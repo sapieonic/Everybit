@@ -1452,6 +1452,20 @@ void main() {
     }
   });
 
+  testWidgets('large text leaves both password fields their names', (
+    tester,
+  ) async {
+    await start(tester);
+    tester.view.physicalSize = const Size(640, 1400);
+    tester.view.devicePixelRatio = 2;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Data'));
+    await reachAndTap(tester, button('Back up'));
+    expect(isCut(tester, 'Password'), isFalse);
+    expect(isCut(tester, 'Password again'), isFalse);
+  });
+
   testWidgets('a password problem shows above the keyboard', (tester) async {
     await start(tester);
     tester.view.physicalSize = const Size(720, 1280);

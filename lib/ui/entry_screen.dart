@@ -489,7 +489,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> with KeepsDraft {
                     controller: _tags,
                     decoration: const InputDecoration(
                       labelText: 'Tags',
-                      hintText: 'outside food, travel',
+                      hintText: 'late, travel',
                       helperText: 'Separate tags with commas',
                       helperMaxLines: 2,
                     ),

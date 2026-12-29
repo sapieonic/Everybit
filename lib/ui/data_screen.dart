@@ -423,7 +423,7 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
     onSubmitted: (_) => last ? _go() : _againFocus.requestFocus(),
     onEditingComplete: () {},
     decoration: InputDecoration(
-      labelText: label,
+      label: FittedTitle(label),
       helperText: helper,
       helperMaxLines: 3,
       suffixIcon: suffix,

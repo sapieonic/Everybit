@@ -416,7 +416,7 @@ class _NeededRowState extends ConsumerState<_NeededRow> {
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Log another'),
+              child: const FittedTitle('Log another'),
             ),
           ],
         ),

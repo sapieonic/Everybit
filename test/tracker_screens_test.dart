@@ -559,6 +559,20 @@ void main() {
       expect((await repo.usuals()).single.label, '3 cups');
     });
 
+    testWidgets('large text leaves its fields their names', (tester) async {
+      await start(tester, size: const Size(320, 900), textScale: 2);
+      await openTracker(tester, 'Meals');
+      await tester.scrollUntilVisible(
+        find.text('New usual'),
+        200,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
+      await tap(tester, find.text('New usual'));
+      expect(isCut(tester, 'What was it?'), isFalse);
+      await tap(tester, field('Tags'));
+      expect(isCut(tester, 'late, travel'), isFalse);
+    });
+
     testWidgets('of every type can be made', (tester) async {
       await start(tester);
       await openTracker(tester, 'Mood');
