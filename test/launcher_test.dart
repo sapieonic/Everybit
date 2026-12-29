@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:everybit/data/database.dart';
 import 'package:everybit/data/open_database.dart';
 import 'package:everybit/data/repository.dart';
@@ -7,6 +9,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'widget_helpers.dart';
 
 void main() {
+  /// The usual test window is too low to show a tracker on an empty Today.
+  void usePhone(WidgetTester tester) {
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+  }
+
   Future<Repository> working() async {
     final repo = widgetRepo();
     await repo.addStarters();
@@ -27,6 +36,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    usePhone(tester);
     await tester.pumpWidget(Launcher(open: open));
     await tester.pumpAndSettle();
     const problem = 'Everybit can’t open your saved data';
@@ -47,6 +57,7 @@ void main() {
   testWidgets('trying again opens the app when the problem has passed', (
     tester,
   ) async {
+    usePhone(tester);
     var tries = 0;
     await tester.pumpWidget(
       Launcher(
