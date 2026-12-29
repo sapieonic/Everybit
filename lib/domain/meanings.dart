@@ -10,7 +10,7 @@ typedef Meaning = ({String term, String text});
 /// work on phones without AI. They say what a number is and never what a good
 /// one would be.
 Meaning? meaningOf(String question) {
-  final q = plainWords(question);
+  final q = withoutSlips(plainWords(question));
   for (final (words, term, text) in _meanings) {
     if (RegExp('\\b($words)\\b').hasMatch(q)) return (term: term, text: text);
   }

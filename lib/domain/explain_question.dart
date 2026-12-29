@@ -1,3 +1,4 @@
+import 'explain_app.dart';
 import 'explain_emergency.dart';
 import 'explain_subjects.dart';
 import 'explain_words.dart';
@@ -19,6 +20,10 @@ enum QuestionKind {
 
   /// What a word such as "REM sleep" means. Answered from [meanings].
   meaning,
+
+  /// About Everybit itself, such as "How do I back up?". Answered from
+  /// [appHelpFor].
+  app,
 
   /// About your own numbers.
   numbers,
@@ -84,6 +89,7 @@ QuestionKind sortQuestion(
       _r(r'\b(i|my|me|last night|yesterday|today|(this|last) week)\b')
           .hasMatch(plain);
   if (aboutYou && _judges(plain, names)) return QuestionKind.judgement;
+  if (appHelpFor(plain) != null) return QuestionKind.app;
   if (_wantsAdvice.hasMatch(plain)) return QuestionKind.offTopic;
   if (measured && !named && _general(plain)) {
     return meaningOf(plain) == null
@@ -98,6 +104,23 @@ QuestionKind sortQuestion(
 /// Whether [question] asks if one thing goes with another. "Worse" or "better"
 /// alone doesn't: "Is my mood getting worse?" is about the mood over time.
 bool asksForLink(String question) => _compares.hasMatch(plainWords(question));
+
+/// "How many days did I reach my water goal?"
+bool asksAboutGoal(String question) => _goal.hasMatch(plainWords(question));
+
+final _goal = _r(r'\b(goals?|targets?|limits?)\b');
+
+/// "Did I nap today?", from what the Fitbit recorded.
+bool asksAboutNaps(String question) => _naps.hasMatch(plainWords(question));
+
+final _naps = _r(r'\b(naps?|napped|napping)\b');
+
+/// "What is my score today?" Google's scores are none of yours.
+bool asksAboutScore(String question) => _score.hasMatch(plainWords(question));
+
+final _score = _r(
+  r'\b(my|own)( (own|daily|day|health|total|overall|everybit))* score\b',
+);
 
 final _compares = _r(
   r'\b(link(s|ed)?|affect(s|ed|ing)?|effects?|impact(s|ed)?|influence(s|d)?|'
@@ -215,6 +238,14 @@ final _lookBack = [
   _r(r'\b(best|worst|longest|shortest) (day|night|week)\b'),
   _r(r'^how (was|were) (my |the )?(last|past) \d+ (days|nights)$'),
   _r(r'\babout my (day|night|week)\b'),
+  _r('^((summary|recap|overview)( of)?|compare) $_month\\b'),
+  // "How often did I keep to my goal?"
+  _r(r'\b(i|my)\b.*\b(goals?|targets?)\b|\bgoals? (did|have|do) i\b'),
+  _r(
+    r'\b(did|have|had|was|were|my)\b.*\b(naps?|napped|napping)\b|'
+    r'^(how many|any) naps?\b|^naps? (today|yesterday|last|this)\b',
+  ),
+  _score,
 ];
 
 /// Asks what to do. The app only describes.
@@ -222,7 +253,8 @@ final _wantsAdvice = _r(
   r"\b(should|shall|ought|must) (i|we)\b|\bwhat (can|could|do|to) (i )?(do|try|"
   r'eat|drink|use|buy)\b(?! .{0,30}\b(this|last|past) )|'
   r'\bhow (can|could|to|do) (i )?(improve|get|fix|fall|sleep (better|longer|'
-  r'more|faster)|lose|gain|lower|raise|reduce|increase|stop|quit|boost|burn)\b|'
+  r'more|faster)|lose|gain|lower|raise|reduce|increase|stop|quit|boost|burn|'
+  r'reach|meet|hit|keep)\b|'
   r'\b(tips?|advice|advise|recommend\w*|suggest\w*|help me|best way)\b|'
   r'\b(write|draw|translate|sing|code|poem|joke|story|song|recipe)\b',
 );

@@ -7,6 +7,7 @@ import 'health.dart';
 import 'links.dart';
 import 'metrics.dart';
 import 'score.dart';
+import 'sleep.dart';
 import 'statements.dart';
 import 'trends.dart';
 
@@ -88,7 +89,7 @@ ExplainTopic topicFromNight(LocalDay day, DayNumbers numbers, LocalDay today) =>
 ExplainTopic? topicFromScore(Score s, LocalDay day, LocalDay today) {
   final total = s.total;
   if (total == null) return null;
-  final when = day == today ? 'today' : 'yesterday';
+  final when = whenWas(day, today).replaceFirst('on ', '');
   Statement say(String part, String text) =>
       Statement(subject: 'score', period: '$day/$part', text: text);
   return ExplainTopic(
@@ -108,9 +109,77 @@ ExplainTopic? topicFromScore(Score s, LocalDay day, LocalDay today) {
     ],
     facts: [
       (
-        label: when == 'today' ? 'Today' : 'Yesterday',
+        label: today.daysSince(day) < 2 ? capital(when) : 'Day',
         value: fullDate(day, today),
       ),
+    ],
+  );
+}
+
+/// The naps that the Fitbit recorded. [when] says "today" or "last week", and
+/// [naps] has those of each day. With [onlyLast] it tells only the last one.
+ExplainTopic topicFromNaps(
+  String question,
+  String when,
+  Map<LocalDay, List<SleepBlock>> naps, {
+  required LocalDay today,
+  required bool hasSleep,
+  bool onlyLast = false,
+  List<Statement> notes = const [],
+  ClockFormat clock = clock24,
+}) {
+  final all = [for (final n in naps.values) ...n];
+  final last = [
+    for (final d in naps.entries)
+      if (d.value.isNotEmpty) d,
+  ].lastOrNull;
+  final asleep = formatMinutes(all.fold(0.0, (sum, n) => sum + n.asleep));
+  String time(DateTime t) => clock(t.hour * 60 + t.minute);
+  final String text;
+  if (all.isEmpty) {
+    text = hasSleep
+        ? 'Your Fitbit recorded no nap $when.'
+        : 'Naps come from a Fitbit, and Everybit has no sleep from one. You '
+              'can also make a tracker for them.';
+  } else if (onlyLast) {
+    final nap = last!.value.last;
+    text =
+        'The last nap your Fitbit recorded was ${whenWas(last.key, today)}, '
+        'from ${time(nap.start)} to ${time(nap.wokeAt())}. You slept '
+        '${formatMinutes(nap.asleep)}.';
+  } else if (naps.length == 1) {
+    final times = [
+      for (final n in all) '${time(n.start)} to ${time(n.wokeAt())}',
+    ].join(' and ');
+    text = all.length == 1
+        ? 'Your Fitbit recorded a nap $when, from $times. You slept $asleep.'
+        : 'Your Fitbit recorded ${all.length} naps $when: $times. You slept '
+              '$asleep in all.';
+  } else {
+    final days = naps.values.where((n) => n.isNotEmpty).length;
+    text =
+        'Your Fitbit recorded ${countOf(all.length, 'nap')} $when, on '
+        '${countOf(days, 'day')}. You slept $asleep in all.';
+  }
+  final days = [...naps.keys];
+  return ExplainTopic(
+    question: question,
+    statements: [
+      Statement(
+        subject: 'naps',
+        period: '${days.first}/${days.last}',
+        text: text,
+        isMissing: all.isEmpty,
+      ),
+      ...notes,
+    ],
+    facts: [
+      if (days.length > 1 && !onlyLast)
+        (
+          label: 'Days',
+          value:
+              '${fullDate(days.first, today)} to ${fullDate(days.last, today)}',
+        ),
     ],
   );
 }

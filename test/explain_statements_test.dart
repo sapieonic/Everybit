@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:everybit/data/database.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/explain.dart';
@@ -7,6 +8,7 @@ import 'package:everybit/domain/explain_topics.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/links.dart';
 import 'package:everybit/domain/noise.dart';
+import 'package:everybit/domain/period.dart';
 import 'package:everybit/domain/score.dart';
 import 'package:everybit/domain/statements.dart';
 import 'package:everybit/domain/tracker_type.dart';
@@ -71,6 +73,285 @@ void main() {
     }
     expect(seen['unfair'], isNotNull, reason: '$seen');
     expect(seen['one reading'], isNotNull, reason: '$seen');
+  });
+
+  // The first and the last day of a week and of a month, and days between.
+  final todays = [
+    LocalDay(2026, 12, 26),
+    LocalDay(2026, 12, 20),
+    LocalDay(2026, 12, 1),
+    LocalDay(2026, 10, 31),
+    LocalDay(2027, 1, 4),
+  ];
+
+  test('every sentence about a week or a month is right too', () {
+    final seen = <String, int>{};
+    for (var seed = 0; seed < 100; seed++) {
+      final today = todays[seed % todays.length];
+      final life = _Life(today, seed);
+      final check = _Check(life, seen);
+      final week = Period.week(today, firstWeekday: seed % 7);
+      for (final p in [
+        week,
+        week.previous,
+        Period.month(today),
+        Period.month(today).previous,
+        Period.month(today).previous.previous,
+      ]) {
+        final book = StatementBook.during(
+          p,
+          life.sample.days,
+          life.sample.trackers,
+        );
+        for (final s in check.subjects) {
+          for (final x in book.inPeriod(s)) {
+            check.period(s, p, today, x);
+          }
+        }
+        // The dates stand above it, unless the name says them already.
+        final note = book.whichDays?.text;
+        final isMonthOver =
+            p.first.date.day == 1 &&
+            p.length > 7 &&
+            p.last.compareTo(today) < 0;
+        expect(note == null, isMonthOver);
+        if (note != null) {
+          expect(
+            note,
+            contains(p.first == today ? ' today' : ' ${p.first.date.day} '),
+          );
+          if (p.last.compareTo(today) < 0) {
+            expect(note, contains(' ${p.last.date.day} '));
+          }
+        }
+      }
+    }
+    for (final kind in [
+      'averages up', 'averages down', 'averages same', 'averages tooEarly', //
+      'days up', 'days down', 'days same', 'days tooEarly',
+      'missing', 'one side', 'period total', 'only yes', 'doubtful',
+      'period week now', 'period week over', 'period month now',
+      'period month over',
+    ]) {
+      expect(seen[kind], greaterThan(20), reason: '$kind in $seen');
+    }
+  });
+
+  test('weeks and months say the same as the Week and Month views', () {
+    var (averages, goals, counts) = (0, 0, 0);
+    for (var seed = 0; seed < 100; seed++) {
+      final today = todays[seed % todays.length];
+      final s = _Life(today, seed).sample;
+      final weight = s.tracker('Weight', .amount, unit: 'kg');
+      s.trackers.add(weight);
+      for (var ago = seed % 4; ago < 100; ago += 1 + seed % 5) {
+        s.add(weight, today.addDays(-ago), 7, number: 70 + ago % 7 / 10);
+      }
+      for (final (id, kind, value) in [
+        ('water', GoalKind.atLeast, 500.0),
+        ('coffee', GoalKind.atMost, 2.0),
+      ]) {
+        final i = s.trackers.indexWhere((t) => t.id == id);
+        s.trackers[i] = s.trackers[i].copyWith(
+          goalKind: Value(kind),
+          goalValue: Value(value),
+        );
+      }
+      final week = Period.week(today, firstWeekday: seed % 7);
+      for (final p in [
+        week,
+        week.previous,
+        Period.month(today),
+        Period.month(today).previous,
+      ]) {
+        final book = StatementBook.during(p, s.days, s.trackers);
+        final view = PeriodSummary(
+          period: p,
+          today: today,
+          trackers: s.trackers,
+          entries: s.entries,
+          health: s.health,
+        );
+        for (final f in [...view.ofTrackers, ...view.ofHealth]) {
+          final subject = switch (f.tracker) {
+            final t? => TrackerSubject(t),
+            _ => HealthSubject(switch (f) {
+              AverageFigure(:final health?) => health,
+              _ => DayMetric.exerciseMinutes,
+            }),
+          };
+          final text = book.inPeriod(subject).map((x) => x.text).join('\n');
+          // With nothing before today, the card shows today.
+          if (f is AverageFigure && f.big.$2 != 'today' && f.big.$1 != '–') {
+            averages++;
+            // "2.7" of "2.7 of 5", and "7 h 5 min".
+            expect(text, contains(' ${f.big.$1}'), reason: '$p');
+            if (f.goalDays case (final kept, final of)?) {
+              goals++;
+              expect(
+                book.goalInPeriod(f.tracker!)!.text,
+                contains(' on ${kept == 0 ? 'none' : kept} of $of day'),
+              );
+            }
+          }
+          final days = RegExp(r'\bon (\d+) of (\d+) day', caseSensitive: false);
+          for (final m in f.lines.expand(days.allMatches)) {
+            counts++;
+            final n = m[1] == '0' ? 'none' : m[1];
+            // A sentence about a rating has only the days with one.
+            expect(
+              text,
+              anyOf(
+                contains('on $n of ${m[2]} day'),
+                contains('(${_days(int.parse(m[1]!))} logged)'),
+                contains('(${_days(int.parse(m[1]!))} recorded)'),
+              ),
+              reason: '$p',
+            );
+          }
+        }
+      }
+    }
+    expect(averages, greaterThan(500));
+    expect(goals, greaterThan(100));
+    expect(counts, greaterThan(100));
+  });
+
+  test('when something was last is right, and so is today so far', () {
+    final seen = <String, int>{};
+    void saw(String kind) => seen[kind] = (seen[kind] ?? 0) + 1;
+    const weekdays = [
+      'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', //
+      'Sunday',
+    ];
+    for (var seed = 0; seed < 100; seed++) {
+      final life = _Life(today, seed);
+      final check = _Check(life, seen);
+      final book = StatementBook(life.sample.days, life.sample.trackers);
+      for (final s in check.subjects) {
+        final now = book.soFar(s), v = check._value(s, today);
+        expect(now == null, v == null, reason: '${s.name} $now');
+        if (now != null) {
+          saw('so far');
+          expect(
+            now.text,
+            matches(r'^(Today|Last night)\b'),
+            reason: '${s.name}, seed $seed',
+          );
+          if (s is HealthSubject ||
+              (s is TrackerSubject && s.tracker.type == .amount)) {
+            check._near(now.text, v!, s, now.text);
+          }
+        }
+
+        // The last day of all with an entry, or with a yes.
+        final isYesNo = s is TrackerSubject && s.tracker.type == .yesNo;
+        LocalDay? day;
+        for (var ago = 118; ago >= 0; ago--) {
+          final d = today.addDays(-ago), v = check._value(s, d);
+          if (v != null && !(isYesNo && v == 0)) day = d;
+        }
+        final last = book.lastTime(s);
+        final t = last.text;
+        expect(last.isMissing, day == null, reason: t);
+        if (day == null) {
+          saw('never');
+          expect(t, matches(r'^(No yes|Nothing) is .* yet\.$'));
+          continue;
+        }
+        saw('last');
+        final ago = today.daysSince(day);
+        final isNight = s is HealthSubject && isNightly(s.metric);
+        if (ago > 1 || isNight && ago == 1) {
+          expect(
+            t,
+            contains('${weekdays[day.date.weekday - 1]} ${day.date.day} '),
+          );
+        } else {
+          expect(t.toLowerCase(), matches('today|yesterday|last night'));
+        }
+        if (s is! HealthSubject) {
+          // The latest one of that day, on the clock of the phone.
+          final e = check
+              ._entries(s, day)
+              .where((e) => !isYesNo || e.number == 1)
+              .reduce((a, b) => a.at.isAfter(b.at) ? a : b);
+          final wall = e.at.add(Duration(minutes: e.offsetMinutes));
+          expect(t, contains(' at ${'${wall.hour}'.padLeft(2, '0')}:00'));
+          expect(t.contains(', $ago days ago'), ago > 1, reason: t);
+        }
+      }
+    }
+    for (final kind in ['so far', 'never', 'last']) {
+      expect(seen[kind], greaterThan(100), reason: '$seen');
+    }
+  });
+
+  test('goals are counted by hand', () {
+    final s = SampleDays(last: today, count: 119);
+    s.entries.clear();
+    final water = s.water.copyWith(
+      goalKind: const Value(GoalKind.atLeast),
+      goalValue: const Value(2000.0),
+    );
+    final coffee = s.coffee.copyWith(
+      goalKind: const Value(GoalKind.atMost),
+      goalValue: const Value(2.0),
+    );
+    s.trackers
+      ..clear()
+      ..addAll([water, coffee]);
+    // Today is Saturday 26 December. Last week was from the 13th to the 19th.
+    for (final (day, ml, cups) in [
+      (12, 2000, 3), (13, 2000, 1), (14, 1999, 2), (15, 2500, 3), //
+      (19, 250, 4), (20, 2000, 0), (25, 3000, 2), (26, 500, 3),
+    ]) {
+      final on = LocalDay(2026, 12, day);
+      s.add(water, on, 9, number: ml / 1);
+      if (cups > 0) s.add(coffee, on, 9, number: cups / 1);
+    }
+    StatementBook during(Period p) =>
+        StatementBook.during(p, s.days, s.trackers);
+    final week = Period.week(today, firstWeekday: 0);
+    expect(
+      during(week.previous).goalInPeriod(water)!.text,
+      'You reached your goal for “Water” on 2 of 4 days with an entry last '
+      'week. It is at least 2 L a day.',
+    );
+    expect(
+      during(week.previous).goalInPeriod(coffee)!.text,
+      'You kept to your goal for “Coffee” on 2 of 4 days with an entry last '
+      'week. It is at most 2 cups a day.',
+    );
+    // Today isn't over yet, so it doesn't count.
+    expect(
+      during(week).goalInPeriod(water)!.text,
+      startsWith(
+        'You reached your goal for “Water” on 2 of 2 days with an entry this '
+        'week up to yesterday.',
+      ),
+    );
+    final book = StatementBook(s.days, s.trackers);
+    expect(
+      book.goalOver(coffee, 14).text,
+      startsWith(
+        'You kept to your goal for “Coffee” on 3 of 6 days with an entry in '
+        'the last 14 full days.',
+      ),
+    );
+    expect(
+      during(Period.month(today).previous).goalInPeriod(water)!.text,
+      'Nothing is logged for “Water” in November.',
+    );
+    for (final (tracker, ago, text) in [
+      (water, 0, 'That is 1.5 L short of your goal of at least 2 L a day.'),
+      (coffee, 0, 'That is 1 cup over your goal of at most 2 cups a day.'),
+      (water, 1, 'That reaches your goal of at least 2 L a day.'),
+      (coffee, 1, 'That is within your goal of at most 2 cups a day.'),
+      (water, 2, 'Nothing is logged for “Water” on Thursday 24 December.'),
+    ]) {
+      expect(book.goalOn(tracker, today.addDays(-ago)).text, endsWith(text));
+    }
   });
 
   test('small amounts are never 0, and different ones never look equal', () {
@@ -218,6 +499,13 @@ class _Life {
       _fill((day, v) {
         sample.health.putIfAbsent(day, () => {})[m] = low + v * (high - low);
       });
+    }
+    // A heart rate over a whole day can only be compared when it has the night
+    // in it, as on the other days.
+    for (final d in sample.health.values) {
+      if (!d.containsKey(DayMetric.asleepMinutes)) {
+        d.remove(DayMetric.averageHeartRate);
+      }
     }
     for (final t in sample.trackers) {
       _fill((day, v) {
@@ -487,7 +775,6 @@ class _Check {
   void stretch(Subject s, int length, Statement x) {
     final t = x.text;
     // Which days, worked out again. Weeks and growing numbers leave out today.
-    final counts = x.period.endsWith('/days');
     final grows = switch (s) {
       HealthSubject(:final metric) => _grows(metric),
       _ => true,
@@ -513,12 +800,78 @@ class _Check {
     final before = days(week ? 8 : skip + length - then, then);
     expect(t, contains(week ? '7 full days' : 'last $now '), reason: t);
 
-    if (x.period == 'week/total') {
+    _compare(s, x, before, last, isShort: week);
+  }
+
+  /// Of a week or a month up to [today], next to the one before.
+  void period(Subject s, Period p, LocalDay today, Statement x) {
+    final t = x.text;
+    final grows = switch (s) {
+      HealthSubject(:final metric) => _grows(metric),
+      _ => true,
+    };
+    final isOver = p.last.compareTo(today) < 0;
+    final last = [
+      for (final d in p.days)
+        if (d.compareTo(today) < (grows ? 0 : 1)) d,
+    ];
+    final whole = p.previous.days;
+    final before = isOver ? whole : whole.take(last.length).toList();
+    // Which days those are, in words.
+    final isWeek = p.first.addDays(7) == p.last.addDays(1);
+    const names = [
+      'January', 'February', 'March', 'April', 'May', 'June', 'July', //
+      'August', 'September', 'October', 'November', 'December',
+    ];
+    final now = isWeek
+        ? (isOver ? 'last week' : 'this week')
+        : isOver
+        ? 'in ${names[p.first.date.month - 1]}'
+        : 'this month';
+    final then = isWeek
+        ? (isOver ? 'the week before' : 'last week')
+        : names[p.previous.first.date.month - 1];
+    expect(t, contains(now), reason: t);
+    expect(t.contains('up to yesterday'), !isOver && grows, reason: t);
+    if (!x.period.endsWith('/total')) {
+      expect(t.toLowerCase(), contains(then.toLowerCase()), reason: t);
+      final n = before.length;
+      expect(
+        t.contains('first ${n == 1 ? 'day' : '$n days'} of $then'),
+        n < whole.length,
+        reason: t,
+      );
+    }
+    _saw('period ${isWeek ? 'week' : 'month'} ${isOver ? 'over' : 'now'}');
+    _compare(
+      s,
+      x,
+      before,
+      last,
+      isShort: last.length <= 14,
+      isPeriod: true,
+      isOver: isOver,
+    );
+  }
+
+  void _compare(
+    Subject s,
+    Statement x,
+    List<LocalDay> before,
+    List<LocalDay> last, {
+    required bool isShort,
+    bool isPeriod = false,
+    bool isOver = false,
+  }) {
+    final t = x.text;
+    final counts = x.period.endsWith('/days');
+    if (x.period.endsWith('/total')) {
       _saw('total');
       final all = [for (final d in last) ?_value(s, d)];
       final sum = all.fold(0.0, (a, b) => a + b);
       _near(t.replaceFirst('You logged ', ''), sum, s, t);
       expect(t, contains('on ${_days(all.length)}.'));
+      if (isPeriod) _saw('period total');
       return;
     }
 
@@ -533,7 +886,9 @@ class _Check {
         if (v != null) return 1;
         final numbers = sample.health[d]?.keys.toSet() ?? {};
         numbers.removeAll([DayMetric.weight, DayMetric.bodyFat]);
-        final started = had.any((x) => x.compareTo(d) < 0);
+        // A week or a month counts every day that the Fitbit was worn.
+        final started =
+            isPeriod && last.contains(d) || had.any((x) => x.compareTo(d) < 0);
         return started && numbers.isNotEmpty ? 0 : null;
       }
       // An empty day counts from the first day it was ever used.
@@ -599,7 +954,7 @@ class _Check {
     final clear = Comparison(a, b).isClear(atLeast: 5);
     final early = a.length < 5 || b.length < 5;
     final done = [...a, ...b].where((v) => v.value == 1).length;
-    final rare = week && (done <= 5 || a.length + b.length - done <= 5);
+    final rare = isShort && (done <= 5 || a.length + b.length - done <= 5);
     if (counts && rare && clear) _saw('rare');
     final doubtful =
         counts && (Comparison(a, b).isDoubtful(atLeast: 5) || rare && clear);
@@ -617,12 +972,13 @@ class _Check {
           : average(b) > average(a)
           ? .up
           : .down;
-      expect(t.contains('more often now'), wanted == .up, reason: t);
-      expect(t.contains('less often now'), wanted == .down, reason: t);
+      final now = isOver ? '' : ' now';
+      expect(t.contains('more often$now,'), wanted == .up, reason: t);
+      expect(t.contains('less often$now,'), wanted == .down, reason: t);
     } else {
       final m = RegExp(
-        r'^On an average (?:day|night)(?: with (?:a workout|“.+?”))? in .+?, '
-        r'(.+?) \((\d+) \w+ \w+\)\. In .+?, it was (.+?) \((\d+) \w+ \w+\)\. '
+        r'^On an average (?:day|night)(?: with (?:a workout|“.+?”))? .+?, '
+        r'(.+?) \((\d+) \w+ \w+\)\. [^.]+?, it was (.+?) \((\d+) \w+ \w+\)\. '
         r'(.+)$',
       ).firstMatch(t);
       expect(m, isNotNull, reason: t);
@@ -638,8 +994,9 @@ class _Check {
           : gap > 0
           ? .up
           : .down;
-      final up = RegExp(r'^That is (.+) (higher|longer) now');
-      final down = RegExp(r'^That is (.+) (lower|shorter) now');
+      final now = isOver ? ',' : ' now,';
+      final up = RegExp('^That is (.+) (higher|longer)$now');
+      final down = RegExp('^That is (.+) (lower|shorter)$now');
       expect(up.hasMatch(m[5]!), wanted == .up, reason: t);
       expect(down.hasMatch(m[5]!), wanted == .down, reason: t);
       // The gap is exactly the one between the two numbers in the sentence.
@@ -653,7 +1010,7 @@ class _Check {
     }
     expect(x.change, wanted, reason: t);
     expect(
-      t.contains('too early'),
+      t.contains(isOver ? 'too few days to compare' : 'too early'),
       wanted == .tooEarly && !doubtful,
       reason: t,
     );

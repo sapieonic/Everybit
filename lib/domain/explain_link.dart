@@ -105,7 +105,7 @@ AskedLink? askedLink(
       if (t.type == TrackerType.words || any.result.stillNeededWithout == 0) {
         return any;
       }
-      return compare(Habit.atLeast(t.id, _usualAmount(t, days)));
+      return compare(Habit.atLeast(t.id, usualAmount(t, days)));
   }
 }
 
@@ -236,14 +236,4 @@ int? _time(String question) {
   return RegExp(r'\b(late|evenings?|afternoons?)\b').hasMatch(q)
       ? 15 * 60
       : null;
-}
-
-/// Your goal, or an ordinary day. The same start as on Trends.
-double _usualAmount(Tracker t, List<DailySummary> days) {
-  if (t.goalValue case final goal? when goal > 0) return goal;
-  final totals = [
-    for (final d in days)
-      if (d.trackers[t.id] case final s?) s.total,
-  ]..sort();
-  return totals.isEmpty ? 1 : totals[totals.length ~/ 2];
 }

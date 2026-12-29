@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../domain/explain.dart';
+import '../domain/explain_app.dart';
 import '../domain/explain_question.dart';
 import '../domain/explain_reply.dart';
 import '../platform/phone_ai.dart';
@@ -77,8 +78,9 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
     String clock(int m) =>
         DateFormat(twentyFour ? 'HH:mm' : 'h:mm a')
             .format(DateTime.utc(2000, 1, 1, 0, m));
+    final first = MaterialLocalizations.of(context).firstDayOfWeekIndex;
     late final Future<bool> read;
-    _show((e) => read = e.askTyped(q, clock: clock));
+    _show((e) => read = e.askTyped(q, clock: clock, firstWeekday: first));
     if (await read && mounted && _question.text.trim() == q) _question.clear();
   }
 
@@ -358,8 +360,17 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
                 'means. It describes your numbers and gives no advice.',
           ),
         ];
-      // Doses are counted by the provider and never get here.
-      case Pointed() || AboutDoses():
+      case AboutApp(:final help):
+        return [
+          _Answer([
+            Text(help.title, style: text.titleMedium),
+            const SizedBox(height: 6),
+            Text(help.text, style: text.bodyLarge?.copyWith(height: 1.5)),
+            if (help.place case final place?) _open(context, place),
+          ]),
+        ];
+      // Doses and naps are counted by the provider and never get here.
+      case Pointed() || AboutDoses() || AboutNaps():
         return const [
           _Notice(
             icon: Icons.medical_services_outlined,
@@ -383,6 +394,19 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
             ),
           ]),
         ];
+      case NotCovered(isBedtime: true):
+        return [
+          _Answer([
+            const Text(
+              'Explain can’t say at what time you go to bed or wake up. Sleep '
+              'shows it for each night.',
+            ),
+            _action(
+              'Open Sleep',
+              () => context.push('/sleep/${ref.read(todayProvider)}'),
+            ),
+          ]),
+        ];
       case NotCovered(:final why, :final isInTrends):
         const trends = ' Trends shows every day of the last 90.';
         final also = isInTrends ? trends : '';
@@ -391,17 +415,20 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
             Text(switch (why) {
               Uncovered.time =>
                 'Explain has nothing about that time. It knows any one day or '
-                    'night of the last 90 days, this week, this week next to '
-                    'last week, and the last 14, 28 or 90 days.$also',
+                    'night of the last 90 days, this week and last week, every '
+                    'month, and the last 14, 28 or 90 days.$also',
               Uncovered.search =>
                 'Explain can’t look for the highest, lowest or best day, a time '
                     'of day, or days above or below a number.$also',
               Uncovered.doses =>
                 'Explain can’t count doses for that time. It can for today, '
-                    'yesterday, the last 7 days and the last 28 days.',
+                    'yesterday, a week, a month, and the last 7 or 28 days.',
               Uncovered.oxygen =>
                 'Google doesn’t share blood oxygen, so Everybit has none. '
                     'Google Health may show it.',
+              Uncovered.score =>
+                'Explain can only tell your score for one day, such as today '
+                    'or yesterday.',
             }),
             if (why == Uncovered.doses)
               _action('Open Medicines', () => context.push('/medicines'))
@@ -438,6 +465,9 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
               if (cannot != null) ...[
                 Text(switch (cannot) {
                   Caveat.cause => 'Everybit can’t say why.$below',
+                  Caveat.place =>
+                    'Everybit doesn’t know where you were, so it can’t say '
+                        'that.$below',
                   _ =>
                     'Explain can’t compare that. It only compares something '
                         'you logged in the last 90 days with your sleep and '
@@ -471,6 +501,20 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
     padding: const EdgeInsets.only(top: 14),
     child: OutlinedButton(onPressed: act, child: Text(label)),
   );
+
+  Widget _open(BuildContext context, AppPlace place) {
+    // A tab takes the place of this screen, and other screens open on top.
+    void go(String tab) => context.go(tab);
+    void push(String page) => context.push(page);
+    return switch (place) {
+      AppPlace.today => _action('Open Today', () => go('/today')),
+      AppPlace.add => _action('Open Add', () => push('/add')),
+      AppPlace.trackers => _action('Open Trackers', () => go('/trackers')),
+      AppPlace.medicines => _action('Open Medicines', () => push('/medicines')),
+      AppPlace.score => _action('Open your score', () => push('/score')),
+      AppPlace.data => _action('Open Data', () => go('/data')),
+    };
+  }
 
   /// The topics to tap, and above them what the AI on the phone is doing.
   List<Widget> _choose(BuildContext context, ExplainChoose state) {

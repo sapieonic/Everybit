@@ -514,6 +514,10 @@ void main() {
       });
       expect(
         facts('How many doses did I miss this month?').keys.first,
+        'This month, up to now',
+      );
+      expect(
+        facts('How many doses did I miss in the last 28 days?').keys.first,
         'Last 28 days, up to now',
       );
     });
