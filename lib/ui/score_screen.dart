@@ -133,10 +133,18 @@ class _Rule extends StatelessWidget {
                 'Lower the target for ${measure.label}',
               ),
               Expanded(
-                child: Text(
-                  measure.formatTarget(p.target),
-                  textAlign: TextAlign.center,
-                  style: text.titleMedium,
+                // Said again when it changes, and never without its name.
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Text(
+                    measure.formatTarget(p.target),
+                    semanticsLabel:
+                        '${measure.label}, target: '
+                        '${measure.formatTarget(p.target)}',
+                    textAlign: TextAlign.center,
+                    style: text.titleMedium,
+                  ),
                 ),
               ),
               move(
@@ -151,7 +159,12 @@ class _Rule extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(measure.explain(p.target), style: text.bodySmall),
+                Text(
+                  measure.explain(p.target),
+                  semanticsLabel:
+                      '${measure.label}. ${measure.explain(p.target)}',
+                  style: text.bodySmall,
+                ),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 8,
@@ -163,7 +176,10 @@ class _Rule extends StatelessWidget {
                       'A lot',
                     ].indexed)
                       ChoiceChip(
-                        label: Text(name),
+                        label: Text(
+                          name,
+                          semanticsLabel: '${measure.label}: $name',
+                        ),
                         selected: p.weight == i + 1,
                         onSelected: (_) => onChanged(p.copyWith(weight: i + 1)),
                       ),
