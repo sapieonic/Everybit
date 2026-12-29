@@ -141,7 +141,7 @@ void main() {
     await tap(tester, find.text('Restore a backup'));
     await tester.enterText(find.byType(TextField), 'long enough');
     await tester.tap(button('Open'));
-    await untilReal(tester, find.text('Replace what’s in the app?'));
+    await untilReal(tester, find.text('Replace it all?'));
     expect(find.textContaining('5 trackers and 40 entries'), findsOneWidget);
     expect(find.textContaining('0 now, 1 in the backup'), findsOneWidget);
     await tap(tester, button('Replace'));

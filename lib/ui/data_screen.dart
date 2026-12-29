@@ -38,7 +38,8 @@ class _DataScreenState extends ConsumerState<DataScreen> {
     }
   }
 
-  Future<void> _backUp() => _run(() async {
+  /// Returns whether a backup was saved.
+  Future<bool> _saveBackup() async {
     final messenger = ScaffoldMessenger.of(context);
     final at = ref.read(nowProvider)();
     final service = ref.read(backupServiceProvider);
@@ -55,20 +56,28 @@ class _DataScreenState extends ConsumerState<DataScreen> {
         run: (password) => service.export(password, at: at),
       ),
     );
-    if (file == null) return;
+    if (file == null) return false;
     final name =
         'everybit-${DateFormat('yyyy-MM-dd-HHmm').format(at)}.everybit';
-    if (!await ref.read(backupFilesProvider).save(name, file)) return;
+    try {
+      if (!await ref.read(backupFilesProvider).save(name, file)) return false;
+    } catch (_) {
+      throw const BackupNotSaved();
+    }
     await ref.read(repositoryProvider).setLastBackup(at);
     showMessage(messenger, 'Backup saved');
-  });
+    return true;
+  }
 
   Future<void> _restore() => _run(() async {
     final messenger = ScaffoldMessenger.of(context);
     final service = ref.read(backupServiceProvider);
     final phone = ref.read(remindersProvider);
     final file = await ref.read(backupFilesProvider).pick();
-    if (file == null || !mounted) return;
+    if (file == null) return;
+    // Before you look for a password that would not help.
+    await BackupCodec.check(file);
+    if (!mounted) return;
     final backup = await showDialog<BackupContents>(
       context: context,
       barrierDismissible: false,
@@ -79,45 +88,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
         run: (password) => service.open(file, password),
       ),
     );
-    if (backup == null || !mounted) return;
-    final now = await ref.read(repositoryProvider).counts();
-    // An older backup may have no medicines, and then yours would go.
-    final mine = (await ref.read(medicineStoreProvider).medicines()).length;
-    final medicines = mine == 0 && backup.medicines.isEmpty
-        ? ''
-        : 'Medicines are replaced too: $mine now, '
-              '${backup.medicines.length} in the backup. ';
-    if (!mounted) return;
-    final made = backup.madeAt.toLocal();
-    final sure = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Replace what’s in the app?'),
-        content: Text(
-          'The backup from ${formatDate(made)}, '
-          '${formatTime(context, made)} has '
-          '${_count(backup.trackers.length, 'tracker', 'trackers')} and '
-          '${_count(backup.entries.length, 'entry', 'entries')}.\n\n'
-          'It replaces the '
-          '${_count(now.trackers, 'tracker', 'trackers')} and '
-          '${_count(now.entries, 'entry', 'entries')} in the app now. '
-          '$medicines'
-          'Your usuals, score rules and saved answers are replaced too. '
-          'You can’t undo this.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Replace'),
-          ),
-        ],
-      ),
-    );
-    if (sure != true) return;
+    if (backup == null || !await _isSure(backup)) return;
     // An Undo left on screen would refer to data that is about to go.
     messenger.removeCurrentSnackBar();
     await service.restore(backup);
@@ -131,6 +102,37 @@ class _DataScreenState extends ConsumerState<DataScreen> {
       if (mounted) ref.invalidate(reminderAccessProvider);
     }
   });
+
+  /// Asks before [backup] replaces what is in the app, and offers to back that
+  /// up first.
+  Future<bool> _isSure(BackupContents backup) async {
+    final loss = await ref.read(backupServiceProvider).lossFrom(backup);
+    final now = await ref.read(repositoryProvider).counts();
+    // An older backup may have no medicines, and then yours would go.
+    final medicines =
+        (await ref.read(medicineStoreProvider).medicines()).length;
+    var isSaved = false;
+    while (true) {
+      if (!mounted) return false;
+      final answer = await showDialog<_Answer>(
+        context: context,
+        builder: (_) => _RestoreQuestion(
+          backup: backup,
+          loss: loss,
+          now: (
+            trackers: now.trackers,
+            entries: now.entries,
+            medicines: medicines,
+          ),
+          isSaved: isSaved,
+        ),
+      );
+      if (answer != _Answer.backUpFirst) return answer == _Answer.replace;
+      if (!mounted) return false;
+      // Without a saved backup, the same question comes again.
+      if (await _saveBackup()) isSaved = true;
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -161,7 +163,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   FilledButton(
-                    onPressed: _busy ? null : _backUp,
+                    onPressed: _busy ? null : () => _run(_saveBackup),
                     child: const Text('Back up'),
                   ),
                   const SizedBox(height: 10),
@@ -184,6 +186,73 @@ class _DataScreenState extends ConsumerState<DataScreen> {
           ],
         ),
         const HealthSection(),
+      ],
+    );
+  }
+}
+
+enum _Answer { backUpFirst, replace }
+
+/// Says what restoring [backup] does. What can't be undone comes first, as with
+/// large text the rest may only show after scrolling.
+class _RestoreQuestion extends StatelessWidget {
+  const _RestoreQuestion({
+    required this.backup,
+    required this.loss,
+    required this.now,
+    required this.isSaved,
+  });
+  final BackupContents backup;
+  final BackupLoss? loss;
+  final ({int trackers, int entries, int medicines}) now;
+
+  /// Whether you just backed up what is in the app.
+  final bool isSaved;
+
+  @override
+  Widget build(BuildContext context) {
+    final made = backup.madeAt.toLocal();
+    final when = '${formatDate(made)}, ${formatTime(context, made)}';
+    String counts(int trackers, int entries) =>
+        '${_count(trackers, 'tracker', 'trackers')} and '
+        '${_count(entries, 'entry', 'entries')}';
+    // An older backup may have no medicines, and then yours would go.
+    final medicines = now.medicines == 0 && backup.medicines.isEmpty
+        ? ''
+        : ' Medicines are replaced too: ${now.medicines} now, '
+              '${backup.medicines.length} in the backup.';
+    return AlertDialog(
+      title: const Text('Replace it all?'),
+      scrollable: true,
+      content: Text(
+        [
+          'This replaces everything in the app and can’t be undone.',
+          if (loss case final loss?)
+            '${loss.onlySince ? 'What you added or changed since $when' : 'What is in the app but not in the backup'} '
+                'will be lost'
+                '${loss.doses ? ', marked doses included' : ''}.'
+                '${isSaved ? ' It is in the backup you just saved.' : ''}',
+          'The backup from $when has '
+              '${counts(backup.trackers.length, backup.entries.length)}. '
+              'The app now has ${counts(now.trackers, now.entries)}.'
+              '$medicines',
+          'Your usuals, score rules and saved answers are replaced too.',
+        ].join('\n\n'),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        if (loss != null && !isSaved)
+          TextButton(
+            onPressed: () => Navigator.pop(context, _Answer.backUpFirst),
+            child: const Text('Back up first'),
+          ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _Answer.replace),
+          child: const Text('Replace'),
+        ),
       ],
     );
   }
@@ -260,7 +329,11 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
     } on BackupProblem catch (e) {
       _fail(e.message);
     } catch (_) {
-      _fail('That didn’t work. Nothing was changed.');
+      _fail(
+        widget.isNew
+            ? 'Your backup could not be made. Please try again.'
+            : 'That didn’t work. Nothing was changed.',
+      );
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -282,6 +355,9 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
             _password,
             'Password',
             last: !widget.isNew,
+            helper: widget.isNew
+                ? 'At least ${BackupCodec.minPasswordLength} characters'
+                : null,
             suffix: IconButton(
               tooltip: _hide ? 'Show password' : 'Hide password',
               icon: Icon(
@@ -327,6 +403,7 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
     TextEditingController c,
     String label, {
     required bool last,
+    String? helper,
     Widget? suffix,
   }) => TextField(
     controller: c,
@@ -340,6 +417,11 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
     // By name, or "next" on the keyboard would stop at the eye button.
     onSubmitted: (_) => last ? _go() : _againFocus.requestFocus(),
     onEditingComplete: () {},
-    decoration: InputDecoration(labelText: label, suffixIcon: suffix),
+    decoration: InputDecoration(
+      labelText: label,
+      helperText: helper,
+      helperMaxLines: 3,
+      suffixIcon: suffix,
+    ),
   );
 }
