@@ -75,11 +75,9 @@ Future<ValueChange?> askAboutValues(
   );
 }
 
-String _count(int n, String one, String many) => n == 1 ? '1 $one' : '$n $many';
-
 String _howMany(List<Entry> entries, List<Usual> usuals) => [
-  if (entries.isNotEmpty) _count(entries.length, 'entry', 'entries'),
-  if (usuals.isNotEmpty) _count(usuals.length, 'usual', 'usuals'),
+  if (entries.isNotEmpty) counted(entries.length, 'entry', 'entries'),
+  if (usuals.isNotEmpty) counted(usuals.length, 'usual', 'usuals'),
 ].join(' and ');
 
 /// What no other type has room for: "Its goal (at most 3 cups) and its usual
@@ -133,7 +131,7 @@ class _TypeDialog extends StatelessWidget {
         scrollable: true,
         title: Text('Start a new ${next.name}?'),
         content: Text(
-          '${_count(stuck.length, 'entry', 'entries')} can’t be changed to '
+          '${counted(stuck.length, 'entry', 'entries')} can’t be changed to '
           '$to, such as “${stuck.first}”.\n\n'
           'So the ${old.name} you have now is deleted, and a new one takes its '
           'place. What you logged stays in your history as it is.'
@@ -175,7 +173,7 @@ class _TypeDialog extends StatelessWidget {
           if (entries.isNotEmpty) ...[
             Text(
               'Nothing you logged is lost. '
-              '${_count(entries.length, 'entry changes', 'entries change')} '
+              '${counted(entries.length, 'entry changes', 'entries change')} '
               'like this:',
             ),
             const SizedBox(height: 12),
