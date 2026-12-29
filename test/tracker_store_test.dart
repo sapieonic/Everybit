@@ -311,7 +311,7 @@ void main() {
       await repo.addUsual(t, label: 'Glass', number: 200);
       await expectLater(
         repo.editUsual(bottle, t, label: 'Glass', number: 200),
-        refused(null),
+        refused(InputField.usualName),
       );
       await expectLater(
         repo.editUsual(bottle, t, label: 'Bottle', number: 0),

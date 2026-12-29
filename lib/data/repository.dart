@@ -832,7 +832,10 @@ class Repository {
       tags: _cleanTags(tags),
     );
     if (await _hasSame(changed)) {
-      throw InvalidValue('You already have a usual like this.');
+      throw InvalidValue(
+        'You already have a usual like this.',
+        field: InputField.usualName,
+      );
     }
     if (!await db.update(db.usuals).replace(changed)) {
       throw InvalidValue('This usual is no longer here, so nothing was saved.');

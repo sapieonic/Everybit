@@ -528,7 +528,14 @@ void main() {
       await make('2');
       expect((await repo.usuals()).single.label, '2 cups');
       await make('2');
-      expect(find.text('You already have a usual like this.'), findsOneWidget);
+      // In the question itself, not in the dark behind it.
+      expect(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('You already have a usual like this.'),
+        ),
+        findsOneWidget,
+      );
       await tap(tester, find.text('Cancel').last);
       // The name follows the amount.
       await tap(tester, find.text('2 cups').first);
