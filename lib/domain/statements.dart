@@ -266,17 +266,29 @@ class StatementBook {
     _ => false,
   };
 
+  /// Whether [x] only counts the days on which you read [s] off a scale. That
+  /// says nothing about your weight.
+  static bool saysHowOften(Subject s, Statement x) =>
+      isReading(s) && x.period.endsWith('/days') && !x.isMissing;
+
   /// Whether more than one day has [s].
   bool hasSeveral(Subject s) =>
       days.where((d) => _didOn(s, d) != null).length > 1;
 
   /// When you last logged [s], or when it was last measured, with the day and
   /// the time of an entry. For a yes or no it is the last yes.
-  Statement lastTime(Subject s, {ClockFormat clock = clock24}) {
+  ///
+  /// With [isFirst], the first one of all that Everybit has. Not for what the
+  /// Fitbit measures every day: it did so before it reached the app.
+  Statement lastTime(
+    Subject s, {
+    ClockFormat clock = clock24,
+    bool isFirst = false,
+  }) {
     final name = s.name;
     Statement say(String text, {bool isMissing = false}) => Statement(
       subject: s.id,
-      period: 'last',
+      period: isFirst ? 'first' : 'last',
       text: text,
       isMissing: isMissing,
     );
@@ -284,7 +296,7 @@ class StatementBook {
       0 || 1 => '',
       final n => ', $n days ago',
     };
-    for (final d in days.reversed) {
+    for (final d in isFirst ? days : days.reversed) {
       if (s is HealthSubject) {
         final v = d.health[s.metric] ?? d.leftOut[s.metric];
         if (v == null) continue;
@@ -294,6 +306,9 @@ class StatementBook {
           DayMetric.exerciseMinutes =>
             'Your last workout was $when$days: $value.',
           final m when !isReading(s) => healthOnDay(m, v, d.day, today).text,
+          final m when isFirst =>
+            'The first ${healthNoun(m)} in Everybit is $value, from '
+                '${when.replaceFirst('on ', '')}$days.',
           final m =>
             'Your latest ${healthNoun(m)} is $value, from '
                 '${when.replaceFirst('on ', '')}$days.',
@@ -301,7 +316,7 @@ class StatementBook {
       }
       final all = d.trackers.values.expand((t) => t.entries).toList()
         ..sort((a, b) => a.at.compareTo(b.at));
-      for (final e in all.reversed) {
+      for (final e in isFirst ? all : all.reversed) {
         final isIt = s is TagSubject
             ? e.tags.contains(s.tag)
             : e.trackerId == (s as TrackerSubject).tracker.id &&
@@ -314,6 +329,19 @@ class StatementBook {
             // 00:30 still belongs to the day before.
             '${wall.hour < dayStartHour ? ' in the night' : ''}${ago(d.day)}';
         return say(switch (s) {
+          TrackerSubject(:final tracker) when isFirst => switch (tracker.type) {
+            _ when isReading(s) =>
+              'The first “$name” in Everybit is '
+                  '${formatValue(tracker, e.number, e.words)}, from '
+                  '${time.replaceFirst('on ', '')}.',
+            TrackerType.yesNo =>
+              'The first yes for “$name” in Everybit was $time.',
+            TrackerType.words => 'The first “$name” in Everybit was $time.',
+            _ =>
+              'The first “$name” in Everybit was $time: '
+                  '${formatValue(tracker, e.number, e.words)}.',
+          },
+          TagSubject() when isFirst => 'You first used the tag “$name” $time.',
           TrackerSubject(:final tracker) when isReading(s) =>
             'Your latest “$name” is '
                 '${formatValue(tracker, e.number, e.words)}, from '
@@ -665,6 +693,7 @@ class StatementBook {
     final count = last - before + 1;
     final same = isOver ? before : min(count, before);
     final now = _name(p), then = _nameBefore;
+    final first = same == 1 ? 'first day' : 'first $same days';
     return (
       then: (0, same - 1),
       now: (before, last),
@@ -672,7 +701,7 @@ class StatementBook {
           '${isOver && !isWeek ? 'in ' : ''}$now'
           '${isOver || !fullDays ? '' : ' up to yesterday'}',
       inThen: same < before
-          ? 'in the first ${same == 1 ? 'day' : '$same days'} of $then'
+          ? 'in the $first of $then'
           : isWeek && !isOver
           ? then
           : 'in $then',
@@ -680,9 +709,14 @@ class StatementBook {
       isOver: isOver,
       dates: [
         if (count > 0) ...[
-          (label: capital(now), value: _dates(before, last)),
+          // The nights have one day more than what grows during the day.
           (
-            label: same < before ? 'The same days of $then' : capital(then),
+            label:
+                '${capital(now)}${isOver || !fullDays ? '' : ' up to yesterday'}',
+            value: _dates(before, last),
+          ),
+          (
+            label: same < before ? 'The $first of $then' : capital(then),
             value: _dates(0, same - 1),
           ),
         ],
@@ -1115,7 +1149,7 @@ class StatementBook {
     final all = [
       for (final s in withData)
         for (final x in of(s))
-          if (x.change != null && !x.isMissing) x,
+          if (x.change != null && !x.isMissing && !saysHowOften(s, x)) x,
     ];
     if (all.isEmpty) return ExplainTopic(question: question, statements: []);
     List<Statement> which(Set<Change> c) => [

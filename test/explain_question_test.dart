@@ -413,6 +413,22 @@ void main() {
       expect((r.withHabit.count, r.withoutHabit.count), (20, 19));
     });
 
+    test('has no quotes in quotes for a tag', () {
+      final t = SampleDays(last: last, count: 40);
+      for (var i = 1; i < 7; i++) {
+        t.add(t.meals, last.addDays(-i), 20, words: 'Dosa', tags: ['spicy']);
+      }
+      for (var i = 7; i < 40; i++) {
+        t.add(t.meals, last.addDays(-i), 20, words: 'Rice');
+      }
+      final r = ask('Does spicy food change how I sleep?', t)!;
+      expect(r.state, LinkState.tooEarly);
+      expect(r.detail, contains('Still needed: 4 more tagged “spicy”'));
+      final text = topicFromLink(r).text;
+      expect(text, isNot(contains('““')));
+      expect(text, isNot(contains('””')));
+    });
+
     test('says how many days are missing', () {
       final few = SampleDays(last: last, count: 40);
       for (var i = 1; i <= 4; i++) {
