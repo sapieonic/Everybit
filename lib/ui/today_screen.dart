@@ -152,7 +152,11 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
             for (final s in shown)
               TrackerTile(
                 s,
+                day: day,
                 isToday: isToday,
+                last: isToday && s.isEmpty && showsLatest(s.tracker)
+                    ? ref.watch(lastEntryProvider(s.tracker.id)).value
+                    : null,
                 onTap: () =>
                     context.push('/log/${s.tracker.id}', extra: shownMoment),
                 usual: usual[s.tracker.id],
