@@ -762,6 +762,7 @@ void main() {
     await tap(tester, find.text('Cancel').last);
     expect((await tracker('Chai')).type, TrackerType.yesNo);
     await tap(tester, button('Save tracker'));
+    now = now.add(const Duration(minutes: 1));
     await tap(tester, button('Start new'));
     expect(
       [

@@ -547,6 +547,8 @@ void main() {
     });
 
     test('a new one can take the place of one that can’t change', () async {
+      // The order of the two goes by when they were made.
+      final repo = memoryRepo(now: ticking());
       final chai = await repo.createTracker(
         const TrackerDraft(name: 'Chai', type: TrackerType.yesNo),
       );
