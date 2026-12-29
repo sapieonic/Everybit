@@ -476,20 +476,6 @@ void main() {
     expect(find.textContaining('nothing was saved'), findsOneWidget);
   });
 
-  testWidgets('hide a tracker and bring it back', (tester) async {
-    await start(tester);
-    await tap(tester, find.text('Trackers'));
-    await tap(tester, find.byTooltip('Edit or hide Water'));
-    await tap(tester, find.text('Hide'));
-    expect(find.text('Hidden'), findsOneWidget);
-    await tap(tester, find.text('Today'));
-    expect(find.text('Water'), findsNothing);
-    await tap(tester, find.text('Trackers'));
-    await tap(tester, find.byTooltip('Edit or hide Water'));
-    await tap(tester, find.text('Show again'));
-    expect(find.text('Hidden'), findsNothing);
-  });
-
   /// Locking runs in another isolate, so real time has to pass.
   Future<void> settleReal(WidgetTester tester, Finder until) async {
     for (var i = 0; i < 100 && until.evaluate().isEmpty; i++) {
@@ -759,7 +745,9 @@ void main() {
     expect((await repo.entriesOn(today)).single.number, 1);
   });
 
-  testWidgets('a “no” can’t be an amount, and the app says so', (tester) async {
+  testWidgets('a “no” can’t be an amount, so a new tracker can start', (
+    tester,
+  ) async {
     await start(tester);
     final chai = await repo.createTracker(
       const TrackerDraft(name: 'Chai', type: TrackerType.yesNo),
@@ -769,10 +757,88 @@ void main() {
     await openTracker(tester, 'Chai');
     await tap(tester, find.text('Amount'));
     await tap(tester, button('Save tracker'));
-    expect(find.text('Can’t change this to amount'), findsOneWidget);
+    expect(find.text('Start a new Chai?'), findsOneWidget);
     expect(find.textContaining('such as “No”'), findsOneWidget);
-    await tap(tester, button('OK'));
+    await tap(tester, find.text('Cancel').last);
     expect((await tracker('Chai')).type, TrackerType.yesNo);
+    await tap(tester, button('Save tracker'));
+    await tap(tester, button('Start new'));
+    expect(
+      [
+        for (final t in await repo.trackers())
+          if (t.name == 'Chai') (t.type, t.hidden),
+      ],
+      [(TrackerType.yesNo, true), (TrackerType.amount, false)],
+    );
+    expect((await repo.entriesOn(today)).single.number, 0);
+    await tap(tester, find.text('Undo'));
+    expect((await tracker('Chai')).hidden, isFalse);
+  });
+
+  testWidgets('a deleted tracker stays in the history, and can come back', (
+    tester,
+  ) async {
+    await start(tester);
+    await repo.addEntry(
+      await tracker('Water'),
+      at: Moment.fromLocal(now),
+      number: 250,
+    );
+    await tester.pumpAndSettle();
+    await tap(tester, find.text('Trackers'));
+    await tap(tester, find.byTooltip('Edit or delete Water'));
+    await tap(tester, find.text('Delete'));
+    expect(find.text('Deleted'), findsOneWidget);
+    expect(find.textContaining('stay in your history.'), findsNWidgets(2));
+    await tap(tester, find.text('Today'));
+    expect(find.byType(TrackerTile), findsNWidgets(3));
+    await reach(tester, find.text('Water, 250 ml'));
+    expect(find.text('Water, 250 ml'), findsOneWidget);
+    await tap(tester, find.text('Week'));
+    await reach(tester, find.text('Water (deleted)'));
+    expect(find.text('Water (deleted)'), findsOneWidget);
+    await tap(tester, find.text('Trackers'));
+    await tap(tester, find.byTooltip('Edit or bring back Water'));
+    await tap(tester, find.text('Bring back'));
+    expect(find.text('Deleted'), findsNothing);
+  });
+
+  testWidgets('a tracker added by mistake goes altogether', (tester) async {
+    await start(tester);
+    await tap(tester, find.text('Trackers'));
+    await tap(tester, find.byTooltip('Edit or delete Coffee'));
+    await tap(tester, find.text('Delete'));
+    expect(find.text('Coffee deleted'), findsOneWidget);
+    expect(find.text('Coffee'), findsNothing);
+    expect(find.text('Deleted'), findsNothing);
+    await tap(tester, find.text('Undo'));
+    expect(find.text('Coffee'), findsOneWidget);
+  });
+
+  testWidgets('a unit that says nothing is put right without a question', (
+    tester,
+  ) async {
+    await start(tester);
+    // As the app let you save it up to 0.3.1.
+    final chai = await repo.createTracker(
+      const TrackerDraft(name: 'Chai', type: TrackerType.amount),
+    );
+    await repo.addEntry(chai, at: Moment.fromLocal(now), number: 2);
+    await repo.db.customStatement(
+      "UPDATE trackers SET unit = '1' "
+      "WHERE name = 'Chai'",
+    );
+    repo.db.markTablesUpdated([repo.db.trackers]);
+    await tester.pumpAndSettle();
+    await openTracker(tester, 'Chai');
+    await reach(tester, field('Unit'));
+    await tap(tester, button('Save tracker'));
+    expect(find.textContaining('A unit is a word'), findsOneWidget);
+    await tester.enterText(field('Unit'), 'cup');
+    await tap(tester, button('Save tracker'));
+    expect(find.text('Chai saved'), findsOneWidget);
+    expect((await tracker('Chai')).unit, 'cup');
+    expect((await repo.entriesOn(today)).single.number, 2);
   });
 
   testWidgets('another unit asks: keep the numbers, or convert', (

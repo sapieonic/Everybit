@@ -35,7 +35,7 @@ class TrackersScreen extends ConsumerWidget {
       for (final t in trackers)
         if (!t.hidden) t,
     ];
-    final hidden = [
+    final deleted = [
       for (final t in trackers)
         if (t.hidden) t,
     ];
@@ -78,9 +78,12 @@ class TrackersScreen extends ConsumerWidget {
           icon: const Icon(Icons.add_rounded),
           label: const Text('New tracker'),
         ),
-        if (hidden.isNotEmpty) ...[
-          const SectionTitle('Hidden', detail: 'Their entries are kept.'),
-          RowsCard(rows: [for (final t in hidden) _row(context, ref, t)]),
+        if (deleted.isNotEmpty) ...[
+          const SectionTitle(
+            'Deleted',
+            detail: 'Their entries stay in your history.',
+          ),
+          RowsCard(rows: [for (final t in deleted) _row(context, ref, t)]),
         ],
       ],
     );
@@ -106,16 +109,16 @@ class TrackersScreen extends ConsumerWidget {
           ),
           MenuItemButton(
             leadingIcon: Icon(
-              t.hidden
-                  ? Icons.visibility_outlined
-                  : Icons.visibility_off_outlined,
+              t.hidden ? Icons.undo_rounded : Icons.delete_outline_rounded,
             ),
-            onPressed: () => _toggle(context, ref, t),
-            child: Text(t.hidden ? 'Show again' : 'Hide'),
+            onPressed: () => t.hidden
+                ? _bringBack(context, ref, t)
+                : _delete(context, ref, t),
+            child: Text(t.hidden ? 'Bring back' : 'Delete'),
           ),
         ],
         builder: (_, menu, _) => IconButton(
-          tooltip: 'Edit or hide ${t.name}',
+          tooltip: 'Edit or ${t.hidden ? 'bring back' : 'delete'} ${t.name}',
           icon: const Icon(Icons.more_vert),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         ),
@@ -123,19 +126,32 @@ class TrackersScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _toggle(BuildContext context, WidgetRef ref, Tracker t) async {
+  Future<void> _delete(BuildContext context, WidgetRef ref, Tracker t) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final done = await trySaving(
+      messenger,
+      () => ref.read(repositoryProvider).deleteTracker(t),
+    );
+    if (done == null) return;
+    showMessage(
+      messenger,
+      done.kept
+          ? '${t.name} deleted. Its entries stay in your history.'
+          : '${t.name} deleted',
+      undo: done.undo,
+    );
+  }
+
+  Future<void> _bringBack(
+    BuildContext context,
+    WidgetRef ref,
+    Tracker t,
+  ) async {
     final messenger = ScaffoldMessenger.of(context);
     final undo = await trySaving(
       messenger,
-      () => ref.read(repositoryProvider).setHidden(t, !t.hidden),
+      () => ref.read(repositoryProvider).bringBackTracker(t),
     );
-    if (undo == null) return;
-    showMessage(
-      messenger,
-      t.hidden
-          ? '${t.name} is back'
-          : '${t.name} hidden. Its entries are kept.',
-      undo: undo,
-    );
+    if (undo != null) showMessage(messenger, '${t.name} is back', undo: undo);
   }
 }

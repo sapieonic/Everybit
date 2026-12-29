@@ -151,6 +151,14 @@ class PeriodSummary {
   }) : trackers = [
          for (final t in trackers)
            if (t.showOnToday && !t.hidden) t,
+         // A deleted one stays with the days on which you used it.
+         for (final t in trackers)
+           if (t.showOnToday &&
+               t.hidden &&
+               entries.any(
+                 (e) => e.trackerId == t.id && period.contains(e.day),
+               ))
+             t,
        ],
        _all = summarizeDays(
          from: period.previous.first,
@@ -212,7 +220,7 @@ class PeriodSummary {
     };
   }
 
-  /// How many things you logged on [day], hidden trackers included, as on
+  /// How many things you logged on [day], deleted trackers included, as on
   /// Today.
   int loggedOn(LocalDay day) {
     final i = day.daysSince(period.first);
@@ -858,7 +866,7 @@ sealed class _TrackerFigure extends Figure {
   @override
   String get id => TrackerTrend(tracker).id;
   @override
-  String get name => tracker.name;
+  String get name => nameInHistory(tracker);
 
   /// How many of these days you had the tracker on.
   int _knownIn(List<DailySummary> days) => _of._known(tracker, days);

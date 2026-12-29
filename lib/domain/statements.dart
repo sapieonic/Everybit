@@ -80,7 +80,7 @@ class StatementBook {
 
   final List<DailySummary> days;
 
-  /// Those that aren't hidden.
+  /// Those that aren't deleted.
   final List<Tracker> trackers;
   final List<Tracker> _allTrackers;
 

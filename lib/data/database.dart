@@ -122,6 +122,9 @@ class Trackers extends Table {
   TextColumn get goalKind => text().map(const GoalConverter()).nullable()();
   RealColumn get goalValue => real().nullable()();
   BoolColumn get showOnToday => boolean().withDefault(const Constant(true))();
+
+  /// Deleted in the app: no longer offered, while its entries stay in the
+  /// history. The name is from when the app called that "Hide".
   BoolColumn get hidden => boolean().withDefault(const Constant(false))();
   IntColumn get sortOrder => integer()();
   IntColumn get createdAt => integer().map(const InstantConverter())();

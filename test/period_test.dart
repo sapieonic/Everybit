@@ -440,7 +440,7 @@ void main() {
       expect(lines([[]]), ['On 1 of 7 days']);
     });
 
-    test('a hidden tracker has no card, but its entries still count', () {
+    test('a deleted tracker has a card only where it was used', () {
       final s = blank();
       s
         ..add(s.water, dec(21), 9, number: 250)
@@ -449,12 +449,20 @@ void main() {
         s,
         trackers: [s.water.copyWith(hidden: true), s.coffee, s.mood],
       );
-      expect(p.ofTrackers.map((f) => f.name), ['Coffee']);
+      expect(p.ofTrackers.map((f) => f.name), ['Coffee', 'Water (deleted)']);
       expect(p.silent.map((t) => t.name), ['Mood']);
-      expect(p.choices.map((f) => f.id), ['logged', 'tracker:coffee']);
       // As on Today.
       expect(p.loggedOn(dec(21)), 2);
       expect(p.headline, '2 things logged on 1 day so far');
+
+      // The week after: nothing of it, not even that it is silent.
+      final later = blank()..add(s.water, dec(14), 9, number: 250);
+      final next = summary(
+        later,
+        trackers: [s.water.copyWith(hidden: true), s.coffee, s.mood],
+      );
+      expect(next.ofTrackers, isEmpty);
+      expect(next.silent.map((t) => t.name), ['Coffee', 'Mood']);
     });
   });
 

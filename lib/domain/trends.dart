@@ -74,7 +74,7 @@ class TrackerTrend extends TrendMetric {
   @override
   String get id => 'tracker:${tracker.id}';
   @override
-  String get label => tracker.name;
+  String get label => nameInHistory(tracker);
   @override
   double? valueOn(DailySummary day) {
     final s = day.trackers[tracker.id];

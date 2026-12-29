@@ -13,7 +13,7 @@ enum Hue {
   lagoon,
   iris,
 
-  /// For hidden trackers only.
+  /// For deleted trackers only.
   stone,
 }
 

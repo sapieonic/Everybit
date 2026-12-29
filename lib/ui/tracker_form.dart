@@ -129,9 +129,11 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
         await repo.createTracker(draft);
         return (saved: true, undo: null);
       }
-      final factor = await _askAbout(old, draft);
-      if (factor == null) return (saved: false, undo: null);
-      final undo = await repo.updateTracker(old, draft, factor: factor);
+      final change = await _askAbout(old, draft);
+      if (change == null) return (saved: false, undo: null);
+      final undo = change.startNew
+          ? await repo.replaceTracker(old, draft)
+          : await repo.updateTracker(old, draft, factor: change.factor);
       return (saved: true, undo: undo);
     });
     if (!mounted) return;
@@ -147,8 +149,10 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
     );
   }
 
-  Future<double?> _askAbout(Tracker old, TrackerDraft draft) async {
-    if (draft.type == old.type && draft.unit == old.unit) return 1;
+  Future<ValueChange?> _askAbout(Tracker old, TrackerDraft draft) async {
+    if (draft.type == old.type && draft.unit == old.unit) {
+      return (factor: 1.0, startNew: false);
+    }
     final repo = ref.read(repositoryProvider);
     final entries = await repo.entriesOf(old.id);
     final usuals = _usualsOf(await repo.usuals());

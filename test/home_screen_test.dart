@@ -119,7 +119,7 @@ void main() {
       expect(jsonDecode(c.encode()), isNot(contains('synced')));
     });
 
-    test('hidden trackers and ones not on Today are left out', () async {
+    test('deleted trackers and ones not on Today are left out', () async {
       final t = await repo.createTracker(water);
       await repo.createTracker(
         const TrackerDraft(
@@ -129,7 +129,7 @@ void main() {
           showOnToday: false,
         ),
       );
-      await repo.setHidden(t, true);
+      await repo.deleteTracker(t);
       final c = await store.content(noon);
       expect(numbers(c), isEmpty);
       expect([for (final b in c.buttons) b.title], ['Tea']);
@@ -255,10 +255,10 @@ void main() {
       );
       await refused(before, 'amount changed');
       t = (await repo.trackers()).single;
-      final hidden = await tap();
-      await repo.setHidden(t, true);
-      await refused(hidden, 'tracker hidden');
-      await repo.setHidden(t, false);
+      final deleted = await tap();
+      final (kept: _, :undo) = await repo.deleteTracker(t);
+      await refused(deleted, 'tracker deleted');
+      await undo.undo();
       final u = await repo.addUsual(t, label: 'Glass', number: 200);
       final usual = tapCode(
         quickItems(await repo.trackers(), await repo.usuals()).last,
