@@ -660,6 +660,29 @@ void main() {
       ]);
     });
 
+    test('those taken when needed are in no number and no dot', () {
+      final needed = schedule('iron', dec(1)).copyWith(times: const []);
+      final taken = answer('iron', 16, nine, DoseStatus.taken);
+      expect(
+        summary(
+          blank(),
+          period: lastWeek,
+          doses: doses([needed], [taken]),
+        ).ofDoses,
+        isNull,
+      );
+      final f = summary(
+        blank(),
+        period: lastWeek,
+        doses: doses(
+          [needed.copyWith(lastDay: Value(dec(17))), schedule('iron', dec(17))],
+          [taken, answer('iron', 17, const ClockTime(10, 0), DoseStatus.taken)],
+        ),
+      ).ofDoses!;
+      expect(f.marks[3].dots, [Dot.notDone, Dot.notDone]);
+      expect(f.marks[2].dots, isEmpty);
+    });
+
     test('today’s open doses are not held against you', () {
       final f = summary(
         blank(),

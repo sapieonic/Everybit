@@ -53,9 +53,16 @@ List<ExplainFact> doseFacts(
   ];
   String counts(Iterable<DueDose> of) {
     final c = DoseCount(of);
-    return c.total == 0
-        ? 'No doses were due'
-        : '${c.taken} taken, ${c.skipped} skipped, ${c.unanswered} not marked';
+    final extra = of
+        .where((d) => d.asNeeded && d.state == DoseState.taken)
+        .length;
+    return [
+      if (c.total > 0)
+        '${c.taken} taken, ${c.skipped} skipped, ${c.unanswered} not marked'
+      else if (extra == 0)
+        'No doses were due',
+      if (extra > 0) '$extra taken when needed',
+    ].join(', and ');
   }
 
   return [

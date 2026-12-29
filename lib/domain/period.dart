@@ -170,7 +170,7 @@ class PeriodSummary {
          health: health,
        ) {
     for (final d in doses) {
-      (_doses[d.day] ??= []).add(d);
+      if (!d.asNeeded) (_doses[d.day] ??= []).add(d);
     }
   }
 

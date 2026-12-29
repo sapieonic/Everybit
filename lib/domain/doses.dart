@@ -12,6 +12,14 @@ import 'medicine.dart';
 // Times are compared as the clock on the wall shows them, never as instants.
 // So a dose due at 09:00 is due at 09:00 wherever you are, also after a flight
 // or when the clocks change.
+//
+// Doses taken when needed
+//
+// A schedule without times asks for nothing. What you log on its days is a dose
+// like any other, with the time you took it as its due time, and it is marked
+// [DueDose.asNeeded]. It shows on its day, but was never due, so it is in no
+// count of doses that were. A day can have both kinds, such as the day on which
+// you change from the one to the other.
 
 enum DoseState {
   /// Its time has not come yet. It can still be answered early.
@@ -35,6 +43,7 @@ class DueDose {
     required this.due,
     required this.answer,
     required this.state,
+    this.asNeeded = false,
   });
 
   final Medicine medicine;
@@ -47,6 +56,9 @@ class DueDose {
   /// Null while it has not been answered.
   final Dose? answer;
   final DoseState state;
+
+  /// You took it when you needed it. Nothing asked for it.
+  final bool asNeeded;
 
   /// What the clock shows when it is due.
   DateTime get wall => dueWall(day, due);
@@ -74,22 +86,114 @@ Set<ClockTime> timesOn(LocalDay day, Iterable<Schedule> schedules) => {
     if (appliesOn(s, day)) ...s.times,
 };
 
+extension WhenNeeded on Schedule {
+  /// For a medicine you take only when you need it.
+  bool get whenNeeded => times.isEmpty;
+}
+
+/// Whether an answer at [due] on [day] is one you took when you needed it.
+bool isAsNeeded(LocalDay day, ClockTime due, Iterable<Schedule> schedules) =>
+    schedules.any((s) => s.whenNeeded && appliesOn(s, day)) &&
+    !timesOn(day, schedules).contains(due);
+
+/// Whether you can log a dose that you took when needed on [day]: that is how
+/// you take the medicine now, or it was on that day.
+bool takesWhenNeeded(Medicine m, Iterable<Schedule> schedules, LocalDay day) {
+  final now = currentSchedule(schedules);
+  return !m.stopped &&
+      (now != null && now.whenNeeded && now.lastDay == null ||
+          schedules.any((s) => s.whenNeeded && appliesOn(s, day)));
+}
+
 /// The schedule that says how a medicine is taken now, or how it was taken
-/// until it was stopped.
+/// until it was stopped or its last day was over.
 Schedule? currentSchedule(Iterable<Schedule> schedules) => schedules.isEmpty
     ? null
-    : schedules.reduce((a, b) => a.firstDay.compareTo(b.firstDay) >= 0 ? a : b);
+    : schedules.reduce((a, b) => _byStart(a, b) >= 0 ? a : b);
 
-/// How much of one medicine a dose of [day] is, from all of its schedules.
+/// Of two that start on the same day, one is only for the rest of that day.
+int _byStart(Schedule a, Schedule b) {
+  final first = a.firstDay.compareTo(b.firstDay);
+  if (first != 0) return first;
+  final (x, y) = (a.lastDay, b.lastDay);
+  return x == null || y == null
+      ? (x == null ? 1 : 0) - (y == null ? 1 : 0)
+      : x.compareTo(y);
+}
+
+/// Whether the last day of a course is over. Not the same as stopped, which is
+/// something you do yourself.
+bool isFinished(Medicine m, Iterable<Schedule> schedules, LocalDay today) {
+  final last = currentSchedule(schedules)?.lastDay;
+  return !m.stopped && last != null && last.compareTo(today) < 0;
+}
+
+/// The current schedule and those before it, for as long as they had the same
+/// dose. A dose that was mistyped is wrong in all of these.
+List<Schedule> withCurrentDose(Iterable<Schedule> schedules) {
+  final all = schedules.toList()..sort((a, b) => _byStart(b, a));
+  return all.takeWhile((s) => s.dose == all.first.dose).toList();
+}
+
+/// The schedule that a dose of [day] goes by, from all of one medicine.
 ///
 /// Undoing a change keeps the answers you gave since, so an answer can be on a
 /// day without a schedule. It then goes by the last one that had begun.
-String? doseOn(LocalDay day, Iterable<Schedule> schedules) =>
-    (schedules.where((s) => appliesOn(s, day)).firstOrNull ??
-            currentSchedule(
-              schedules.where((s) => s.firstDay.compareTo(day) <= 0),
-            ))
-        ?.dose;
+Schedule? _ruleOf(LocalDay day, ClockTime? due, Iterable<Schedule> schedules) {
+  final that = schedules.where((s) => appliesOn(s, day));
+  return that.where((s) => s.times.contains(due)).firstOrNull ??
+      that.where((s) => s.whenNeeded == (due != null)).firstOrNull ??
+      that.firstOrNull ??
+      currentSchedule(schedules.where((s) => s.firstDay.compareTo(day) <= 0));
+}
+
+/// How much of one medicine a dose of [day] is, from all of its schedules. On a
+/// day that has doses at set times and others when needed, [due] says which.
+/// Without it, it is the dose at set times.
+String? doseOn(LocalDay day, Iterable<Schedule> schedules, [ClockTime? due]) =>
+    _ruleOf(day, due, schedules)?.dose;
+
+/// How much you take at once on [day] when you need it.
+String? neededDoseOn(LocalDay day, Iterable<Schedule> schedules) =>
+    schedules
+        .where((s) => s.whenNeeded && appliesOn(s, day))
+        .firstOrNull
+        ?.dose ??
+    doseOn(day, schedules) ??
+    currentSchedule(schedules)?.dose;
+
+/// How many of [doses], all of one medicine, go by one of [some] of its
+/// [schedules].
+int countBy(
+  Iterable<Schedule> some,
+  Iterable<Dose> doses,
+  Iterable<Schedule> schedules,
+) => doses.where((d) => some.contains(_ruleOf(d.day, d.due, schedules))).length;
+
+/// The next dose of one medicine that is still to come and has no answer among
+/// [doses]. Null when there is none, as for one you take when needed.
+({LocalDay day, ClockTime due})? nextDose(
+  Iterable<Schedule> schedules,
+  Iterable<Dose> doses,
+  DateTime now,
+) {
+  final today = LocalDay.ofWall(now);
+  final answered = {for (final d in doses) (d.day, d.due)};
+  // The longest gap a schedule can have is a year and a day. See checkSchedule.
+  var last = today;
+  for (final s in schedules) {
+    if (s.firstDay.compareTo(last) > 0) last = s.firstDay;
+  }
+  last = last.addDays(366);
+  for (var d = today; d.compareTo(last) <= 0; d = d.addDays(1)) {
+    for (final t in timesOn(d, schedules).toList()..sort(compareInDay)) {
+      if (dueWall(d, t).isAfter(now) && !answered.contains((d, t))) {
+        return (day: d, due: t);
+      }
+    }
+  }
+  return null;
+}
 
 /// Every dose of [day], in the order they are due.
 ///
@@ -111,15 +215,15 @@ List<DueDose> dosesOn(
     };
     final rules = schedules.where((s) => s.medicineId == m.id);
     final times = {...timesOn(day, rules), ...answers.keys};
-    final dose = doseOn(day, rules) ?? m.dose;
     for (final t in times.toList()..sort(compareInDay)) {
       found.add(
         DueDose(
           medicine: m,
-          dose: dose,
+          dose: doseOn(day, rules, t) ?? m.dose,
           day: day,
           due: t,
           answer: answers[t],
+          asNeeded: isAsNeeded(day, t, rules),
           state: _state(day, t, answers[t], now),
         ),
       );
@@ -143,7 +247,8 @@ DoseState _state(LocalDay day, ClockTime due, Dose? answer, DateTime now) =>
     };
 
 /// How a stretch of days went. Doses whose time has not come are left out,
-/// unless you already answered them.
+/// unless you already answered them. So are those taken when needed: they were
+/// never due, and would only make the rest look better.
 class DoseCount {
   DoseCount(Iterable<DueDose> doses)
     : taken = _count(doses, {DoseState.taken}),
@@ -163,5 +268,5 @@ class DoseCount {
   int? get percent => total == 0 ? null : taken * 100 ~/ total;
 
   static int _count(Iterable<DueDose> doses, Set<DoseState> states) =>
-      doses.where((d) => states.contains(d.state)).length;
+      doses.where((d) => !d.asNeeded && states.contains(d.state)).length;
 }

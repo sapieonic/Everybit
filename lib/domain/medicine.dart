@@ -1,5 +1,5 @@
 import 'day.dart';
-import 'tracker_type.dart' show InvalidValue;
+import 'tracker_type.dart' show InputField, InvalidValue;
 
 /// What happened to a dose. The [code] is stored in the database and in
 /// backups, so never change an existing one.
@@ -54,15 +54,19 @@ void checkSchedule(
   LocalDay? countFrom,
 }) {
   if (times.toSet().length != times.length) {
-    throw InvalidValue('Each time can be there only once.');
+    throw InvalidValue(
+      'Each time can be there only once.',
+      field: InputField.times,
+    );
   }
-  if (weekdays.isEmpty) throw InvalidValue('Choose at least one day.');
+  Never bad(String m) => throw InvalidValue(m, field: InputField.days);
+  if (weekdays.isEmpty) bad('Choose at least one day.');
   if (weekdays.any((d) => d < 1 || d > 7)) {
-    throw InvalidValue('Choose days from Monday to Sunday.');
+    bad('Choose days from Monday to Sunday.');
   }
   if ((everyDays == null) != (countFrom == null) ||
       everyDays != null &&
           (everyDays < 2 || everyDays > 366 || weekdays.length != 7)) {
-    throw InvalidValue('Choose how many days there are between two doses.');
+    bad('Choose how many days there are between two doses.');
   }
 }

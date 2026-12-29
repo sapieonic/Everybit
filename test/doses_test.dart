@@ -226,6 +226,73 @@ void main() {
     expect(texts(25, [dose('a', '2026-12-25', '09:00')]), ['a half']);
   });
 
+  test('one taken when needed shows on its day, and was never due', () {
+    // On the 26th it changed from set times to "when needed".
+    final s = [
+      schedule('a', ['09:00', '11:00'], last: '2026-12-26'),
+      schedule('a', [], first: '2026-12-26', dose: '500 mg'),
+    ];
+    final doses = on(
+      today,
+      now: at(26, 23),
+      schedules: s,
+      doses: [
+        dose('a', '2026-12-26', '09:00'),
+        dose('a', '2026-12-26', '10:10'),
+        dose('a', '2026-12-26', '01:00'),
+      ],
+    );
+    expect(
+      [for (final d in doses) '${d.due} ${d.dose} ${d.asNeeded}'],
+      [
+        '09:00 1 tablet false',
+        '10:10 500 mg true',
+        '11:00 1 tablet false',
+        '01:00 500 mg true',
+      ],
+    );
+    final c = DoseCount(doses);
+    expect((c.taken, c.unanswered, c.percent), (1, 1, 50));
+    expect(currentSchedule(s), s.last);
+    expect(currentSchedule(s.reversed), s.last);
+    // Reminders are for set times.
+    expect(doseOn(today, s.reversed), '1 tablet');
+    expect(neededDoseOn(today, s), '500 mg');
+  });
+
+  test('the next dose is found through gaps, last days and answers', () {
+    final now = at(26, 12);
+    String? next(List<Schedule> s, [List<Dose> doses = const []]) =>
+        switch (nextDose(s, doses, now)) {
+          null => null,
+          (:final day, :final due) => '$day $due',
+        };
+    final daily = [
+      schedule('a', ['09:00', '21:00', '01:00']),
+    ];
+    expect(next(daily), '2026-12-26 21:00');
+    expect(
+      next(daily, [
+        dose('a', '2026-12-26', '21:00'),
+        dose('a', '2026-12-26', '01:00'),
+      ]),
+      '2026-12-27 09:00',
+    );
+    expect(
+      next([
+        schedule('a', ['09:00'], first: '2027-02-01', weekdays: {7}),
+      ]),
+      '2027-02-07 09:00',
+    );
+    expect(
+      next([
+        schedule('a', ['09:00'], last: '2026-12-26'),
+      ]),
+      null,
+    );
+    expect(next([schedule('a', [])]), null);
+  });
+
   test('skipped and not answered stay apart', () {
     final c = DoseCount(
       on(
