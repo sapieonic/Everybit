@@ -659,6 +659,27 @@ void main() {
       );
     });
 
+    test('one taken before a flight keeps the time of that place', () async {
+      // Three hours ago, where the clock was five hours ahead.
+      final here = Moment.fromLocal(now);
+      final there = Moment(
+        here.utc.subtract(const Duration(hours: 3)),
+        here.offset + const Duration(hours: 5),
+      );
+      await store.logNeeded(m.id, at: there);
+      final undo = await store.logNeeded(m.id);
+      expect(await log(today), [
+        '12:05 500 mg, needed',
+        '14:05 500 mg, needed',
+      ]);
+      // The last one is the one you really took last.
+      expect((await store.watchLastTaken(m.id).first)!.at, here.utc);
+      await undo.undo();
+      final kept = (await on(today)).single.answer!;
+      expect(kept.at, there.utc);
+      expect(kept.offsetMinutes, there.offset.inMinutes);
+    });
+
     test('a new dose leaves the days before alone', () async {
       await store.logNeeded(m.id, at: wallOn(today.addDays(-1), '09:00'));
       final (from, _) = await store.update(m, needed(dose: '1 g'));
