@@ -502,6 +502,33 @@ void main() {
     expect(silent, findsNothing);
   });
 
+  testWidgets('Today doesn’t say so while it still looks at older days', (
+    tester,
+  ) async {
+    // Not worn for the last ten days.
+    source.put(walk('a', day: 10));
+    final gate = Completer<void>();
+    var steps = 0;
+    source.before = (call) async {
+      if (call == 'read steps' && ++steps > 1) await gate.future;
+    };
+    await start(tester);
+    await tap(tester, find.text('Today'));
+    final silent = find.text('No Fitbit data yet');
+    await tester.tap(find.textContaining('Connect your Fitbit'));
+    await tester.pumpAndSettle();
+    await tester.tap(button('Continue to Health Connect'));
+    for (var i = 0; i < 40; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(silent, findsNothing, reason: '$i');
+    }
+    expect(steps, 2);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect((await store.connection())!.seen, contains(googleHealthApp));
+    expect(silent, findsNothing);
+  });
+
   testWidgets('a change of source that was interrupted says to choose again', (
     tester,
   ) async {
