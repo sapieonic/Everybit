@@ -56,8 +56,15 @@ Future<void> saveReminderButton(
     );
   }
   // Which others are overdue can't be told from here. ReminderReceiver.kt or
-  // the app will see to those.
-  await syncReminders(store, phone, now: now, careful: true);
+  // the app will see to those. Nor can the clock's style, so the new ones get
+  // that of the one you pressed.
+  await syncReminders(
+    store,
+    phone,
+    now: now,
+    careful: true,
+    hours24: reminder.hours24,
+  );
 }
 
 /// Started by ReminderReceiver.kt after a restart, an update, or a change of

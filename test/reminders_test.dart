@@ -790,6 +790,86 @@ void main() {
     expect(r('04:00', day: today).text, 'Due Saturday at 04:00. 2 drops');
   });
 
+  group('the clock’s style', () {
+    Set<String> times() => {
+      for (final r in [...reminders(), ...phone.screen.values])
+        r.text.split('. ').first.split(' at ').last,
+    };
+
+    test('changes the words of all reminders, and none sounds twice', () async {
+      await store.create(draft(['09:00', '21:00']));
+      phone.clock24 = false;
+      await sync();
+      expect(times(), {'9:00 AM', '9:00 PM'});
+      wait(const Duration(hours: 4));
+      expect(phone.screen.values.single.text, startsWith('Due Saturday at 9:'));
+      // Android reports the change, and the app plans again in the background.
+      phone.clock24 = true;
+      await sync(all: true);
+      expect(times(), {'09:00', '21:00'});
+      expect(screen(), ['09:00 Iron']);
+      expect(cameFor(phone), ['26 09:00 Iron']);
+      final changes = phone.changes;
+      await sync();
+      expect(phone.changes, changes);
+      wait(const Duration(days: 1));
+      expect(cameFor(phone), [
+        '26 09:00 Iron',
+        '26 21:00 Iron',
+        '27 09:00 Iron',
+      ]);
+    });
+
+    test(
+      'stays the same behind a reminder’s button, which can’t ask',
+      () async {
+        final (m, _) = await store.create(draft(['09:00']));
+        phone.clock24 = false;
+        // Next Saturday's is taken early, so that this weekday comes one by one
+        // and a new one is needed after the button.
+        await sync();
+        wait(const Duration(hours: 4));
+        final MapEntry(key: (id, _), value: r) = phone.screen.entries.single;
+        phone.knowsDates = false;
+        await saveReminderButton(
+          store,
+          phone,
+          payload: phone.alarms[id]!.payload,
+          button: takenButton,
+          now: () => now,
+        );
+        expect((await store.doses(today, today)).single.medicineId, m.id);
+        expect(r.hours24, isFalse);
+        expect(phone.alarms, hasLength(7));
+        expect(times(), {'9:00 AM'});
+      },
+    );
+
+    test('of reminders from before 0.4.0 is 24 hours', () async {
+      await store.create(draft(['09:00']));
+      await sync();
+      // They said nothing about it.
+      for (final MapEntry(key: id, value: a) in {...phone.alarms}.entries) {
+        final m = jsonDecode(a.payload) as Map..remove('hours24');
+        phone.alarms[id] = (
+          payload: jsonEncode(m),
+          name: a.name,
+          dose: a.dose,
+          reminder: a.reminder,
+          next: a.next,
+          ahead: a.ahead,
+        );
+      }
+      final changes = phone.changes;
+      await sync();
+      expect(phone.changes, changes);
+      phone.clock24 = false;
+      await sync();
+      expect(phone.changes, changes + 7);
+      expect(times(), {'9:00 AM'});
+    });
+  });
+
   test('a number on the screen is not given to another reminder', () async {
     final (m, _) = await store.create(draft(['09:00'], weekdays: {6}));
     // Taken early next week, so that this week's comes once.
@@ -1054,10 +1134,29 @@ void main() {
       'android/app/src/main/kotlin/com/sapieonic/everybit/ReminderAlarms.kt',
     );
     final phone = read('lib/platform/reminders.dart');
-    for (final name in ['com.sapieonic.everybit/reminders', 'done', 'setFor']) {
+    for (final name in [
+      'com.sapieonic.everybit/reminders',
+      'done',
+      'setFor',
+      'hours24',
+      'lockScreenWords',
+    ]) {
       expect(alarms, contains('"$name"'));
       expect(dart + phone, contains("'$name'"));
     }
     expect('@pragma(\'vm:entry-point\')'.allMatches(dart), hasLength(2));
+    // What a locked screen shows depends on these three.
+    expect(
+      read('android/app/src/main/AndroidManifest.xml'),
+      // In full: Android would look for ".AppParts" under the name of the
+      // installed app, which is another one in a development build.
+      contains('android:appComponentFactory="com.sapieonic.everybit.AppParts"'),
+    );
+    final words = read(
+      'android/app/src/main/kotlin/com/sapieonic/everybit/LockScreenWords.kt',
+    );
+    expect(words, contains('class AppParts :'));
+    expect(phone, contains('NotificationVisibility.private'));
+    expect(phone, contains('AndroidNotificationCategory.reminder'));
   });
 }

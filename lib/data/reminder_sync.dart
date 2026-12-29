@@ -23,15 +23,20 @@ import 'medicine_store.dart';
 ///
 /// [careful] is for where the phone can't tell which repeating reminders are
 /// overdue. Those are then left alone, as setting one again could lose it.
+///
+/// The words follow the phone's 12 or 24 hour clock. [hours24] is for where the
+/// phone can't tell which one that is.
 Future<void> syncReminders(
   MedicineStore store,
   Reminders phone, {
   DateTime Function() now = DateTime.now,
   bool all = false,
   bool careful = false,
+  bool hours24 = true,
 }) async {
   final access = await phone.access();
   final zone = await phone.timeZone();
+  final clock = await phone.hours24() ?? hours24;
   for (var round = 0; round < 4; round++) {
     // In this order. One that comes between the first two counts as shown, and
     // the clock is never behind what is on the screen.
@@ -68,7 +73,11 @@ Future<void> syncReminders(
     Reminder worded(Reminder r, LocalDay day) {
       final m = medicines.firstWhere((m) => m.id == r.medicineId);
       final rules = schedules.where((s) => s.medicineId == m.id);
-      return r.named(m.name, doseOn(day, rules) ?? m.dose);
+      return r.worded(
+        name: m.name,
+        dose: doseOn(day, rules) ?? m.dose,
+        hours24: clock,
+      );
     }
 
     Future<void> show(int id, Reminder r, LocalDay day) => phone.show(
@@ -82,7 +91,7 @@ Future<void> syncReminders(
     for (final MapEntry(key: id, value: r) in missed.entries) {
       await show(id, r, today);
     }
-    // One that came before you changed the name or the dose.
+    // One that came before you changed the name, the dose or the clock's style.
     final outdated = [
       for (final s in open)
         if (worded(s.reminder, s.reminder.dayShownAt(wall)) != s.reminder) s,
@@ -97,12 +106,15 @@ Future<void> syncReminders(
 
     final dropped = {for (final s in settled) s.id};
     final changes = ReminderChanges.between(
-      wanted: planReminders(
-        medicines: medicines,
-        schedules: schedules,
-        doses: doses,
-        now: wall,
-      ),
+      wanted: [
+        for (final r in planReminders(
+          medicines: medicines,
+          schedules: schedules,
+          doses: doses,
+          now: wall,
+        ))
+          r.worded(hours24: clock),
+      ],
       scheduled: [
         for (final s in scheduled)
           if (!dropped.contains(s.id)) s,

@@ -31,6 +31,8 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:name="${applicationName}"
+        android:appComponentFactory="com.sapieonic.everybit.AppParts"
+        tools:replace="android:appComponentFactory"
         android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
@@ -95,7 +97,8 @@
         </activity-alias>
         <!-- Medicine reminders. The first three belong to the notification
              plugin: show a reminder, set them again after a restart or an
-             update, and handle the Taken and Skip buttons. -->
+             update, and handle the Taken and Skip buttons. AppParts, named at
+             the top, puts ReminderComes in the place of the first one. -->
         <receiver
             android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"
             android:exported="false"/>

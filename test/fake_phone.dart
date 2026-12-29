@@ -32,7 +32,12 @@ class FakePhone implements Reminders {
   bool allowed = true;
   bool exact = true;
   bool broken = false;
-  bool startedByTap = false;
+
+  /// Whether the phone's clock shows 24 hours.
+  bool clock24 = true;
+
+  /// The reminder whose tap started the app.
+  Reminder? startedBy;
 
   /// What the person taps when Android asks.
   bool saysYes = true;
@@ -50,10 +55,11 @@ class FakePhone implements Reminders {
   /// When each one on the screen will go by itself.
   final goesAt = <(int, String), DateTime>{};
 
-  /// Whether the date of repeating reminders can be read. Behind a reminder's
-  /// button it can't.
+  /// Whether the app's own Android code is there, which reads the date of
+  /// repeating reminders and the clock's style. Behind a reminder's button it
+  /// isn't.
   bool knowsDates = true;
-  final tapped = StreamController<void>.broadcast();
+  final tapped = StreamController<Reminder?>.broadcast();
 
   /// Runs before each thing a sync asks of the phone, for tests of what else
   /// can happen in between.
@@ -136,6 +142,8 @@ class FakePhone implements Reminders {
   Future<void> askForExact() async => exactSettings++;
   @override
   Future<String> timeZone() async => zone;
+  @override
+  Future<bool?> hours24() async => knowsDates ? clock24 : null;
 
   @override
   Future<List<ScheduledReminder>> scheduled() async {
@@ -232,9 +240,10 @@ class FakePhone implements Reminders {
   }
 
   @override
-  Future<bool> openedApp() async => startedByTap;
-  @override
-  Stream<void> get taps => tapped.stream;
+  Stream<Reminder?> get taps async* {
+    if (startedBy case final r?) yield r;
+    yield* tapped.stream;
+  }
 }
 
 /// Which dose each reminder that came was for, as "26 09:00 Iron".

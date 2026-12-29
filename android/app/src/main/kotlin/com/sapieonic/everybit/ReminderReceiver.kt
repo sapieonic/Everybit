@@ -15,7 +15,9 @@ import io.flutter.embedding.engine.dart.DartExecutor
  * depend on. Runs rebuildReminders in lib/platform/reminder_background.dart.
  *
  * Reminders are set as moments. After a change of the time zone or the clock,
- * a reminder for 09:00 would otherwise come at some other time.
+ * a reminder for 09:00 would otherwise come at some other time. Android reports
+ * a switch between the 12 and the 24 hour clock as a change of the time too, and
+ * the words of the reminders follow it.
  */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
