@@ -59,6 +59,14 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Rows that a small screen has no room for are not there until then.
+  Future<void> scrollTo(WidgetTester tester, Finder f) =>
+      tester.scrollUntilVisible(
+        f,
+        100,
+        scrollable: find.byType(Scrollable).hitTestable().first,
+      );
+
   Finder tab(String name) => find.descendant(
     of: find.byType(TabBarWithGap),
     matching: find.text(name),
@@ -73,11 +81,14 @@ void main() {
       .addEntry(t, at: Moment.fromPhoneWall(day.wallAt(hour, 0)), number: n);
   Future<void> openTracker(WidgetTester tester, String name) async {
     await tap(tester, tab('Trackers'));
-    await tap(tester, find.text(name).hitTestable());
+    final row = find.text(name).hitTestable();
+    await scrollTo(tester, row);
+    await tap(tester, row);
   }
 
   Future<void> openNew(WidgetTester tester, String name) async {
     await tap(tester, tab('Trackers'));
+    await scrollTo(tester, find.text('New tracker'));
     await tap(tester, find.text('New tracker'));
     await tester.enterText(field('Name'), name);
     await tester.pumpAndSettle();

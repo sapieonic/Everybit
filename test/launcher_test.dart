@@ -45,7 +45,7 @@ void main() {
     await tap('Try again');
     expect(find.text(problem), findsOneWidget);
     await tap('Start with an empty app');
-    expect(find.textContaining('your medicine reminders stop'), findsOneWidget);
+    expect(find.textContaining('your reminders stop'), findsOneWidget);
     expect(find.textContaining('entries and medicines'), findsOneWidget);
     await tap('Cancel');
     expect(asked, [false, false]);

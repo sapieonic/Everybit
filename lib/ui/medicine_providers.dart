@@ -13,6 +13,7 @@ import '../domain/marking.dart';
 import '../domain/reminder_plan.dart';
 import '../platform/reminders.dart';
 import 'providers.dart';
+import 'sync_keeper.dart';
 
 final medicineStoreProvider = Provider(
   (ref) => MedicineStore(
@@ -46,24 +47,11 @@ final _answersProvider = StreamProvider.autoDispose.family<List<Dose>, DaySpan>(
       ref.watch(medicineStoreProvider).watchDoses(days.from, days.to),
 );
 
-/// Counts the times you came back to the app, from another app or from the
-/// phone's settings. Time and permissions may have changed by then.
-final _resumesProvider = NotifierProvider<_Resumes, int>(_Resumes.new);
-
-class _Resumes extends Notifier<int> {
-  @override
-  int build() {
-    final life = AppLifecycleListener(onResume: () => state++);
-    ref.onDispose(life.dispose);
-    return 0;
-  }
-}
-
 /// What the clock on the wall shows, renewed every minute, so that a dose
 /// becomes due while you look at it.
 final minuteProvider = Provider.autoDispose<DateTime>((ref) {
   ref.watch(todayProvider);
-  ref.watch(_resumesProvider);
+  ref.watch(resumesProvider);
   final now = ref.read(nowProvider)();
   final next = Timer(Duration(seconds: 60 - now.second), ref.invalidateSelf);
   ref.onDispose(next.cancel);
@@ -142,18 +130,14 @@ final medicineDayProvider = NotifierProvider<MedicineDayNotifier, LocalDay>(
 );
 
 class MedicineDayNotifier extends ShownDayNotifier {
-  /// Your tap also brings the app back, and may be the first it hears of a new
-  /// day. Either can come just after the tap, and must not undo it.
-  static const _coming = Duration(seconds: 5);
-  ({LocalDay day, DateTime at})? _tapped;
+  TappedDay? _tapped;
 
   @override
   LocalDay build() {
     final today = super.build();
     final tapped = _tapped;
-    if (tapped == null) return today;
-    final since = ref.read(nowProvider)().difference(tapped.at);
-    return since.abs() < _coming ? tapped.day : today;
+    final fresh = tapped?.isFresh(ref.read(nowProvider)()) ?? false;
+    return fresh ? tapped!.day : today;
   }
 
   /// Shows the day that a tapped reminder is about, or the current one when it
@@ -161,11 +145,10 @@ class MedicineDayNotifier extends ShownDayNotifier {
   void showFor(Reminder? reminder) {
     final now = ref.read(nowProvider)();
     final wall = Moment.fromLocal(now).wall;
-    final today = LocalDay.ofWall(wall);
-    final day = reminder?.dayShownAt(wall) ?? today;
-    // After a flight west, its day may still be to come.
-    state = day.compareTo(today) > 0 ? today : day;
-    _tapped = (day: state, at: now);
+    final day = reminder?.dayShownAt(wall) ?? LocalDay.ofWall(wall);
+    final tapped = TappedDay.notAfterToday(day, now);
+    state = tapped.day;
+    _tapped = tapped;
   }
 
   @override
@@ -179,17 +162,17 @@ class MedicineDayNotifier extends ShownDayNotifier {
 final reminderAccessProvider = FutureProvider.autoDispose<ReminderAccess>((
   ref,
 ) {
-  ref.watch(_resumesProvider);
+  ref.watch(resumesProvider);
   return ref.watch(remindersProvider).access();
 });
 
 /// Asks to show notifications, unless that is allowed already. A refusal shows
-/// on Today and on Medicines, with the way to change it.
+/// on Today, on Medicines and on Evening reminder, with the way to change it.
 Future<void> askToShowReminders(Reminders phone) async {
   try {
     if (!(await phone.access()).allowed) await phone.askToShow();
   } catch (_) {
-    // The medicines are saved. Medicines shows what the phone allows.
+    // What you entered is saved. Those screens show what the phone allows.
   }
 }
 
@@ -207,51 +190,22 @@ final reminderKeeperProvider = NotifierProvider<ReminderKeeper, bool>(
   ReminderKeeper.new,
 );
 
-class ReminderKeeper extends Notifier<bool> {
-  bool _running = false;
-  bool _again = false;
-  bool _all = true;
+class ReminderKeeper extends SyncKeeper {
+  @override
+  Stream<void> changes() {
+    final db = ref.watch(medicineStoreProvider).db;
+    return db.tableUpdates(
+      TableUpdateQuery.onAllTables([db.medicines, db.schedules, db.doses]),
+    );
+  }
 
   @override
-  bool build() {
-    final db = ref.watch(medicineStoreProvider).db;
-    final changes = db
-        .tableUpdates(
-          TableUpdateQuery.onAllTables([db.medicines, db.schedules, db.doses]),
-        )
-        .listen((_) => sync());
-    ref.onDispose(changes.cancel);
-    ref.listen(todayProvider, (_, _) => sync());
-    ref.listen(_resumesProvider, (_, _) => sync());
-    Future.microtask(sync);
-    return false;
-  }
-
-  Future<void> sync() async {
-    _again = true;
-    if (_running) return;
-    _running = true;
-    try {
-      while (_again && ref.mounted) {
-        _again = false;
-        try {
-          await syncReminders(
-            ref.read(medicineStoreProvider),
-            ref.read(remindersProvider),
-            now: ref.read(nowProvider),
-            all: _all,
-          );
-          _all = false;
-          if (ref.mounted) state = false;
-        } catch (_) {
-          _all = true;
-          if (ref.mounted) state = true;
-        }
-      }
-    } finally {
-      _running = false;
-    }
-  }
+  Future<void> syncOnce({required bool all}) => syncReminders(
+    ref.read(medicineStoreProvider),
+    ref.read(remindersProvider),
+    now: ref.read(nowProvider),
+    all: all,
+  );
 }
 
 /// The reminders you tap, with a number so that no two taps are the same.

@@ -8,6 +8,7 @@ import '../backup/backup_codec.dart';
 import '../backup/backup_service.dart';
 import 'common.dart';
 import 'health_section.dart';
+import 'evening_providers.dart';
 import 'medicine_providers.dart';
 import 'providers.dart';
 
@@ -94,9 +95,12 @@ class _DataScreenState extends ConsumerState<DataScreen> {
       'Restored ${counted(backup.entries.length, 'entry', 'entries')}'
       '${backup.medicines.isEmpty ? '' : ' and ${counted(backup.medicines.length, 'medicine', 'medicines')}'}',
     );
-    if (backup.medicines.any((m) => m.remind && !m.stopped)) {
+    if (backup.reminds) {
       await askToShowReminders(phone);
-      if (mounted) ref.invalidate(reminderAccessProvider);
+      if (mounted) {
+        ref.invalidate(reminderAccessProvider);
+        ref.invalidate(eveningAccessProvider);
+      }
     }
   });
 

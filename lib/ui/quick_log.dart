@@ -8,6 +8,15 @@ import '../domain/quick_items.dart';
 import 'common.dart';
 import 'providers.dart';
 
+/// The time in the day on Today that a tap stands for: null for now, or the same
+/// time of day on an older day.
+Moment? shownMomentOf(WidgetRef ref) {
+  final day = ref.read(shownDayProvider);
+  if (day == ref.read(todayProvider)) return null;
+  final now = ref.read(nowProvider)();
+  return Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
+}
+
 /// Logs with one tap, for Add and for the tiles on Today.
 mixin QuickLog<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// Things tapped a moment ago, so that a shaky double tap logs once.
@@ -21,14 +30,7 @@ mixin QuickLog<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     super.dispose();
   }
 
-  /// The time in the day on Today that a tap stands for: null for now, or the
-  /// same time of day on an older day.
-  Moment? get shownMoment {
-    final day = ref.read(shownDayProvider);
-    if (day == ref.read(todayProvider)) return null;
-    final now = ref.read(nowProvider)();
-    return Moment.fromPhoneWall(day.wallAt(now.hour, now.minute));
-  }
+  Moment? get shownMoment => shownMomentOf(ref);
 
   /// Logs [q] at [chosen], or now without one.
   Future<void> log(QuickItem q, Moment? chosen) async {

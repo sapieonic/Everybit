@@ -48,6 +48,19 @@ final homeScreenUpdatesProvider = Provider<void>((ref) {
   show();
 });
 
+/// Opens Add for the day that Today shows, after a tap outside the app.
+void openAdd(GoRouter router) {
+  final open = router.routerDelegate.currentConfiguration;
+  // An Add that is already open may be for another day or time, or have a
+  // calendar over it. So this tap gets a new one. Anything else stays open
+  // underneath, with what was typed in it.
+  if (open.isNotEmpty && open.last.matchedLocation == '/add') {
+    router.pushReplacement('/add');
+  } else {
+    router.push('/add');
+  }
+}
+
 /// Opens the right screen after a tap on the widget, and never throws away
 /// something half typed.
 class HomeScreenLink extends ConsumerStatefulWidget {
@@ -98,15 +111,7 @@ class _HomeScreenLinkState extends ConsumerState<HomeScreenLink> {
         );
         if (!navigator.canPop()) router.go('/today');
       case HomeScreenTarget.add:
-        final open = router.routerDelegate.currentConfiguration;
-        // An Add that is already open may be for another day or time, or have a
-        // calendar over it. This tap means now, so it gets a new one. Anything
-        // else stays open underneath, with what was typed in it.
-        if (open.isNotEmpty && open.last.matchedLocation == '/add') {
-          router.pushReplacement('/add');
-        } else {
-          router.push('/add');
-        }
+        openAdd(router);
     }
   }
 

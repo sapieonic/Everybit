@@ -618,7 +618,7 @@ void main() {
         '/today',
       ),
       ('How do I log something?', 'Logging something', 'Open Add', '/add'),
-      ('How do I set a reminder?', 'Reminders', 'Open Medicines', '/medicines'),
+      ('How do I set a reminder?', 'Reminders', 'Open Trackers', '/trackers'),
       // It is off at first.
       (
         'What is my score today?',

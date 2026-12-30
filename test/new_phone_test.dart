@@ -4,9 +4,11 @@ import 'package:everybit/data/insights_store.dart';
 import 'package:everybit/data/medicine_store.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/evening_reminder.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/domain/score.dart';
 import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/ui/evening_providers.dart';
 import 'package:everybit/ui/medicine_providers.dart';
 import 'package:everybit/ui/providers.dart';
 import 'package:everybit/ui/tab_bar.dart';
@@ -14,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'fake_evening_phone.dart';
 import 'fake_phone.dart';
 import 'helpers.dart';
 import 'widget_helpers.dart';
@@ -24,12 +27,14 @@ void main() {
   final files = MemoryFiles();
   late Repository repo;
   late FakePhone phone;
+  late FakeEveningPhone evenings;
 
   Repository fresh() => widgetRepo(now: () => now);
 
   Future<void> start(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox());
     phone = FakePhone(() => now);
+    evenings = FakeEveningPhone(() => Moment.fromLocal(now).wall);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -39,6 +44,7 @@ void main() {
             BackupService(repo, cost: quick),
           ),
           remindersProvider.overrideWithValue(phone),
+          eveningRemindersProvider.overrideWithValue(evenings),
           nowProvider.overrideWithValue(() => now),
         ],
         child: const EverybitApp(),
@@ -120,9 +126,15 @@ void main() {
       const ClockTime(9, 0),
       DoseStatus.taken,
     );
-    await InsightsStore(
-      repo.db,
-    ).setPreference(ScoreRules.key, ScoreRules.initial.withOn(true).encode());
+    final preferences = InsightsStore(repo.db);
+    await preferences.setPreference(
+      ScoreRules.key,
+      ScoreRules.initial.withOn(true).encode(),
+    );
+    await preferences.setPreference(
+      EveningChoice.key,
+      EveningChoice(on: true, trackers: {tea.id}).encode(),
+    );
     await start(tester);
     await tap(tester, find.text('Data'));
     await tap(tester, button('Back up'));
@@ -137,6 +149,7 @@ void main() {
     await repo.addStarters();
     await start(tester);
     expect(find.text('Tea'), findsNothing);
+    expect(evenings.alarms, isEmpty);
     await tap(tester, find.text('Data'));
     await tap(tester, find.text('Restore a backup'));
     await tester.enterText(find.byType(TextField), 'long enough');
@@ -149,6 +162,7 @@ void main() {
     expect(await rows(), before);
     // Its reminders are set on this phone.
     expect(phone.alarms, isNotEmpty);
+    expect(evenings.alarms, isNotEmpty);
 
     await tap(tester, find.text('Today'));
     expect(find.text('thing logged today'), findsOneWidget);

@@ -90,6 +90,40 @@ class ReturnsNotifier extends Notifier<int> {
   }
 }
 
+/// Counts the times you came back to the app, from another app or from the
+/// phone's settings. Time and permissions may have changed by then.
+final resumesProvider = NotifierProvider<ResumesNotifier, int>(
+  ResumesNotifier.new,
+);
+
+class ResumesNotifier extends Notifier<int> {
+  @override
+  int build() {
+    final life = AppLifecycleListener(onResume: () => state++);
+    ref.onDispose(life.dispose);
+    return 0;
+  }
+}
+
+/// The day of a reminder that you have just tapped. Your tap also brings the app
+/// back, and may be the first it hears of a new day. Either can come just after
+/// the tap, and must not undo it.
+class TappedDay {
+  TappedDay(this.day, this._at);
+  final LocalDay day;
+  final DateTime _at;
+
+  bool isFresh(DateTime now) =>
+      now.difference(_at).abs() < const Duration(seconds: 5);
+
+  /// Never after the current day: after a flight west, the day of a reminder may
+  /// still be to come.
+  factory TappedDay.notAfterToday(LocalDay day, DateTime now) {
+    final today = LocalDay.ofWall(Moment.fromLocal(now).wall);
+    return TappedDay(day.compareTo(today) > 0 ? today : day, now);
+  }
+}
+
 /// How much time the Today tab shows at once.
 enum TodayView {
   day('Day', null),
@@ -115,7 +149,21 @@ class TodayPageNotifier extends Notifier<TodayPage> {
   TodayPage build() {
     ref.watch(returnsProvider);
     _before = null;
-    return (view: TodayView.day, day: ref.watch(todayProvider));
+    final today = ref.watch(todayProvider);
+    final tapped = _tapped;
+    final fresh = tapped?.isFresh(ref.read(nowProvider)()) ?? false;
+    return (view: TodayView.day, day: fresh ? tapped!.day : today);
+  }
+
+  TappedDay? _tapped;
+
+  /// Opens the day that a tapped reminder is about.
+  void openTapped(LocalDay day) {
+    // Not by todayProvider, which may not have heard of a new day yet.
+    final tapped = TappedDay.notAfterToday(day, ref.read(nowProvider)());
+    _before = null;
+    state = (view: TodayView.day, day: tapped.day);
+    _tapped = tapped;
   }
 
   /// The week or month that the shown day was opened from.
@@ -139,7 +187,7 @@ class TodayPageNotifier extends Notifier<TodayPage> {
 
   /// Opens [day] in the day view.
   void openDay(LocalDay day) {
-    _before = null;
+    _before = _tapped = null;
     state = (view: TodayView.day, day: _notAfterToday(day));
   }
 
@@ -152,7 +200,7 @@ class TodayPageNotifier extends Notifier<TodayPage> {
 
   /// Shows the same days in another view.
   void show(TodayView view) {
-    _before = null;
+    _before = _tapped = null;
     state = (view: view, day: state.day);
   }
 
@@ -161,8 +209,10 @@ class TodayPageNotifier extends Notifier<TodayPage> {
       show(TodayView.values[(state.view.index + 1) % TodayView.values.length]);
 
   /// Stays in the same view.
-  void moveTo(LocalDay day) =>
-      state = (view: state.view, day: _notAfterToday(day));
+  void moveTo(LocalDay day) {
+    _tapped = null;
+    state = (view: state.view, day: _notAfterToday(day));
+  }
 }
 
 /// The day that Add logs to: the one in the day view. A week or a month is no

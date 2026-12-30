@@ -196,10 +196,13 @@ final _help = [
       r'\b(remind(ers?| me)?|notifications?|notify|alarms?)\b',
     ),
     'Reminders',
-    'Everybit reminds you of the medicines you enter, at the times you '
-        'choose. Turn it on or off for each medicine. There are no reminders '
-        'for trackers. When you haven’t backed up for a week, Today says so.',
-    AppPlace.medicines,
+    'There are two kinds, both under Trackers. Under Medicines, Everybit '
+        'reminds you of each medicine you enter, at the times you choose. '
+        '“Evening reminder” is for everything else: once a day, at a time you '
+        'pick, it asks whether you have something to log. It stays away when '
+        'you already have, and it is off until you turn it on. When you '
+        'haven’t backed up for a week, Today says so.',
+    AppPlace.trackers,
   ),
   (
     _r(

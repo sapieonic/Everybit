@@ -8,6 +8,7 @@ import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
 import '../domain/units.dart';
 import 'common.dart';
+import 'evening_providers.dart';
 import 'providers.dart';
 import 'theme.dart';
 import 'tracker_actions.dart';
@@ -39,6 +40,17 @@ class _TrackersScreenState extends ConsumerState<TrackersScreen> {
   /// row you let go of would jump back for a moment.
   List<Tracker>? _moved;
 
+  /// What the row of the evening reminder says about it.
+  String _evening() {
+    final choice = ref.watch(eveningChoiceProvider);
+    if (choice == null) return '';
+    if (!choice.on) return 'Off. It can remind you to log.';
+    if (ref.watch(eveningAccessProvider).value?.allowed == false) {
+      return 'Your phone blocks reminders';
+    }
+    return 'At ${formatClock(context, choice.at)}, unless you have logged';
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(trackersProvider, (_, _) => setState(() => _moved = null));
@@ -64,26 +76,18 @@ class _TrackersScreenState extends ConsumerState<TrackersScreen> {
           sliver: SliverList.list(
             children: [
               const ScreenTitle('Trackers'),
-              Material(
-                color: Palette.of(context).tint,
-                borderRadius: BorderRadius.circular(24),
-                clipBehavior: Clip.antiAlias,
-                child: ListTile(
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 6,
-                  ),
-                  leading: const TrackerIcon.glyph(Glyph.pill),
-                  title: WholeWords('Medicines', style: text.titleMedium),
-                  subtitle: Text(
-                    'Doses, times and reminders',
-                    style: text.bodySmall?.copyWith(
-                      color: Palette.of(context).softOnTint,
-                    ),
-                  ),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push('/medicines'),
-                ),
+              const _LinkRow(
+                glyph: Glyph.pill,
+                title: 'Medicines',
+                detail: 'Doses, times and reminders',
+                path: '/medicines',
+              ),
+              const SizedBox(height: TileGrid.gap),
+              _LinkRow(
+                glyph: Glyph.alarm,
+                title: 'Evening reminder',
+                detail: _evening(),
+                path: '/evening',
               ),
               const SizedBox(height: 12),
               if (active.isEmpty)
@@ -247,6 +251,43 @@ class _TrackersScreenState extends ConsumerState<TrackersScreen> {
           icon: const Icon(Icons.more_vert),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         ),
+      ),
+    );
+  }
+}
+
+/// The way to a screen of its own, above the trackers.
+class _LinkRow extends StatelessWidget {
+  const _LinkRow({
+    required this.glyph,
+    required this.title,
+    required this.detail,
+    required this.path,
+  });
+  final Glyph glyph;
+  final String title;
+  final String detail;
+  final String path;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Material(
+      color: Palette.of(context).tint,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        leading: TrackerIcon.glyph(glyph),
+        title: WholeWords(title, style: text.titleMedium),
+        subtitle: Text(
+          detail,
+          style: text.bodySmall?.copyWith(
+            color: Palette.of(context).softOnTint,
+          ),
+        ),
+        trailing: const Icon(Icons.chevron_right_rounded),
+        onTap: () => context.push(path),
       ),
     );
   }

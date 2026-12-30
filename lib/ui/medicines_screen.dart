@@ -11,6 +11,7 @@ import 'dose_row.dart';
 import 'medicine_parts.dart';
 import 'medicine_providers.dart';
 import 'providers.dart';
+import 'reminder_notice.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
 
@@ -309,7 +310,6 @@ class _DayPicker extends ConsumerWidget {
   }
 }
 
-/// Says so when the phone holds reminders back, and how to change that.
 class _ReminderNotice extends ConsumerWidget {
   const _ReminderNotice();
 
@@ -317,66 +317,12 @@ class _ReminderNotice extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final medicines = ref.watch(runningMedicinesProvider);
     if (!medicines.any((m) => m.remind)) return const SizedBox();
-    final phone = ref.watch(remindersProvider);
-    final access = ref.watch(reminderAccessProvider).value;
-    final (title, detail, button, fix) = switch (access) {
-      (allowed: false, exact: _) => (
-        'Your phone blocks reminders',
-        'Everybit isn’t allowed to show notifications, so no reminder will '
-            'come. Turn on notifications for Everybit, Medicine reminders '
-            'included.',
-        'Open settings',
-        phone.openSettings,
-      ),
-      _ when ref.watch(reminderKeeperProvider) => (
-        'Reminders could not be set',
-        'Some may not come. Try again, or restart your phone if this stays.',
-        'Try again',
-        ref.read(reminderKeeperProvider.notifier).sync,
-      ),
-      (allowed: true, exact: false) => (
-        'Reminders may come late',
-        'Your phone decides when to show them, sometimes more than an hour '
-            'late. Allow alarms and reminders for Everybit to get them on '
-            'time.',
-        'Open settings',
-        phone.askForExact,
-      ),
-      _ => (null, null, null, null),
-    };
-    if (title == null) return const SizedBox();
-    final text = Theme.of(context).textTheme;
-    final p = Palette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: PlainCard(
-        color: p.tint,
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(title, style: text.titleMedium),
-            const SizedBox(height: 2),
-            Text(detail!, style: text.bodySmall?.copyWith(color: p.softOnTint)),
-            TextButton(
-              style: TextButton.styleFrom(padding: EdgeInsets.zero),
-              onPressed: () async {
-                final messenger = ScaffoldMessenger.of(context);
-                try {
-                  await fix!();
-                } catch (_) {
-                  showMessage(
-                    messenger,
-                    'That didn’t open. Find Everybit in your phone’s settings.',
-                  );
-                }
-                if (context.mounted) ref.invalidate(reminderAccessProvider);
-              },
-              child: Text(button!),
-            ),
-          ],
-        ),
-      ),
+    return ReminderNotice(
+      channel: 'Medicine reminders',
+      access: ref.watch(reminderAccessProvider).value,
+      failed: ref.watch(reminderKeeperProvider),
+      onRetry: ref.read(reminderKeeperProvider.notifier).sync,
+      onChecked: () => ref.invalidate(reminderAccessProvider),
     );
   }
 }
