@@ -17,7 +17,7 @@
     <uses-permission android:name="android.permission.health.READ_WEIGHT"/>
     <uses-permission android:name="android.permission.health.READ_BODY_FAT"/>
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY"/>
-    <!-- Medicine reminders: at the exact minute, and again after a restart.
+    <!-- Reminders: at the exact minute, and again after a restart.
          Android 12 grants the first of these itself, and you can take it away.
          From Android 13 the second replaces it, and always holds. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32"/>
@@ -95,7 +95,7 @@
                 <category android:name="android.intent.category.HEALTH_PERMISSIONS"/>
             </intent-filter>
         </activity-alias>
-        <!-- Medicine reminders. The first three belong to the notification
+        <!-- Reminders. The first three belong to the notification
              plugin: show a reminder, set them again after a restart or an
              update, and handle the Taken and Skip buttons. AppParts, named at
              the top, puts ReminderComes in the place of the first one. -->

@@ -1253,7 +1253,8 @@ void main() {
     const res = 'android/app/src/main/res';
     expect(File('$res/drawable/ic_reminder.xml').existsSync(), isTrue);
     expect(read('$res/raw/keep_reminders.xml'), contains('ic_reminder'));
-    expect(read('lib/platform/reminders.dart'), contains("'ic_reminder'"));
+    final shared = read('lib/platform/notifications.dart');
+    expect(shared, contains("'ic_reminder'"));
     final kotlin = read(
       'android/app/src/main/kotlin/com/sapieonic/everybit/ReminderReceiver.kt',
     );
@@ -1276,7 +1277,7 @@ void main() {
       'lockScreenWords',
     ]) {
       expect(alarms, contains('"$name"'));
-      expect(dart + phone, contains("'$name'"));
+      expect(dart + phone + shared, contains("'$name'"));
     }
     expect('@pragma(\'vm:entry-point\')'.allMatches(dart), hasLength(2));
     // What a locked screen shows depends on these three.

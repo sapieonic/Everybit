@@ -49,7 +49,8 @@ const weeksAhead = 8;
 /// The furthest a clock on the wall can go back when you travel.
 const _furthestBack = Duration(hours: 26);
 
-const _weekdays = [
+/// From Monday on.
+const weekdayNames = [
   'Monday',
   'Tuesday',
   'Wednesday',
@@ -59,9 +60,66 @@ const _weekdays = [
   'Sunday',
 ];
 
-/// One reminder to ask Android for. Either [day] is set and it comes once, or
-/// [weekday] is and it comes every week.
-class Reminder {
+/// When a reminder comes, whatever it is about. Either [day] is set and it
+/// comes once, or [weekday] is and it comes every week.
+mixin Timed {
+  ClockTime get due;
+
+  /// 1, Monday, to 7. The weekday of the 04:00-to-04:00 day, so a 01:00
+  /// reminder of Friday comes on Saturday by the calendar.
+  int? get weekday;
+  LocalDay? get day;
+
+  bool get repeats => day == null;
+
+  bool _isFor(LocalDay d) => day == null ? weekday == d.date.weekday : day == d;
+
+  /// When it next comes, as the clock on the wall shows it, or null when it
+  /// has been.
+  DateTime? next(DateTime now) {
+    final today = LocalDay.ofWall(now);
+    if (day != null) {
+      final wall = dueWall(day!, due);
+      return wall.isAfter(now) ? wall : null;
+    }
+    for (var i = 0; i <= 7; i++) {
+      final d = today.addDays(i);
+      if (_isFor(d) && dueWall(d, due).isAfter(now)) return dueWall(d, due);
+    }
+    throw StateError('A repeating reminder always comes again.');
+  }
+
+  /// The day that a reminder on the screen at [now] is about: the last time it
+  /// came. After a flight west, or when the clock is set back, that can be a
+  /// time still to come.
+  LocalDay dayShownAt(DateTime now) {
+    if (day != null) return day!;
+    final latest = now.add(_furthestBack);
+    for (var i = 0; i <= 7; i++) {
+      final d = LocalDay.ofWall(latest).addDays(-i);
+      if (_isFor(d) && !dueWall(d, due).isAfter(latest)) return d;
+    }
+    throw StateError('A repeating reminder has always come before.');
+  }
+
+  /// Whether it should have come by [now] but didn't. [setFor] is what the
+  /// clock should show when it comes. It moves on only once the reminder has
+  /// come, so a time in the past means that it hasn't: the phone was off, or
+  /// the clock jumped over it. Null when that can't be told.
+  bool isOverdue(DateTime now, {DateTime? setFor}) {
+    final wall = day == null ? setFor : dueWall(day!, due);
+    return wall != null && !wall.isAfter(now);
+  }
+
+  /// The time from [due] until its day is over.
+  Duration get restOfDay {
+    final minutes = ((dayStartHour - due.hour) % 24) * 60 - due.minute;
+    return Duration(minutes: minutes <= 0 ? minutes + 24 * 60 : minutes);
+  }
+}
+
+/// One reminder of a dose to ask Android for.
+class Reminder with Timed {
   const Reminder({
     required this.medicineId,
     required this.due,
@@ -91,20 +149,18 @@ class Reminder {
   }
 
   final String medicineId;
+  @override
   final ClockTime due;
   final String name;
   final String dose;
-
-  /// 1, Monday, to 7. The weekday of the 04:00-to-04:00 day, so a 01:00 dose
-  /// of Friday comes on Saturday by the calendar.
+  @override
   final int? weekday;
+  @override
   final LocalDay? day;
 
   /// Whether its words say "21:00" or "9:00 PM". Only a matter of words, so not
   /// part of [slot]: one that is on the screen changes without a sound.
   final bool hours24;
-
-  bool get repeats => day == null;
 
   /// What this reminder is for, without its words. No two have the same.
   String get slot => jsonEncode({
@@ -125,46 +181,15 @@ class Reminder {
       DateTime.utc(2000, 1, 1, due.hour, due.minute),
       hours24: hours24,
     );
-    return 'Due ${_weekdays[shown - 1]} at $time. $dose';
-  }
-
-  bool _isFor(LocalDay d) => day == null ? weekday == d.date.weekday : day == d;
-
-  /// When it next comes, as the clock on the wall shows it, or null when it
-  /// has been.
-  DateTime? next(DateTime now) {
-    final today = LocalDay.ofWall(now);
-    if (day != null) {
-      final wall = dueWall(day!, due);
-      return wall.isAfter(now) ? wall : null;
-    }
-    for (var i = 0; i <= 7; i++) {
-      final d = today.addDays(i);
-      if (_isFor(d) && dueWall(d, due).isAfter(now)) return dueWall(d, due);
-    }
-    throw StateError('A repeating reminder always comes again.');
-  }
-
-  /// The day of the dose that a reminder on the screen at [now] is about: the
-  /// last time it came. After a flight west, or when the clock is set back,
-  /// that can be a time still to come.
-  LocalDay dayShownAt(DateTime now) {
-    if (day != null) return day!;
-    final latest = now.add(_furthestBack);
-    for (var i = 0; i <= 7; i++) {
-      final d = LocalDay.ofWall(latest).addDays(-i);
-      if (_isFor(d) && !dueWall(d, due).isAfter(latest)) return d;
-    }
-    throw StateError('A repeating reminder has always come before.');
+    return 'Due ${weekdayNames[shown - 1]} at $time. $dose';
   }
 
   /// How long it stays on the screen: until the day of its dose is over, so
   /// that yesterday's reminder is never taken for today's. At least an hour,
   /// for a dose just before 04:00.
   Duration get staysFor {
-    final minutes = ((dayStartHour - due.hour) % 24) * 60 - due.minute;
-    final left = Duration(minutes: minutes <= 0 ? minutes + 24 * 60 : minutes);
-    return left < const Duration(hours: 1) ? const Duration(hours: 1) : left;
+    const least = Duration(hours: 1);
+    return restOfDay < least ? least : restOfDay;
   }
 
   /// The same, with the words it should have now.
@@ -308,17 +333,11 @@ class ScheduledReminder {
   final String zone;
   final bool exact;
 
-  /// What the clock should show when it comes. It moves on only once the
-  /// reminder has come, so a time in the past means that it hasn't: the phone
-  /// was off, or the clock jumped over it. Null when that can't be told.
+  /// See [Timed.isOverdue].
   final DateTime? setFor;
 
-  bool isOverdue(DateTime now) {
-    final r = reminder;
-    if (r == null) return false;
-    final wall = r.day == null ? setFor : dueWall(r.day!, r.due);
-    return wall != null && !wall.isAfter(now);
-  }
+  bool isOverdue(DateTime now) =>
+      reminder?.isOverdue(now, setFor: setFor) ?? false;
 }
 
 /// A reminder that is on the screen now.
