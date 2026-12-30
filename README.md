@@ -7,6 +7,7 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 - **Trackers and quick log**, with usuals, undo and a home screen widget.
 - **Fitbit data** through Health Connect: your night and your day on one arc, Sleep, Trends, and your own score.
 - **Medicines** with reminders: on set days, every other day, until a last day, or without times for what you take only when needed. The app keeps a record. It never suggests a dose.
+- **An evening reminder** to log, if you turn it on. It stays away when you already have.
 - **Explain**, which says in plain sentences what your numbers show. Everybit writes every sentence itself, so it works on every phone. If it can't tell which number a typed question is about, it can ask the AI on the phone, if there is one. The AI gets that question and a list of topic names, and can only choose from that list. It isn't asked when Everybit finds a word from the name of a medicine, a tag or a tracker of your own in the question, also with one typing slip, or a word it knows about medicine or illness.
 - **A backup file** locked with your password. It holds everything you enter yourself, but not the copy of your Fitbit data. The questions you asked Explain and its answers are in it too, with the Fitbit numbers those answers mention. You can delete an answer in Explain.
 
@@ -28,6 +29,7 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 - Today opens with an arc from falling asleep to midnight, or to 04:00 when something happened after midnight, with what you logged on it. Without a Fitbit it starts at 04:00. It doesn't say what is still missing, such as "dinner to log".
 - The round plus on a tile logs the usual amount of that tracker with one tap, with Undo. A tap beside it opens the form.
 - "Taken" for a medicine shows on Today only when exactly one dose is open: due, or due within the hour. With two open, a tap would have to guess which one you mean, so the tile opens Medicines, where each dose has its own buttons. A tap that could mean two things asks first: a dose more than an hour before its time, or more than two hours after it (`lib/domain/marking.dart`).
+- The evening reminder isn't in the plan.
 - Sleep looks like every other screen. The plan drew it dark.
 - Exercise shows as minutes a day. The kind of workout and its distance are stored, but not shown.
 - The reminder to back up is a tile on Today, not a notification.
@@ -109,8 +111,21 @@ GitHub runs them all for every pull request and every push to `main`, with the f
 - Each dose time has one alarm for each of its weekdays. They repeat by themselves, so reminders keep coming if you never open the app. A reminder says which day and time it is for, because Android may deliver it late. When you answer a dose early, that weekday switches to single alarms for eight weeks. It repeats again once you open the app or answer any reminder. Without either for eight weeks, that one weekday goes quiet.
 - "Every other day" moves through the weekdays, so it only has single alarms, for eight weeks. A course gets them for its last weeks, so that they end when it does. If the app hasn't run since, a long course may remind you once more after its last day.
 - On a locked screen that hides private content, a reminder says "A dose is due" and not which (from Android 9 on). The notification plugin can't pass such words on, so `LockScreenWords.kt` adds them right after the reminder has come. `AppParts` in the same file puts our own receiver in the place of the plugin's `ScheduledNotificationReceiver`. Check both after updating that plugin.
-- Android allows an app 500 alarms. Everybit stops at 50 reminded doses a day, which stays below that in every case.
+- Android allows an app 500 alarms. Everybit stops at 50 reminded doses a day, which stays below that in every case, also with the at most 14 of the evening reminder.
 - The notification plugin keeps each coming reminder, with the medicine's name and dose, in the app's private storage in plain text, because it must show them while the app is closed. Android's own backup leaves that out.
 - A reminder can miss its time: the phone was off, or you flew east over it. The next sync shows it if the dose is still open and belongs to the current day. `ReminderAlarms.kt` finds these by reading what the notification plugin saved. Check it after updating that plugin.
+- `lib/platform/notifications.dart` holds what both kinds of reminders share. The notification plugin can be started only once, and keeps only the last listener.
 - `ReminderReceiver.kt`, the icon `ic_reminder` and the Dart function `rebuildReminders` are found by name. Rename them together.
 - After a restart, reminders start once you have unlocked the phone, because medicine names are not readable before that.
+
+## The evening reminder
+
+- Off until you turn it on under Trackers. Then it comes once a day, at 21:00 unless you pick another time. The choice is one line in the Preferences table (`EveningChoice` in `lib/domain/evening_reminder.dart`), so it is in the backup.
+- It stays away on a day with an entry. If you pick trackers for it, each of those needs one. Doses and Fitbit data don't count. A picked tracker that you delete counts no longer, and counts again when you bring it back. With no picked tracker left, any entry counts.
+- It works like the reminders of medicines, with a sync of its own (`lib/data/evening_sync.dart`): seven weekly alarms. Once you have logged, today's weekday gets single alarms for the eight weeks after it. It repeats again the next time the app opens, or you use the widget or a button on a medicine's reminder, on another day. Without any of those for eight weeks, that one weekday goes quiet.
+- The sync runs after every change to entries, trackers or this choice, and after a tap on the widget. When you delete an entry after the reminder's time, it doesn't come late for that day.
+- Its alarms have numbers above 1,000,000 (`eveningNumbers`), and those of medicines count up from 1. Each sync sees only its own kind. The one for medicines removes every reminder that it can't read.
+- It names the weekday it is about, never "today", as Android may deliver it late. It never names a tracker, so a locked screen may show it whole, and `LockScreenWords.kt` leaves it alone.
+- `LateEvening.kt` makes a late one leave when its day ends, and keeps one quiet that comes after that. It changes what the notification plugin saved, by the plugin's own names. Check it after updating that plugin. It needs Android 9 or newer. On Android 8, the next sync clears such a reminder.
+- A tap opens Add for the day it is about. If exactly one of the trackers you picked has no entry yet, it opens that one.
+- It has its own notification channel, so you can turn it off in the phone's settings and keep the reminders of medicines.
