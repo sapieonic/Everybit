@@ -7,6 +7,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * Makes an evening reminder that comes late still leave when its day is over.
@@ -32,10 +33,15 @@ object LateEvening {
             val details = JSONObject(intent.getStringExtra(DETAILS) ?: return)
             if (details.optString("channelId") != CHANNEL) return
             val stays = JSONObject(details.getString("payload")).getLong("stays")
-            val end = LocalDateTime.parse(details.getString("scheduledDateTime"))
-                .plusMinutes(stays)
-                .atZone(ZoneId.of(details.getString("timeZoneName")))
-                .toInstant()
+            val zone = ZoneId.of(details.getString("timeZoneName"))
+            var due = LocalDateTime.parse(details.getString("scheduledDateTime"))
+            // After weeks with the phone off, a weekly one still has its first
+            // date, and may be about today all the same.
+            if (!details.isNull("matchDateTimeComponents")) {
+                val weeks = ChronoUnit.WEEKS.between(due, LocalDateTime.ofInstant(now, zone))
+                due = due.plusWeeks(maxOf(weeks, 0L))
+            }
+            val end = due.plusMinutes(stays).atZone(zone).toInstant()
             val left = Duration.between(now, end).toMillis()
             details.put("timeoutAfter", maxOf(left, 1L))
             details.put("silent", left <= 0)

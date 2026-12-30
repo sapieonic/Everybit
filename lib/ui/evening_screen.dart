@@ -25,15 +25,22 @@ class _EveningScreenState extends ConsumerState<EveningScreen> {
   /// copy has caught up.
   EveningChoice? _changed;
 
-  Future<void> _set(EveningChoice choice) {
+  /// Returns whether it was saved. If not, the screen shows what still counts.
+  Future<bool> _set(EveningChoice choice) async {
     setState(() => _changed = choice);
-    return savePreference(context, ref, EveningChoice.key, choice.encode());
+    final saved = await savePreference(
+      context,
+      ref,
+      EveningChoice.key,
+      choice.encode(),
+    );
+    if (saved == null && mounted) setState(() => _changed = null);
+    return saved != null;
   }
 
   Future<void> _turn(EveningChoice choice, bool on) async {
     final phone = ref.read(remindersProvider);
-    await _set(choice.copyWith(on: on));
-    if (!on) return;
+    if (!await _set(choice.copyWith(on: on)) || !on) return;
     // Only now is it clear what the permission is for.
     await askToShowReminders(phone);
     if (mounted) ref.invalidate(eveningAccessProvider);
@@ -125,8 +132,8 @@ class _EveningScreenState extends ConsumerState<EveningScreen> {
                   Padding(
                     padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
                     child: Text(
-                      'It comes once a day at most, and only when you haven’t '
-                      'logged yet. A tap on it opens the place to log. '
+                      'It comes once a day, and only when you haven’t logged '
+                      'yet. A tap on it opens the place to log. '
                       'Medicines have reminders of their own, so doses don’t '
                       'count here, and neither does Fitbit data.',
                       style: Theme.of(context).textTheme.bodySmall,

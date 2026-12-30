@@ -51,7 +51,12 @@ class FakeEveningPhone implements EveningReminders {
       );
       final at = a.next.isBefore(now()) ? now() : a.next;
       screen.removeWhere((_, until) => !until.isAfter(at));
-      final end = a.next.add(a.reminder.restOfDay);
+      var about = a.next;
+      while (a.reminder.repeats &&
+          !about.add(const Duration(days: 7)).isAfter(at)) {
+        about = about.add(const Duration(days: 7));
+      }
+      final end = about.add(a.reminder.restOfDay);
       if (end.isAfter(at)) _put(a.reminder, at, end);
       if (!a.reminder.repeats) {
         alarms.remove(id);

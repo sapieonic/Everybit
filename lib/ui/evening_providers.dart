@@ -92,7 +92,13 @@ void followEvenings(WidgetRef ref, void Function(Tracker?) open) {
     final reminder = tap.value?.$2;
     if (reminder == null) return;
     final now = Moment.fromLocal(ref.read(nowProvider)()).wall;
-    ref.read(todayPageProvider.notifier).openTapped(reminder.dayShownAt(now));
+    final about = reminder.dayShownAt(now);
+    // It leaves the screen when its day ends, so this is an old tap that Android
+    // gave the app again. The hour is for one tapped at the very end.
+    if (now.isAfter(reminder.endOf(about).add(const Duration(hours: 1)))) {
+      return;
+    }
+    ref.read(todayPageProvider.notifier).openTapped(about);
     final day = ref.read(todayPageProvider).day;
     var left = const <Tracker>[];
     try {

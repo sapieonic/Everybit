@@ -44,12 +44,22 @@ Future<void> syncEvenings(
           !wall.isBefore(r.endOf(day));
     }
 
-    Future<void> show(EveningReminder r, LocalDay day) => phone.show(
-      r,
-      stays: r.endOf(day).difference(clock()),
-      zone: zone,
-      exact: access.exact,
-    );
+    Future<void> show(EveningReminder r, LocalDay day) {
+      final end = r.endOf(day);
+      return phone.show(
+        r,
+        // In real time, as that night can be an hour longer or shorter.
+        stays: DateTime(
+          end.year,
+          end.month,
+          end.day,
+          end.hour,
+          end.minute,
+        ).difference(now()),
+        zone: zone,
+        exact: access.exact,
+      );
+    }
 
     final settled = [
       for (final r in onScreen)

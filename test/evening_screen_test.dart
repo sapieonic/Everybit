@@ -185,6 +185,19 @@ void main() {
     expect(find.text('Your phone blocks reminders'), findsOneWidget);
   });
 
+  testWidgets('stays off when the choice can’t be saved', (tester) async {
+    await start(tester);
+    await openScreen(tester);
+    await repo.db.customStatement(
+      'CREATE TRIGGER full BEFORE INSERT ON preferences '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    await tap(tester, find.byType(Switch));
+    expect(find.textContaining('could not be saved'), findsOneWidget);
+    expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    expect(settings.asked, 0);
+  });
+
   testWidgets('setting it can fail, and be tried again', (tester) async {
     await start(
       tester,
@@ -244,6 +257,49 @@ void main() {
       expect(find.text('Add to today'), findsOneWidget);
       await tap(tester, find.text('Close'));
       expect(path(tester), '/today');
+    });
+
+    testWidgets('that Android gives again on a later day opens nothing', (
+      tester,
+    ) async {
+      await start(
+        tester,
+        before: () async {
+          phone.startedBy = saturday;
+          now = DateTime(2026, 12, 27, 12);
+          await choose(const EveningChoice(on: true));
+        },
+      );
+      expect(path(tester), '/today');
+      expect(find.text('Add to yesterday'), findsNothing);
+      expect(find.text('Add to today'), findsNothing);
+    });
+
+    testWidgets('has one form for a tracker, and keeps what is typed in it', (
+      tester,
+    ) async {
+      await start(tester);
+      final meals = await named('Meals');
+      await choose(EveningChoice(on: true, trackers: {meals.id}));
+      Future<void> tapIt() async {
+        phone.tapped.add(saturday);
+        await tester.pumpAndSettle();
+        expect(path(tester), '/log/${meals.id}');
+      }
+
+      now = DateTime(2026, 12, 26, 21, 5);
+      await tapIt();
+      await tapIt();
+      await tap(tester, find.byTooltip('Back'));
+      expect(path(tester), '/today');
+      await tapIt();
+      await tester.enterText(find.byType(TextField).first, 'Poha');
+      await tester.pumpAndSettle();
+      await tapIt();
+      expect(find.text('Poha'), findsOneWidget);
+      await tap(tester, button('Save'));
+      expect(path(tester), '/today');
+      expect(await repo.entriesOn(today), hasLength(1));
     });
 
     for (final comesFirst in ['the tap', 'the app']) {

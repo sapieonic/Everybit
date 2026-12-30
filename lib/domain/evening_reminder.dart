@@ -12,8 +12,8 @@ import 'reminder_plan.dart';
 // planned like those of medicines (see reminder_plan.dart): a repeating one for
 // each weekday, so that it keeps coming if you never open the app. Android can't
 // leave out a single one of those. So once you have logged, today's weekday gets
-// one-offs for the weeks ahead instead, until the app or the widget next runs
-// on another day.
+// one-offs for the weeks ahead instead, until the app next runs, or you log
+// with the widget, on another day.
 //
 // Its words never name a tracker, and never say "today": they are fixed when it
 // is set, and Android can show it hours late.

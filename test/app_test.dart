@@ -971,7 +971,7 @@ void main() {
     await reach(tester, find.text('Water (deleted)'));
     expect(find.text('Water (deleted)'), findsOneWidget);
     await tap(tester, find.text('Trackers'));
-    await tap(tester, find.byTooltip('Edit or bring back Water'));
+    await reachAndTap(tester, find.byTooltip('Edit or bring back Water'));
     await tap(tester, find.text('Bring back'));
     expect(find.text('Deleted'), findsNothing);
   });

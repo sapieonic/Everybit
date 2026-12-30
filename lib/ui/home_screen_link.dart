@@ -61,6 +61,25 @@ void openAdd(GoRouter router) {
   }
 }
 
+/// Opens the form of a tracker, after a tap outside the app. If it is open
+/// already with something typed in it, it stays as it is.
+void openForm(GoRouter router, String trackerId, Object? shown) {
+  final path = '/log/$trackerId';
+  final open = router.routerDelegate.currentConfiguration;
+  if (open.isEmpty || open.last.matchedLocation != path) {
+    router.push(path, extra: shown);
+    return;
+  }
+  // A calendar or question over it closes.
+  var typed = false;
+  router.routerDelegate.navigatorKey.currentState?.popUntil((r) {
+    if (r.settings is! Page) return false;
+    typed = r is ModalRoute && r.popDisposition == RoutePopDisposition.doNotPop;
+    return true;
+  });
+  if (!typed) router.pushReplacement(path, extra: shown);
+}
+
 /// Opens the right screen after a tap on the widget, and never throws away
 /// something half typed.
 class HomeScreenLink extends ConsumerStatefulWidget {

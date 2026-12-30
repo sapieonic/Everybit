@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -306,6 +307,21 @@ void main() {
       waitUntil(DateTime(2026, 12, 27, 21));
       expect(cameFor(), ['12-27']);
     });
+
+    for (final first in ['Android', 'the app']) {
+      test('for weeks still shows that evening’s once, when $first comes '
+          'first', () async {
+        await turnOn();
+        now = DateTime(2027, 1, 9, 23);
+        if (first == 'the app') await sync(all: true);
+        phone.passTo(wall());
+        await sync(all: true);
+        expect(cameFor(), ['01-09']);
+        expect(screen(), hasLength(1));
+        waitUntil(DateTime(2027, 1, 10, 4));
+        expect(phone.screen, isEmpty);
+      });
+    }
 
     test('clears one of yesterday that Android still showed', () async {
       await turnOn();
@@ -693,6 +709,28 @@ void main() {
     expect(dart, contains("_channelId = 'evening'"));
     expect(late, contains('getLong("stays")'));
     expect(dart, contains("'stays': r.restOfDay.inMinutes"));
+    final packages = jsonDecode(read('.dart_tool/package_config.json')) as Map;
+    final plugin = (packages['packages'] as List).cast<Map>().singleWhere(
+      (p) => p['name'] == 'flutter_local_notifications',
+    )['rootUri'];
+    final details = File.fromUri(
+      Uri.parse(
+        '$plugin/android/src/main/java/com/dexterous/'
+        'flutterlocalnotifications/models/NotificationDetails.java',
+      ),
+    ).readAsStringSync();
+    for (final (type, name) in const [
+      ('String', 'channelId'),
+      ('String', 'payload'),
+      ('String', 'scheduledDateTime'),
+      ('String', 'timeZoneName'),
+      ('Long', 'timeoutAfter'),
+      ('Boolean', 'silent'),
+      ('DateTimeComponents', 'matchDateTimeComponents'),
+    ]) {
+      expect(late, contains('"$name"'));
+      expect(details, contains(RegExp('public $type $name\\b')));
+    }
     expect(
       read('$kotlin/LockScreenWords.kt'),
       contains('LateEvening.fit(intent)\n        super.onReceive'),

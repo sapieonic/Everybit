@@ -62,7 +62,7 @@ class _EverybitAppState extends ConsumerState<EverybitApp>
     });
     followEvenings(ref, (tracker) {
       if (tracker == null) return openAdd(_router);
-      _router.push('/log/${tracker.id}', extra: shownMomentOf(ref));
+      openForm(_router, tracker.id, shownMomentOf(ref));
     });
   }
 
