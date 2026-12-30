@@ -164,6 +164,8 @@ class PhoneEveningReminders implements EveningReminders {
     _channelId,
     _channelName,
     channelDescription: 'Once a day, unless you have already logged',
+    // The capsule of the others would hint at medicines on a locked screen.
+    icon: 'ic_evening',
     // It makes a sound, but doesn't slide over what you are doing.
     importance: Importance.defaultImportance,
     priority: Priority.defaultPriority,
@@ -172,6 +174,9 @@ class PhoneEveningReminders implements EveningReminders {
     // would get the words of a medicine there, from LockScreenWords.kt.
     visibility: NotificationVisibility.public,
     tag: reminder.slot,
+    // Else Android bundles it with a medicine, and a locked screen then shows
+    // the words of neither.
+    groupKey: _channelId,
     // Android may still deliver one that a sync has just shown.
     onlyAlertOnce: true,
     timeoutAfter: stays.inMilliseconds,

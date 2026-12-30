@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The reminder icon is looked up by its name while the app runs. Without
-     this line, the release build would drop it as unused. -->
+<!-- The icons of reminders are looked up by name while the app runs. Without
+     this line, the release build would drop them as unused. -->
 <resources xmlns:tools="http://schemas.android.com/tools"
-    tools:keep="@drawable/ic_reminder" />
+    tools:keep="@drawable/ic_reminder,@drawable/ic_evening" />

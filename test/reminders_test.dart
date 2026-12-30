@@ -1251,8 +1251,13 @@ void main() {
   test('Android finds the icon, receivers and entry point by name', () {
     String read(String path) => File(path).readAsStringSync();
     const res = 'android/app/src/main/res';
-    expect(File('$res/drawable/ic_reminder.xml').existsSync(), isTrue);
-    expect(read('$res/raw/keep_reminders.xml'), contains('ic_reminder'));
+    for (final icon in ['ic_reminder', 'ic_evening']) {
+      expect(File('$res/drawable/$icon.xml').existsSync(), isTrue);
+      expect(read('$res/raw/keep_reminders.xml'), contains('@drawable/$icon'));
+    }
+    final evening = read('lib/platform/evening_reminders.dart');
+    expect(evening, contains("icon: 'ic_evening'"));
+    expect(evening, contains('groupKey: _channelId'));
     final shared = read('lib/platform/notifications.dart');
     expect(shared, contains("'ic_reminder'"));
     final kotlin = read(
