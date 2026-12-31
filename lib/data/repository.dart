@@ -638,7 +638,13 @@ class Repository {
     if (!await db.update(db.entries).replace(changed)) {
       throw InvalidValue('This entry is no longer here, so nothing was saved.');
     }
-    return Undoable(() => _putBack(old));
+    return Undoable(
+      () => db.transaction(() async {
+        // What it said before was for the type and the unit of then.
+        await _checkUnchanged(tracker);
+        await _putBack(old);
+      }),
+    );
   });
 
   /// Removes an entry, and keeps it for [keptFor] in case you want it back.
