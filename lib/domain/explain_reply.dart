@@ -1090,6 +1090,7 @@ bool mayAskAi(String question, ExplainData data) {
   final words = plainWords(question).split(' ');
   final asked = {
     ...nameWords(question),
+    ...words,
     // "T 4" for "T4", and "break up" for "breakup".
     for (var i = 1; i < words.length; i++) words[i - 1] + words[i],
   };
@@ -1104,9 +1105,21 @@ bool mayAskAi(String question, ExplainData data) {
     return same >= 3 && same == short || same >= 4 && long - same <= 4;
   }
 
+  // "Nights" is as common as "night", and no slip in "Fights".
+  bool isCommon(String word) => nameWords(word).every(isCommonWord);
+
   final all = nameWords(question, letters: true);
   bool names(String name) {
-    final telling = tellingWords(name);
+    final own = plainWords(name).split(' ');
+    // "T4" for "T 4".
+    if (own.length > 1 && asked.contains(own.join())) return true;
+    // Also as they are written, or a slip in the ending would hide one: "ksises"
+    // is close to "Kisses", but not to its "kiss".
+    final telling = {
+      ...tellingWords(name),
+      for (final w in own)
+        if (tellingWords(w).isNotEmpty) w,
+    };
     final whole = nameWords(name, letters: true);
     return telling.isEmpty
         ? whole.isNotEmpty && all.containsAll(whole)
@@ -1114,8 +1127,7 @@ bool mayAskAi(String question, ExplainData data) {
             (t) => asked.any(
               (a) =>
                   a == t ||
-                  !isCommonWord(a) &&
-                      (sameWord(a, t, shortest: 3) || alike(a, t)),
+                  !isCommon(a) && (sameWord(a, t, shortest: 3) || alike(a, t)),
             ),
           );
   }
