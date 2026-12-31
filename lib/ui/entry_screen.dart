@@ -567,7 +567,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> with KeepsDraft {
         Scrollable.ensureVisible(
           there,
           alignment: 1,
-          duration: const Duration(milliseconds: 200),
+          duration: scrollTime(context),
         );
       });
 
