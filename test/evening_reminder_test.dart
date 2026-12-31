@@ -13,6 +13,7 @@ import 'package:everybit/data/reminder_sync.dart';
 import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/evening_reminder.dart';
+import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/home_screen.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/domain/quick_items.dart';
@@ -362,6 +363,66 @@ void main() {
     }
   });
 
+  test('“all” sets every alarm again, as after a forced stop', () async {
+    await turnOn();
+    final before = phone.changes;
+    await sync(all: true);
+    expect(phone.changes, before + 7);
+    expect(phone.alarms, hasLength(7));
+  });
+
+  test('one that the clock jumped over comes, and again next week', () async {
+    await turnOn();
+    now = DateTime(2026, 12, 26, 22);
+    await sync();
+    expect(cameFor(), ['12-26']);
+    // Android must not bring the old one too.
+    expect(phone.alarms.values.every((a) => a.next.isAfter(wall())), isTrue);
+    waitUntil(DateTime(2027, 1, 3, 12));
+    expect(cameFor().where((d) => d == '01-02'), hasLength(1));
+    expect(cameFor(), hasLength(8));
+  });
+
+  test('one that Android showed late still leaves at 04:00', () async {
+    await turnOn();
+    waitUntil(DateTime(2026, 12, 26, 23));
+    final [r] = [...phone.screen.keys];
+    phone.screen[r] = DateTime.utc(2026, 12, 27, 6);
+    await sync(all: true);
+    expect(phone.screen[r], DateTime.utc(2026, 12, 27, 4));
+    expect(phone.came, hasLength(1));
+  });
+
+  group('while it is being set', () {
+    test('its moment can come', () async {
+      now = DateTime(2026, 12, 26, 20, 59, 59);
+      phone.beforeSet = () async => now = DateTime(2026, 12, 26, 21, 0, 1);
+      await turnOn();
+      expect(cameFor(), ['12-26']);
+    });
+
+    test('you can log with the widget', () async {
+      phone.beforeSet = () async {
+        await log(coffee);
+        await sync();
+      };
+      await turnOn();
+      waitUntil(DateTime(2026, 12, 27, 3));
+      expect(phone.came, isEmpty);
+    });
+
+    test('the widget can clear one that is shown again', () async {
+      await turnOn();
+      waitUntil(DateTime(2026, 12, 26, 22));
+      phone.beforeShow = () async {
+        await log(coffee);
+        await sync();
+      };
+      await sync(all: true);
+      expect(phone.screen, isEmpty);
+    });
+  });
+
   test('without its dates, one that is overdue is left alone', () async {
     await turnOn();
     now = DateTime(2026, 12, 26, 22);
@@ -438,6 +499,11 @@ void main() {
       const ClockTime(9, 0),
       DoseStatus.taken,
     );
+    await repo.db
+        .into(repo.db.healthDays)
+        .insert(
+          HealthDay(day: today, metric: DayMetric.values.first, value: 1),
+        );
     expect((await store.read(today)).done, isEmpty);
   });
 
@@ -630,6 +696,8 @@ void main() {
       await choose(const EveningChoice(on: true));
       for (var i = 0; i < 2; i++) {
         await syncReminders(medicines, PhoneReminders(), now: () => now);
+        // Those of the round before are still there.
+        expect(pending, hasLength(i == 0 ? 7 : 14));
         await syncEvenings(
           store,
           const PhoneEveningReminders(),
@@ -653,6 +721,9 @@ void main() {
         expect(look['channelId'], 'evening');
         // Public, so LockScreenWords.kt has nothing to add.
         expect(look['visibility'], 1);
+        // Not the capsule, nor bundled with a medicine, which would hide both.
+        expect(look['icon'], 'ic_evening');
+        expect(look['groupKey'], 'evening');
         expect(look['timeoutAfter'], const Duration(hours: 7).inMilliseconds);
       }
     });

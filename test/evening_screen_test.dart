@@ -10,6 +10,7 @@ import 'package:everybit/ui/evening_providers.dart';
 import 'package:everybit/ui/evening_screen.dart';
 import 'package:everybit/ui/medicine_providers.dart';
 import 'package:everybit/ui/providers.dart';
+import 'package:everybit/ui/tab_bar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -132,7 +133,10 @@ void main() {
     expect(c.trackers, {(await named('Mood')).id});
 
     await tap(tester, find.byTooltip('Back'));
-    expect(find.text('At 01:30, unless you have logged'), findsOneWidget);
+    expect(
+      find.text('At 01:30, unless you have logged what you picked'),
+      findsOneWidget,
+    );
     await tap(tester, find.text('Evening reminder'));
     await tap(tester, find.byType(Switch));
     expect(phone.alarms, isEmpty);
@@ -159,6 +163,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Next: today at 21:00'), findsOneWidget);
     expect(phone.alarms, hasLength(7));
+  });
+
+  testWidgets('after midnight, does not call yesterday “today”', (
+    tester,
+  ) async {
+    await start(tester, before: () => choose(const EveningChoice(on: true)));
+    await repo.addEntry(
+      await named('Mood'),
+      at: Moment.fromLocal(now),
+      number: 4,
+    );
+    leave(tester);
+    now = DateTime(2026, 12, 27, 1);
+    comeBack(tester);
+    await tester.pumpAndSettle();
+    await openScreen(tester);
+    expect(
+      find.text('You have logged for Saturday. Next: today at 21:00'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('says so when the phone blocks it, and only then', (
@@ -209,6 +233,9 @@ void main() {
     await openScreen(tester);
     expect(find.text('Reminders could not be set'), findsOneWidget);
     phone.broken = false;
+    await tap(tester, find.byTooltip('Back'));
+    expect(find.text('It could not be set'), findsOneWidget);
+    await tap(tester, find.text('Evening reminder'));
     await tap(tester, find.text('Try again'));
     expect(find.text('Reminders could not be set'), findsNothing);
     expect(phone.alarms, hasLength(7));
@@ -302,6 +329,25 @@ void main() {
       expect(await repo.entriesOn(today), hasLength(1));
     });
 
+    /// Android can draw a few frames before it says that you are back.
+    Future<void> tapSaturday(WidgetTester tester, bool beforeResumed) async {
+      if (beforeResumed) {
+        [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+        ].forEach(tester.binding.handleAppLifecycleStateChanged);
+      }
+      phone.tapped.add(saturday);
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      if (beforeResumed) {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+    }
+
     for (final comesFirst in ['the tap', 'the app']) {
       testWidgets('after 04:00 logs to the evening it is about, when '
           '$comesFirst comes first', (tester) async {
@@ -312,12 +358,48 @@ void main() {
         leave(tester);
         now = DateTime(2026, 12, 27, 4, 10);
         if (comesFirst == 'the app') comeBack(tester);
-        phone.tapped.add(saturday);
-        await tester.pump();
-        if (comesFirst == 'the tap') comeBack(tester);
+        await tapSaturday(tester, comesFirst == 'the tap');
         await tester.pumpAndSettle();
         expect(find.text('Add to yesterday'), findsOneWidget);
         await tap(tester, find.text('Mood').last);
+        await tap(tester, find.text('4'));
+        await tap(tester, button('Save'));
+        expect(await repo.entriesOn(today), hasLength(1));
+        expect(await repo.entriesOn(today.addDays(1)), isEmpty);
+      });
+
+      testWidgets('after 04:00 turns an open Add to that evening, when '
+          '$comesFirst comes first', (tester) async {
+        await start(
+          tester,
+          before: () => choose(const EveningChoice(on: true)),
+        );
+        await tap(tester, find.byType(AddButton));
+        expect(find.text('Add to today'), findsOneWidget);
+        leave(tester);
+        now = DateTime(2026, 12, 27, 4, 2);
+        if (comesFirst == 'the app') comeBack(tester);
+        phone.tapped.add(saturday);
+        await tester.idle();
+        if (comesFirst == 'the tap') comeBack(tester);
+        await tester.pumpAndSettle();
+        expect(find.text('Add to yesterday'), findsOneWidget);
+      });
+
+      testWidgets('after 04:00 opens the one tracker for that evening too, '
+          'when $comesFirst comes first', (tester) async {
+        await start(
+          tester,
+          before: () async => choose(
+            EveningChoice(on: true, trackers: {(await named('Mood')).id}),
+          ),
+        );
+        leave(tester);
+        now = DateTime(2026, 12, 27, 4, 2);
+        if (comesFirst == 'the app') comeBack(tester);
+        await tapSaturday(tester, comesFirst == 'the tap');
+        await tester.pumpAndSettle();
+        expect(path(tester), '/log/${(await named('Mood')).id}');
         await tap(tester, find.text('4'));
         await tap(tester, button('Save'));
         expect(await repo.entriesOn(today), hasLength(1));
@@ -356,6 +438,34 @@ void main() {
       await tap(tester, find.text('Close'));
       expect(find.text('Stomach'), findsOneWidget);
     });
+  });
+
+  testWidgets('is set again when you come back, if it is gone', (tester) async {
+    await start(tester, before: () => choose(const EveningChoice(on: true)));
+    expect(phone.alarms, hasLength(7));
+    leave(tester);
+    phone.alarms.clear();
+    comeBack(tester);
+    await tester.pumpAndSettle();
+    expect(phone.alarms, hasLength(7));
+  });
+
+  testWidgets('goes back to every week when the next day begins', (
+    tester,
+  ) async {
+    await start(tester, before: () => choose(const EveningChoice(on: true)));
+    await repo.addEntry(
+      await named('Mood'),
+      at: Moment.fromLocal(now),
+      number: 4,
+    );
+    await tester.pumpAndSettle();
+    expect(phone.alarms.values.every((a) => a.reminder.repeats), isFalse);
+    now = DateTime(2026, 12, 27, 4, 0, 1);
+    await tester.pump(const Duration(hours: 13));
+    await tester.pumpAndSettle();
+    expect(phone.alarms, hasLength(7));
+    expect(phone.alarms.values.every((a) => a.reminder.repeats), isTrue);
   });
 
   testWidgets('one on the screen goes when you log in the app', (tester) async {

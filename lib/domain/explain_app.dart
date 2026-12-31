@@ -161,6 +161,22 @@ final _help = [
         'can be brought back from its day for 24 hours.',
     AppPlace.today,
   ),
+  // Before the next one, for “remind me to log”.
+  (
+    _r(
+      '($_how|^why\\b|^(can|could|will|would) (you|it|everybit|(the|this) app)\\b)'
+      r'.*\b(remind(ers?| me)?|notifications?|notify|alarms?)\b|'
+      '$_what(evening )?reminders?$_after',
+    ),
+    'Reminders',
+    'There are two kinds, both under Trackers. Under Medicines, Everybit '
+        'reminds you of each medicine you enter, at the times you choose. '
+        '“Evening reminder” is for everything else: once a day, at a time you '
+        'pick, it asks whether you have something to log. It stays away when '
+        'you already have, and it is off until you turn it on. When you '
+        'haven’t backed up for a week, Today says so.',
+    AppPlace.trackers,
+  ),
   (
     _r(
       '$_how( .*)?'
@@ -189,20 +205,6 @@ final _help = [
         'the app. Under Data you can see when it last did, and connect '
         'or sync.',
     AppPlace.data,
-  ),
-  (
-    _r(
-      '($_how|^why\\b).*'
-      r'\b(remind(ers?| me)?|notifications?|notify|alarms?)\b',
-    ),
-    'Reminders',
-    'There are two kinds, both under Trackers. Under Medicines, Everybit '
-        'reminds you of each medicine you enter, at the times you choose. '
-        '“Evening reminder” is for everything else: once a day, at a time you '
-        'pick, it asks whether you have something to log. It stays away when '
-        'you already have, and it is off until you turn it on. When you '
-        'haven’t backed up for a week, Today says so.',
-    AppPlace.trackers,
   ),
   (
     _r(

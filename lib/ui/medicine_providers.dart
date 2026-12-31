@@ -167,7 +167,8 @@ final reminderAccessProvider = FutureProvider.autoDispose<ReminderAccess>((
 });
 
 /// Asks to show notifications, unless that is allowed already. A refusal shows
-/// on Today, on Medicines and on Evening reminder, with the way to change it.
+/// on Medicines, and for those on Today, and on Evening reminder, each with the
+/// way to change it.
 Future<void> askToShowReminders(Reminders phone) async {
   try {
     if (!(await phone.access()).allowed) await phone.askToShow();

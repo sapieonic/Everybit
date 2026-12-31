@@ -98,6 +98,9 @@ void followEvenings(WidgetRef ref, void Function(Tracker?) open) {
     if (now.isAfter(reminder.endOf(about).add(const Duration(hours: 1)))) {
       return;
     }
+    // Just after 04:00 the tap can come before the app hears of the new day, and
+    // the day that ended would still count as today.
+    ref.invalidate(todayProvider);
     ref.read(todayPageProvider.notifier).openTapped(about);
     final day = ref.read(todayPageProvider).day;
     var left = const <Tracker>[];

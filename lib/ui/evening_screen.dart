@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/day.dart';
 import '../domain/evening_reminder.dart';
 import '../domain/medicine.dart';
+import '../domain/reminder_plan.dart' show weekdayNames;
 import 'common.dart';
 import 'evening_providers.dart';
 import 'insight_providers.dart';
@@ -86,14 +87,18 @@ class _EveningScreenState extends ConsumerState<EveningScreen> {
                         onChanged: (on) => _turn(choice, on),
                       ),
                       if (choice.on)
-                        ListTile(
-                          contentPadding: _inCard,
-                          title: const Text('Time'),
-                          trailing: Text(
-                            formatClock(context, choice.at),
-                            style: Theme.of(context).textTheme.titleMedium,
+                        // Else a screen reader takes it for the whole card.
+                        Semantics(
+                          container: true,
+                          child: ListTile(
+                            contentPadding: _inCard,
+                            title: const Text('Time'),
+                            trailing: Text(
+                              formatClock(context, choice.at),
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            onTap: () => _pickTime(choice),
                           ),
-                          onTap: () => _pickTime(choice),
                         ),
                     ],
                   ),
@@ -133,7 +138,7 @@ class _EveningScreenState extends ConsumerState<EveningScreen> {
                     padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
                     child: Text(
                       'It comes once a day, and only when you haven’t logged '
-                      'yet. A tap on it opens the place to log. '
+                      '${choice.pickedIn(trackers).isEmpty ? 'yet' : 'what you picked'}. A tap on it opens the place to log. '
                       'Medicines have reminders of their own, so doses don’t '
                       'count here, and neither does Fitbit data.',
                       style: Theme.of(context).textTheme.bodySmall,
@@ -170,9 +175,14 @@ class _Next extends ConsumerWidget {
       _ => formatDate(next.at, now: now),
     };
     final time = formatTime(context, next.at);
+    final day = LocalDay.ofWall(now);
+    // After midnight, the day you logged for is no longer "today" to a reader.
+    final logged = day.date.day == now.day
+        ? 'You have logged today'
+        : 'You have logged for ${weekdayNames[day.date.weekday - 1]}';
     return Text(
-      next.logged && LocalDay.ofWall(next.at) != LocalDay.ofWall(now)
-          ? 'You have logged today. Next: $when at $time'
+      next.logged && LocalDay.ofWall(next.at) != day
+          ? '$logged. Next: $when at $time'
           : 'Next: $when at $time',
     );
   }

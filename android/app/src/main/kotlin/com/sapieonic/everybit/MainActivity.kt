@@ -11,8 +11,8 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Android makes this activity anew when you come back after it stopped
-        // the app, with the tap that first started it: on a reminder or on the
-        // widget. That one was dealt with then, perhaps on another day.
+        // the app, with the tap on a reminder that first started it. That one
+        // was dealt with then, perhaps on another day.
         if (savedInstanceState != null) {
             intent = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
         }

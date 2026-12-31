@@ -25,6 +25,7 @@ Future<void> syncEvenings(
   DateTime clock() => Moment.fromLocal(now()).wall;
   final access = await phone.access();
   final zone = await phone.timeZone();
+  var showAgain = all;
   for (var round = 0; round < 4; round++) {
     // In this order, as one that comes in between then counts as shown.
     final scheduled = await phone.scheduled();
@@ -44,21 +45,20 @@ Future<void> syncEvenings(
           !wall.isBefore(r.endOf(day));
     }
 
-    Future<void> show(EveningReminder r, LocalDay day) {
+    Future<void> show(EveningReminder r, LocalDay day) async {
       final end = r.endOf(day);
-      return phone.show(
-        r,
-        // In real time, as that night can be an hour longer or shorter.
-        stays: DateTime(
-          end.year,
-          end.month,
-          end.day,
-          end.hour,
-          end.minute,
-        ).difference(now()),
-        zone: zone,
-        exact: access.exact,
-      );
+      // In real time, as that night can be an hour longer or shorter.
+      final stays = DateTime(
+        end.year,
+        end.month,
+        end.day,
+        end.hour,
+        end.minute,
+      ).difference(now());
+      // Its day has just ended. Android would take this for "until you swipe it
+      // away".
+      if (stays <= Duration.zero) return;
+      await phone.show(r, stays: stays, zone: zone, exact: access.exact);
     }
 
     final settled = [
@@ -118,11 +118,16 @@ Future<void> syncEvenings(
     if (cancel.isEmpty && schedule.isEmpty && settled.isEmpty) {
       // One that Android delivered late would also leave late. Showing it
       // again, without a sound, puts that right.
-      for (final r in all ? open : const <EveningReminder>[]) {
+      if (!showAgain || open.isEmpty) return;
+      showAgain = false;
+      for (final r in open) {
         await show(r, r.dayShownAt(wall));
       }
-      return;
+      // The widget may have logged just now and cleared it, so look once more.
+      continue;
     }
+    // Quiet first: Android may stop the app at any point here after a tap on
+    // the widget. The next sync sets what is still missing.
     for (final id in cancel) {
       await phone.cancel(id);
     }

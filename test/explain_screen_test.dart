@@ -619,6 +619,24 @@ void main() {
       ),
       ('How do I log something?', 'Logging something', 'Open Add', '/add'),
       ('How do I set a reminder?', 'Reminders', 'Open Trackers', '/trackers'),
+      (
+        'How do I set a reminder to log?',
+        'Reminders',
+        'Open Trackers',
+        '/trackers',
+      ),
+      (
+        'Can the app remind me to log?',
+        'Reminders',
+        'Open Trackers',
+        '/trackers',
+      ),
+      (
+        'What is the evening reminder?',
+        'Reminders',
+        'Open Trackers',
+        '/trackers',
+      ),
       // It is off at first.
       (
         'What is my score today?',

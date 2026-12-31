@@ -48,7 +48,10 @@ class _TrackersScreenState extends ConsumerState<TrackersScreen> {
     if (ref.watch(eveningAccessProvider).value?.allowed == false) {
       return 'Your phone blocks reminders';
     }
-    return 'At ${formatClock(context, choice.at)}, unless you have logged';
+    if (ref.watch(eveningKeeperProvider)) return 'It could not be set';
+    final picked = choice.pickedIn(ref.watch(trackersProvider).value ?? []);
+    return 'At ${formatClock(context, choice.at)}, unless you have logged'
+        '${picked.isEmpty ? '' : ' what you picked'}';
   }
 
   @override

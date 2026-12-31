@@ -21,8 +21,9 @@ import java.time.temporal.ChronoUnit
  * reminder comes as it was set. The plugin also keeps these two values for the
  * next time, so both are always written anew.
  *
- * "stays" and "evening" come from writeEvening in evening_reminders.dart. After
- * updating the plugin, check that NotificationDetails.java has the same names.
+ * "stays" comes from writeEvening in evening_reminders.dart, and the channel's
+ * name from the same file. After updating the plugin, check that
+ * NotificationDetails.java has the same names.
  */
 object LateEvening {
     private const val DETAILS = "notificationDetails"

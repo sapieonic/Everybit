@@ -71,6 +71,10 @@ class FakeEveningPhone implements EveningReminders {
     screen.removeWhere((_, until) => !until.isAfter(to));
   }
 
+  /// Called once, just before the app next sets or shows one, to do something in
+  /// that very moment.
+  Future<void> Function()? beforeSet, beforeShow;
+
   void _check() {
     if (broken) throw StateError('broken');
   }
@@ -108,6 +112,9 @@ class FakeEveningPhone implements EveningReminders {
     required bool exact,
   }) async {
     _check();
+    final interrupt = beforeSet;
+    beforeSet = null;
+    await interrupt?.call();
     changes++;
     // The plugin ignores the date of a repeating one, and finds the next match
     // for the weekday and the time itself.
@@ -136,6 +143,9 @@ class FakeEveningPhone implements EveningReminders {
     required bool exact,
   }) async {
     _check();
+    final interrupt = beforeShow;
+    beforeShow = null;
+    await interrupt?.call();
     _put(reminder, now(), now().add(stays));
   }
 
