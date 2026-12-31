@@ -899,10 +899,17 @@ class Repository {
   Future<void> _putBackUsual(Usual u) =>
       db.into(db.usuals).insertOnConflictUpdate(u.toCompanion(false));
 
-  Future<Undoable> deleteUsual(Usual u) async {
+  Future<Undoable> deleteUsual(Usual u) => db.transaction(() async {
+    final t = await tracker(u.trackerId);
     await (db.delete(db.usuals)..where((x) => x.id.equals(u.id))).go();
-    return Undoable(() => _putBackUsual(u));
-  }
+    return Undoable(
+      () => db.transaction(() async {
+        // As in [editUsual].
+        if (t != null) await _checkUnchanged(t);
+        await _putBackUsual(u);
+      }),
+    );
+  });
 
   /// Saves an entry change and a new usual together: both or neither, and one
   /// Undo for both.
