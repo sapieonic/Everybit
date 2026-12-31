@@ -414,7 +414,8 @@ class RowsCard extends StatelessWidget {
       children: [
         for (final (i, row) in rows.indexed) ...[
           if (i > 0) const Divider(height: 1, indent: 14),
-          row,
+          // Or a screen reader reads the whole list out in one go.
+          Semantics(container: true, child: row),
         ],
       ],
     ),
@@ -638,6 +639,26 @@ class DayRow extends StatelessWidget {
         icon: const Icon(Icons.chevron_right),
       ),
     ],
+  );
+}
+
+/// One of a few answers in a [SimpleDialog]. Flutter's own option doesn't tell a
+/// screen reader that it is a button.
+class DialogChoice extends StatelessWidget {
+  const DialogChoice({super.key, required this.onPressed, required this.child});
+  final VoidCallback onPressed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      button: true,
+      child: SimpleDialogOption(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        onPressed: onPressed,
+        child: child,
+      ),
+    ),
   );
 }
 

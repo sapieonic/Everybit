@@ -325,18 +325,16 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
     return showDialog<bool>(
       context: context,
       builder: (context) {
-        Widget option(String title, String detail, bool answer) =>
-            SimpleDialogOption(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              onPressed: () => Navigator.pop(context, answer),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: text.titleMedium),
-                  Text(detail, style: text.bodySmall),
-                ],
-              ),
-            );
+        Widget option(String title, String detail, bool answer) => DialogChoice(
+          onPressed: () => Navigator.pop(context, answer),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: text.titleMedium),
+              Text(detail, style: text.bodySmall),
+            ],
+          ),
+        );
         return SimpleDialog(
           title: Text('Was ${shorten(old)} wrong from the start?'),
           children: [

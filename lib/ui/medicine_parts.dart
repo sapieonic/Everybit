@@ -483,8 +483,7 @@ class NeededDoseRow extends ConsumerWidget {
     final name = shorten(dose.medicine.name);
     final answer = dose.answer!;
     Widget option(BuildContext context, String label, {required bool move}) =>
-        SimpleDialogOption(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        DialogChoice(
           onPressed: () => Navigator.pop(context, move),
           child: Text(label),
         );
