@@ -28,6 +28,8 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
   bool _refused = false;
 
   Future<void> _continue(HealthAccess access) async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final source = ref.read(healthSourceProvider);
     setState(() => _busy = true);

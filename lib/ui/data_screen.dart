@@ -23,6 +23,8 @@ class _DataScreenState extends ConsumerState<DataScreen> {
   bool _busy = false;
 
   Future<void> _run(Future<void> Function() job) async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
