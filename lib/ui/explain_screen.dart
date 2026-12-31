@@ -177,7 +177,11 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
                       ),
                       trailing: IconButton(
                         tooltip: 'Delete this answer',
-                        icon: const Icon(Icons.delete_outline),
+                        // Or all of them would sound the same.
+                        icon: Icon(
+                          Icons.delete_outline,
+                          semanticLabel: x.question,
+                        ),
                         onPressed: () => _delete(x),
                       ),
                       onTap: () => _show((e) => e.open(x)),

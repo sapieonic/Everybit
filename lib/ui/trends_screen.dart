@@ -208,7 +208,7 @@ class _TrendCardState extends State<_TrendCard> {
     final hasDays = trend.all.count > 0;
     final buttons = [
       if (widget.topic case final topic? when trend.enoughToCompare)
-        ExplainButton(topic),
+        ExplainButton(topic, about: metric.label),
       if (hasDays)
         Semantics(
           expanded: _everyDay,
@@ -451,7 +451,7 @@ class _ScoreSection extends StatelessWidget {
       ),
       if (topicFromScore(score, shown, today) case final topic?) ...[
         const SizedBox(height: 14),
-        ExplainButton(() => topic),
+        ExplainButton(() => topic, about: 'Your own score'),
       ],
     ];
   }

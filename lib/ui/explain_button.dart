@@ -5,8 +5,11 @@ import '../domain/explain.dart';
 
 /// Opens Explain with what the app has to say about the numbers on screen.
 class ExplainButton extends StatelessWidget {
-  const ExplainButton(this.topic, {super.key});
+  const ExplainButton(this.topic, {super.key, this.about});
   final ExplainTopic Function() topic;
+
+  /// For a screen reader, where a screen has more than one of these: "Steps".
+  final String? about;
 
   @override
   Widget build(BuildContext context) => FilledButton.tonalIcon(
@@ -18,6 +21,9 @@ class ExplainButton extends StatelessWidget {
     ),
     onPressed: () => context.push('/explain', extra: topic()),
     icon: const Icon(Icons.auto_awesome_rounded),
-    label: const Text('Explain'),
+    label: Text(
+      'Explain',
+      semanticsLabel: about == null ? null : 'Explain: $about',
+    ),
   );
 }

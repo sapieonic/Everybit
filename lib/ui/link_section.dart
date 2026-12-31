@@ -437,7 +437,10 @@ class _Result extends StatelessWidget {
           // Without a comparison there is nothing to explain yet.
           SizedBox(
             width: double.infinity,
-            child: ExplainButton(() => topicFromLink(r)),
+            child: ExplainButton(
+              () => topicFromLink(r),
+              about: 'Habits and nights',
+            ),
           ),
         ],
         const SizedBox(height: 14),

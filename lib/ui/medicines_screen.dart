@@ -341,49 +341,50 @@ class _LastDays extends ConsumerWidget {
     ].join(', ');
     final row = Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: MergeSemantics(
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Last 7 days', style: text.bodyLarge),
-                  Text(
-                    count.total == 0
-                        ? 'No doses were due yet'
-                        : '${count.taken} of ${count.total} doses taken',
-                    style: text.bodySmall,
-                  ),
-                  if (rest.isNotEmpty) Text(rest, style: text.bodySmall),
-                ],
-              ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Last 7 days', style: text.bodyLarge),
+                Text(
+                  count.total == 0
+                      ? 'No doses were due yet'
+                      : '${count.taken} of ${count.total} doses taken',
+                  style: text.bodySmall,
+                ),
+                if (rest.isNotEmpty) Text(rest, style: text.bodySmall),
+              ],
             ),
-            const SizedBox(width: 12),
-            Text(
-              count.percent == null ? '–' : '${count.percent}%',
-              style: text.titleLarge,
-            ),
-            if (count.unanswered > 0) ...[
-              const SizedBox(width: 4),
-              const Icon(Icons.chevron_right_rounded),
-            ],
+          ),
+          const SizedBox(width: 12),
+          Text(
+            count.percent == null ? '–' : '${count.percent}%',
+            style: text.titleLarge,
+          ),
+          if (count.unanswered > 0) ...[
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded),
           ],
-        ),
+        ],
       ),
     );
     return PlainCard(
       padding: EdgeInsets.zero,
-      child: count.unanswered == 0
-          ? row
-          : Semantics(
-              button: true,
-              hint: 'Show the doses you haven’t marked',
-              child: InkWell(
-                onTap: () => context.push('/open-doses'),
-                child: row,
+      // Around the button too, or a screen reader has a button without a name.
+      child: MergeSemantics(
+        child: count.unanswered == 0
+            ? row
+            : Semantics(
+                button: true,
+                hint: 'Show the doses you haven’t marked',
+                child: InkWell(
+                  onTap: () => context.push('/open-doses'),
+                  child: row,
+                ),
               ),
-            ),
+      ),
     );
   }
 }
