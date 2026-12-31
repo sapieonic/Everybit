@@ -698,6 +698,7 @@ Future<LocalDay?> pickDay(
         data: theme.copyWith(
           datePickerTheme: theme.datePickerTheme.copyWith(
             toggleButtonTextStyle: month?.apply(
+              color: Palette.of(context).soft,
               fontSizeFactor: 1 / grown.clamp(1, _tightest),
             ),
           ),
