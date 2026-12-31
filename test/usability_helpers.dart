@@ -139,6 +139,9 @@ class World {
   late final FakeHealthSource source;
   final files = MemoryFiles();
 
+  /// Most phones have none.
+  PhoneAi ai = NoAi();
+
   static Future<World> open(
     WidgetTester tester, {
     Setting setting = const Setting('phone'),
@@ -176,7 +179,7 @@ class World {
           remindersProvider.overrideWithValue(w.phone),
           eveningRemindersProvider.overrideWithValue(w.evening),
           healthSourceProvider.overrideWithValue(w.source),
-          phoneAiProvider.overrideWithValue(NoAi()),
+          phoneAiProvider.overrideWithValue(w.ai),
         ],
         child: const EverybitApp(),
       ),

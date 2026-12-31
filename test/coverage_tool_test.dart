@@ -26,4 +26,26 @@ void main() {
   test('an empty report is no full coverage', () {
     expect(percentRun(mergeCoverage(['']).values), isNull);
   });
+
+  test('it passes from the lowest percent on, and says what is missing', () {
+    (bool, String) run(double lowest, List<String> reports) {
+      final said = <String>[];
+      final passed = check(
+        lowest: lowest,
+        reports: reports,
+        app: ['lib/a.dart', 'lib/unseen.dart', 'lib/data/database.g.dart'],
+        say: said.add,
+      );
+      return (passed, said.join('\n'));
+    }
+
+    const half = 'SF:lib/a.dart\nDA:1,0\nDA:2,3\nend_of_record\n';
+    final (passed, said) = run(50, [half]);
+    expect(passed, isTrue);
+    expect(said, contains('  lib/a.dart: 1\n'));
+    expect(said, contains('not counted: lib/unseen.dart\n'));
+    expect(said, contains('Tests run 50.00% of the lines.'));
+    expect(run(50.01, [half]).$1, isFalse);
+    expect(run(0, ['']).$1, isFalse);
+  });
 }

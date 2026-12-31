@@ -48,9 +48,26 @@ void main(List<String> args) {
     exitCode = 64;
     return;
   }
-  final files = mergeCoverage(
-    args.skip(1).map((path) => File(path).readAsStringSync()),
+  final passed = check(
+    lowest: lowest,
+    reports: args.skip(1).map((path) => File(path).readAsStringSync()),
+    app: Directory('lib')
+        .listSync(recursive: true)
+        .map((f) => f.path.replaceAll(r'\', '/'))
+        .where((path) => path.endsWith('.dart')),
+    say: stdout.writeln,
   );
+  if (!passed) exitCode = 1;
+}
+
+/// Whether the tests run enough of [app], the paths of all its files.
+bool check({
+  required double lowest,
+  required Iterable<String> reports,
+  required Iterable<String> app,
+  required void Function(String line) say,
+}) {
+  final files = mergeCoverage(reports);
   final gaps = [
     for (final MapEntry(key: name, value: lines) in files.entries)
       (
@@ -61,18 +78,27 @@ void main(List<String> args) {
         ]..sort(),
       ),
   ]..sort((a, b) => b.lines.length - a.lines.length);
-  stdout.writeln('Lines that no test runs:');
+  say('Lines that no test runs:');
   for (final (:name, :lines) in gaps.take(15)) {
     if (lines.isEmpty) break;
-    stdout.writeln(
+    say(
       '  $name: ${lines.take(20).join(', ')}'
       '${lines.length > 20 ? ' and ${lines.length - 20} more' : ''}',
     );
   }
+  // Flutter reports nothing about a file that no test loads, so its lines are
+  // missing from the percentage. One that holds only constants has none.
+  final unseen = [
+    for (final name in app)
+      if (!name.endsWith('.g.dart') && !files.containsKey(name)) name,
+  ]..sort();
+  if (unseen.isNotEmpty) {
+    say('Not in the report, so not counted: ${unseen.join(', ')}');
+  }
   final percent = percentRun(files.values);
-  stdout.writeln(
+  say(
     'Tests run ${percent?.toStringAsFixed(2) ?? 'none'}% of the lines. '
     'The lowest allowed is $lowest%.',
   );
-  if (percent == null || percent < lowest) exitCode = 1;
+  return percent != null && percent >= lowest;
 }
