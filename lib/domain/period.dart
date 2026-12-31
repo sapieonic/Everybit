@@ -401,7 +401,7 @@ class PeriodSummary {
     if (fullDays.isEmpty) return 'Averages start tomorrow';
     final settled = [
       for (final f in shown)
-        if (!f.grows && f._value(days.last) != null) f.name.toLowerCase(),
+        if (!f.grows && f._value(days.last) != null) lowerFirst(f.name),
     ];
     return settled.isEmpty
         ? 'Up to yesterday, as today isn’t over'

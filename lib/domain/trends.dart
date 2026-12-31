@@ -148,7 +148,7 @@ class TrackerTrend extends TrendMetric {
     final gap = roundTo(_shown(to, from) - _shown(from, to), 6);
     if (gap == 0) return null;
     final size = switch (tracker.type) {
-      TrackerType.yesNo => '${formatNumber(gap.abs())} percentage points',
+      TrackerType.yesNo => countOf(gap.abs().round(), 'percentage point'),
       TrackerType.rating => formatNumber(gap.abs(), 6),
       _ => _write(gap.abs()),
     };
