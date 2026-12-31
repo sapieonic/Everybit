@@ -76,7 +76,14 @@ Always use the `--split-per-abi` files. Android treats the combined file as an o
 flutter test
 ```
 
-GitHub runs them all for every pull request and every push to `main`, with the format and `flutter analyze` (`.github/workflows/tests.yml`). It doesn't build the app, as the signing key isn't there. When you move to another Flutter version, change it in that file too.
+GitHub runs them all for every pull request and every push to `main`, in four parts side by side, with the format, `flutter analyze` and the tests of the Kotlin part below (`.github/workflows/tests.yml`). It fails when the tests run less than 97.5% of the lines in `lib`, and lists the files with the most lines that no test runs (`tool/check_coverage.dart`). It doesn't build the release app, as the signing key isn't there. When you move to another Flutter version, change it in that file too.
+
+Besides the tests of single rules and screens, there are some that look at the app as a whole:
+
+- `usability_*_test.dart` open every screen and dialog in light and dark, with large text, and on small, wide and turned phones. They check what a person with poor sight, a screen reader or large fingers needs. A new screen belongs in there.
+- `journey_*_test.dart` use the whole app as a person does, over days, with `journey.dart` as the phone.
+- `store_model_test.dart`, `dose_months_test.dart`, `period_sums_test.dart` and others like them make up long random histories, and compare the app with a second, simpler calculation. A failure names the seed that shows it again.
+- `backup_whole_test.dart` fails when a new table or column is neither in the backup nor on its list of what is left out.
 
 The Kotlin part has tests of its own, in `android/app/src/test`. Robolectric runs them on the computer with Android's own code, as Android 8 and as the newest version it knows, so they need no phone, no emulator and no signing key. They need JDK 21 or newer and the Android SDK, as under "Build and install". The first line makes `gradlew`, which isn't in git, and is needed only once:
 
