@@ -55,23 +55,25 @@ class WidgetState(
                 today.plusDays(1).atTime(LocalTime.of(DAY_START_HOUR, 0)).atZone(zone).toInstant()
 
             var note: Note? = null
+            // Another version of the app may have stored something else, in both. Then
+            // the widget does without, until the app or a tap stores a new one.
             parse(stored.getString(NOTE, null))?.let { json ->
-                val until = Instant.ofEpochMilli(json.getLong("until"))
-                val late = if (json.has("late")) Instant.ofEpochMilli(json.getLong("late")) else null
-                if (now < until) {
-                    val isLate = late != null && now >= late
-                    note = Note(
-                        if (isLate) context.getString(R.string.widget_late) else json.getString("text"),
-                        if (json.has("undo")) json.getString("undo") else null,
-                        isLate || json.optBoolean("problem"),
-                    )
-                    redrawAt = minOf(redrawAt, if (late == null || isLate) until else late)
-                } else {
-                    stored.edit().remove(NOTE).apply()
+                runCatching {
+                    val until = Instant.ofEpochMilli(json.getLong("until"))
+                    val late = if (json.has("late")) Instant.ofEpochMilli(json.getLong("late")) else null
+                    if (now < until) {
+                        val isLate = late != null && now >= late
+                        note = Note(
+                            if (isLate) context.getString(R.string.widget_late) else json.getString("text"),
+                            if (json.has("undo")) json.getString("undo") else null,
+                            isLate || json.optBoolean("problem"),
+                        )
+                        redrawAt = minOf(redrawAt, if (late == null || isLate) until else late)
+                    } else {
+                        stored.edit().remove(NOTE).apply()
+                    }
                 }
             }
-            // An older version of the app may have stored something else. The new
-            // one replaces it when it opens.
             val content = parse(stored.getString(CONTENT, null))?.let {
                 runCatching { content(it, today) }.getOrNull()
             }
