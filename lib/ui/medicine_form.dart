@@ -233,6 +233,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   );
 
   Future<void> _save() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final store = ref.read(medicineStoreProvider);
     final today = LocalDay.ofWall(_wall);
@@ -371,6 +373,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   }
 
   Future<void> _stopOrStart() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     if (_state != _start) {
       return showMessage(messenger, 'Save or cancel your changes first.');
@@ -410,6 +414,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   }
 
   Future<void> _delete() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final m = _old!;
     setState(() => _busy = true);

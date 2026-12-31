@@ -179,6 +179,8 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
 
   /// Two trackers for the two numbers of a blood pressure.
   Future<void> _makeBoth() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final name = _name.text.trim();
     setState(() => _busy = true);
@@ -203,6 +205,8 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
   }
 
   Future<void> _save() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final repo = ref.read(repositoryProvider);
     final old = _old;
@@ -295,6 +299,8 @@ class _TrackerFormState extends ConsumerState<TrackerForm> {
   }
 
   Future<void> _delete(Tracker t) async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     setState(() => _busy = true);
     final done = await (t.hidden ? deleteTrackerForGood : deleteTracker)(
       context,

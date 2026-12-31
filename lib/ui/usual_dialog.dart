@@ -59,6 +59,8 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
   }
 
   Future<void> _save() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final repo = ref.read(repositoryProvider);
     final (t, old) = (_tracker, _old);

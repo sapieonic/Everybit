@@ -302,6 +302,9 @@ class _EntryScreenState extends ConsumerState<EntryScreen> with KeepsDraft {
   List<String> get _tagList => _tags.text.split(',');
 
   Future<void> _save() async {
+    // A second tap can come before the button shows it is busy, and Done on the
+    // keyboard always works.
+    if (_busy) return;
     final t = _tracker!, old = _old;
     final messenger = ScaffoldMessenger.of(context);
     final at = _moment;
@@ -383,6 +386,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> with KeepsDraft {
   }
 
   Future<void> _delete() async {
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     final undo = await trySaving(
