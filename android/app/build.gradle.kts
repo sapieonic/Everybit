@@ -67,6 +67,9 @@ android {
             signingConfig = signingConfigs.findByName("everybit")
         }
     }
+
+    // The unit tests see the app's own texts, layouts and manifest.
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 kotlin {
@@ -87,4 +90,34 @@ dependencies {
     // Writes test records, in development builds only. The same version as the
     // health package uses.
     debugImplementation("androidx.health.connect:connect-client:1.2.0-alpha06")
+    // Robolectric runs Android's own code on the computer. Only for the tests.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    // Stands in for Flutter's engine, which is not made for the computer's Java.
+    testImplementation("org.mockito:mockito-core:5.20.0")
+    // Runs what the widget hands to Android, at once. As in home_widget.
+    testImplementation("androidx.work:work-testing:2.11.2")
+}
+
+// Lets the tests read the manifest of the release app, as all packages together
+// make it. See ReleaseManifestTest.kt. That needs no signing key.
+abstract class ReleaseManifest : CommandLineArgumentProvider {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val file: RegularFileProperty
+
+    override fun asArguments() = listOf("-DreleaseManifest=${file.get().asFile}")
+}
+
+val releaseManifest = objects.newInstance<ReleaseManifest>()
+
+androidComponents.onVariants(androidComponents.selector().withBuildType("release")) {
+    releaseManifest.file.set(it.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST))
+}
+
+tasks.withType<Test>().configureEach {
+    maxHeapSize = "2g"
+    jvmArgumentProviders += releaseManifest
+    // NamesTest.kt compares names with the Dart files, so a change there counts.
+    inputs.dir(rootProject.file("../lib")).withPathSensitivity(PathSensitivity.RELATIVE)
 }
