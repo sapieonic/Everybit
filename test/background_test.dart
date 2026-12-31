@@ -50,7 +50,10 @@ void main() {
     due: noon,
     name: 'Drops',
     dose: '2 drops',
-    weekday: DateTime.now().weekday,
+    // Before 04:00 that is still the day before.
+    weekday: LocalDay.ofWall(Moment.fromLocal(DateTime.now()).wall)
+        .date
+        .weekday,
   );
 
   NotificationResponse press(String? button) => NotificationResponse(

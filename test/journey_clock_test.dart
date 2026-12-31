@@ -34,6 +34,17 @@ void main() {
     expect((me.tileSays('Water'), me.tileSays('Mood')), ('250 ml', '2 of 5'));
   });
 
+  testWidgets('the new day is there at once, not a minute late', (
+    tester,
+  ) async {
+    final me = Journey(tester, at: DateTime(2026, 12, 27, 3, 59, 20));
+    await me.open();
+    expect(find.text('Saturday 26 December'), findsOneWidget);
+    await tester.pump(DateTime(2026, 12, 27, 4, 0, 2).difference(me.now));
+    await me.settle();
+    expect(find.text('Sunday 27 December'), findsOneWidget);
+  });
+
   testWidgets('a form that was opened before 04:00 saves to the day it is '
       'saved on, and says so', (tester) async {
     flyTo(inIndia);

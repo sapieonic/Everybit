@@ -32,7 +32,9 @@ const _said = [
 ];
 
 void main() {
-  final random = Random(11);
+  // The same for each test, whether it runs alone or with the others.
+  late Random random;
+  setUp(() => random = Random(11));
 
   SavedValue valueOf(Tracker t) {
     final note = random.nextBool()

@@ -36,7 +36,8 @@ import org.robolectric.shadows.ShadowAlarmManager
 @RunWith(RobolectricTestRunner::class)
 class NotificationPluginTest {
     private val dart = DartSide()
-    private val zone = ZoneId.of("Europe/Berlin")
+    /** One that never changes its clocks, as these tests run by the real one. */
+    private val zone = ZoneId.of("Asia/Kolkata")
     private val manager = app.getSystemService(NotificationManager::class.java)
 
     @Before
