@@ -822,10 +822,14 @@ class _WhenFieldState extends State<WhenField> {
         if (future)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              WhenField.notYet,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: error),
+            // It shows up beside what you tapped, so it is read out too.
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                WhenField.notYet,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: error),
+              ),
             ),
           )
         else if (afterMidnight)

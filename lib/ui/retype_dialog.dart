@@ -334,7 +334,12 @@ class _UnitDialogState extends State<_UnitDialog> {
               }),
             ),
             if (_wrong && _known != null)
-              const Text('Some amounts are too large or too small for that.'),
+              Semantics(
+                liveRegion: true,
+                child: const Text(
+                  'Some amounts are too large or too small for that.',
+                ),
+              ),
             if (_convert && _known == null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
