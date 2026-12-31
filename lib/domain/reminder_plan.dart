@@ -289,11 +289,13 @@ Iterable<Reminder> _planOne(
           if (timesOn(d, schedules).contains(t) && !answered.contains((d, t)))
             d,
       ];
-      // One that began by the first day and goes on after these weeks covers
-      // all of them. "Every other day" never does.
+      // One that began by the first day and still asks for it after these weeks
+      // covers all of them. One that ends with them would come again after its
+      // last day. "Every other day" never does.
+      final after = coming.last.addDays(7);
       final goesOn = schedules.any(
         (s) =>
-            (s.lastDay == null || s.lastDay!.compareTo(coming.last) >= 0) &&
+            (s.lastDay == null || s.lastDay!.compareTo(after) >= 0) &&
             s.everyDays == null &&
             appliesOn(s, first) &&
             s.times.contains(t),
