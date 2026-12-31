@@ -165,6 +165,8 @@ class CannotOpenScreen extends StatelessWidget {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        // Or large text on a small phone cuts off what you would lose.
+        scrollable: true,
         title: const Text('Start with an empty app?'),
         content: const Text(
           'Your entries and medicines will not show in the app any more, and '

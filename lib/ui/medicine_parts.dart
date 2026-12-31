@@ -407,6 +407,7 @@ class _NeededRowState extends ConsumerState<_NeededRow> {
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: const Text('Log another one?'),
           content: Text('You already logged one at $time.'),
           actions: [

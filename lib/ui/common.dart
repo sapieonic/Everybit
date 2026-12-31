@@ -907,6 +907,7 @@ class KeepTyped extends StatelessWidget {
         final leave = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
+            scrollable: true,
             title: const Text('Leave without saving?'),
             content: const Text('What you changed here will be lost.'),
             actions: [

@@ -50,6 +50,7 @@ Future<ValueChange?> askAboutValues(
     return showDialog<ValueChange>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text('Remove the unit?'),
         content: Text(
           'You already have ${_howMany(entries, usuals)}. '

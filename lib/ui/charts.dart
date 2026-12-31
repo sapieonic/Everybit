@@ -74,9 +74,16 @@ class Hypnogram extends StatelessWidget {
             padding: const EdgeInsets.only(left: _nameWidth),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              spacing: 8,
               children: [
-                Text(formatTime(context, night.start), style: small),
-                Text(formatTime(context, night.wokeAt()), style: small),
+                // With large text on a small phone, both only fit when smaller.
+                for (final at in [night.start, night.wokeAt()])
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(formatTime(context, at), style: small),
+                    ),
+                  ),
               ],
             ),
           ),
