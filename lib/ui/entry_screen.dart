@@ -381,7 +381,7 @@ class _EntryScreenState extends ConsumerState<EntryScreen> with KeepsDraft {
 
   /// For its unit, its goal and so on.
   Future<void> _editTracker() async {
-    await context.push('/tracker/${_tracker!.id}');
+    await context.open('/tracker/${_tracker!.id}');
     if (mounted) await _follow();
   }
 

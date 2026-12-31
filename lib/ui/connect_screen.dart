@@ -135,7 +135,7 @@ class _ConnectScreenState extends ConsumerState<ConnectScreen> {
               ),
               TextButton(
                 style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                onPressed: () => context.push('/health-privacy'),
+                onPressed: () => context.open('/health-privacy'),
                 child: const Text('What happens to my data?'),
               ),
             ],

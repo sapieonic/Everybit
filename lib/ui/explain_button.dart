@@ -1,7 +1,7 @@
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/explain.dart';
+import 'common.dart';
 
 /// Opens Explain with what the app has to say about the numbers on screen.
 class ExplainButton extends StatelessWidget {
@@ -19,7 +19,7 @@ class ExplainButton extends StatelessWidget {
       iconColor: Theme.of(context).colorScheme.primary,
       iconSize: 20,
     ),
-    onPressed: () => context.push('/explain', extra: topic()),
+    onPressed: () => context.open('/explain', extra: topic()),
     icon: const Icon(Icons.auto_awesome_rounded),
     label: Text(
       'Explain',

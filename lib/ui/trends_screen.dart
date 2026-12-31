@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -92,7 +91,7 @@ class TrendsScreen extends ConsumerWidget {
           if (measured || rules.on) _ScoreSection(days: days, rules: rules),
           const SizedBox(height: 22),
           FilledButton(
-            onPressed: () => context.push('/explain'),
+            onPressed: () => context.open('/explain'),
             child: const Text(
               'Ask about your numbers',
               textAlign: TextAlign.center,
@@ -388,7 +387,7 @@ class _ScoreSection extends StatelessWidget {
               ),
             const SizedBox(height: 14),
             OutlinedButton(
-              onPressed: () => context.push('/score'),
+              onPressed: () => context.open('/score'),
               child: Text(
                 rules.on ? 'Change the rules' : 'Set up a score',
                 textAlign: TextAlign.center,

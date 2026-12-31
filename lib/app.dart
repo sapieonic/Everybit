@@ -6,7 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'domain/day.dart';
 import 'domain/explain.dart';
 import 'ui/add_screen.dart';
-import 'ui/common.dart' show PageWidth;
+import 'ui/common.dart' show OpenScreen, PageWidth;
 import 'ui/connect_screen.dart';
 import 'ui/data_screen.dart';
 import 'ui/entry_screen.dart';
@@ -189,7 +189,7 @@ class _Home extends ConsumerWidget {
         // button and never cover it.
         floatingActionButtonLocation: const InTabBar(),
         floatingActionButtonAnimator: FloatingActionButtonAnimator.noAnimation,
-        floatingActionButton: AddButton(onPressed: () => context.push('/add')),
+        floatingActionButton: AddButton(onPressed: () => context.open('/add')),
         bottomNavigationBar: TabBarWithGap(
           selected: shell.currentIndex,
           onSelected: (i) {

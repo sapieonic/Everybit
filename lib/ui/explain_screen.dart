@@ -303,7 +303,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
               : 'Here is what you marked. A dose that is not marked may '
                     'still have been taken.',
         ),
-        _action('Open Medicines', () => context.push('/medicines')),
+        _action('Open Medicines', () => context.open('/medicines')),
       ]),
     ],
     ExplainOpened(:final saved) => [
@@ -407,7 +407,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
             ),
             _action(
               'Open Sleep',
-              () => context.push('/sleep/${ref.read(todayProvider)}'),
+              () => context.open('/sleep/${ref.read(todayProvider)}'),
             ),
           ]),
         ];
@@ -435,7 +435,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
                     'or yesterday.',
             }),
             if (why == Uncovered.doses)
-              _action('Open Medicines', () => context.push('/medicines'))
+              _action('Open Medicines', () => context.open('/medicines'))
             else if (isInTrends)
               _action('Open Trends', () => context.go('/trends')),
           ]),
@@ -509,7 +509,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
   Widget _open(BuildContext context, AppPlace place) {
     // A tab takes the place of this screen, and other screens open on top.
     void go(String tab) => context.go(tab);
-    void push(String page) => context.push(page);
+    void push(String page) => context.open(page);
     return switch (place) {
       AppPlace.today => _action('Open Today', () => go('/today')),
       AppPlace.add => _action('Open Add', () => push('/add')),

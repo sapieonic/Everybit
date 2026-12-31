@@ -1,3 +1,5 @@
+import 'package:everybit/domain/health.dart';
+import 'package:everybit/domain/health_connection.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -74,6 +76,68 @@ void main() {
     await tapTwice(me, find.text('Delete tracker'), endsOn: '/trackers');
     expect(find.text('Tea'), findsNothing);
     expect(find.text('Mood'), findsOneWidget);
+  });
+
+  testWidgets('a tracker and a usual are changed once', (tester) async {
+    final me = Journey(tester);
+    await me.open();
+    await me.tab('Trackers');
+    await me.tapText('Water');
+    await me.type('Name', 'Still water');
+    await tapTwice(me, button('Save tracker'), endsOn: '/trackers');
+    expect(find.text('Still water'), findsOneWidget);
+
+    await me.tapText('Still water');
+    final form = me.path;
+    await me.tapText('New usual');
+    await me.type('Amount', '500');
+    await me.tap(button('Save'));
+    await me.tap(find.text('500 ml').first);
+    await me.type('Amount', '750');
+    await tapTwice(me, button('Save'), endsOn: form);
+    expect((await me.repo.usuals()).single.number, 750);
+  });
+
+  testWidgets('a form opens once, so none is left below the one you save', (
+    tester,
+  ) async {
+    final me = Journey(tester);
+    await me.open();
+    await me.tapTwiceAtOnce(
+      find.descendant(of: me.tile('Water'), matching: find.text('Water')),
+    );
+    expect(me.path, startsWith('/log/'));
+    await me.tap(button('Save'));
+    expect(me.path, '/today');
+    expect(await me.logged(), [('15:40', 'Water, 250 ml')]);
+    // And again, once it is closed.
+    await me.openTile('Water');
+    expect(me.path, startsWith('/log/'));
+  });
+
+  testWidgets('another app’s data is chosen once', (tester) async {
+    final me = Journey(tester);
+    SourceRecord walk(String app, int hour) => SourceRecord(
+      app: app,
+      id: '$app $hour',
+      kind: HealthKind.steps,
+      start: DateTime(2026, 12, 26, hour),
+      end: DateTime(2026, 12, 26, hour, 40),
+      number: 1200,
+    );
+    me.health
+      ..granted = {...HealthKind.values}
+      ..put(walk(googleHealthApp, 9))
+      ..put(walk('com.google.android.apps.fitness', 11));
+    await me.open();
+    await me.tapText('Connect your Fitbit to see sleep, steps and heart rate');
+    await me.tap(button('Continue to Health Connect'));
+    await me.tab('Data');
+    await me.tapText('Use another app’s data');
+    await me.tap(find.text('Google Fit'));
+    await tapTwice(me, button('Use this app'), endsOn: '/data');
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('From Google Fit'), findsOneWidget);
   });
 
   testWidgets('a medicine is added, stopped, started and deleted once', (

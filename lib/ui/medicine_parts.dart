@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -193,7 +192,7 @@ class MedicineList extends ConsumerWidget {
         size: 18,
         color: Palette.of(context).soft,
       ),
-      onTap: () => context.push('/medicine/${m.id}'),
+      onTap: () => context.open('/medicine/${m.id}'),
     );
   }
 }

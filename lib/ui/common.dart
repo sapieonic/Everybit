@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:intl/intl.dart';
 import 'package:flutter/rendering.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/repository.dart';
@@ -27,10 +28,9 @@ String formatHour(BuildContext context, int hour) {
       : DateFormat('h a').format(at).toLowerCase();
 }
 
-/// "Thu 24 Dec", with the year when it isn't the current one.
-String formatDate(DateTime d, {DateTime? now}) => DateFormat(
-  d.year == (now ?? DateTime.now()).year ? 'EEE d MMM' : 'EEE d MMM y',
-).format(d);
+/// "Thu 24 Dec", with the year when it isn't that of [now].
+String formatDate(DateTime d, {required DateTime now}) =>
+    DateFormat(d.year == now.year ? 'EEE d MMM' : 'EEE d MMM y').format(d);
 
 /// "Today", "Yesterday" or "Thu 24 Dec".
 String dayName(LocalDay day, LocalDay today) => switch (today.daysSince(day)) {
@@ -56,6 +56,20 @@ String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
   'Yesterday' => ' to yesterday',
   final name => ' to $name',
 };
+
+/// Opens another screen on top of this one.
+extension OpenScreen on BuildContext {
+  static bool _opening = false;
+
+  /// Opens [path] once, also when a second tap comes in before the first one
+  /// shows. Below the form you save would be another one, just as filled in.
+  Future<void> open(String path, {Object? extra}) async {
+    if (_opening) return;
+    _opening = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _opening = false);
+    await push<void>(path, extra: extra);
+  }
+}
 
 /// Shows a short message, with Undo when the change can be taken back.
 void showMessage(

@@ -101,13 +101,13 @@ class _AddScreenState extends ConsumerState<AddScreen> with QuickLog {
                   Tile(
                     leading: TrackerIcon(t, size: 38),
                     title: t.name,
-                    onTap: () => context.push('/log/${t.id}', extra: _chosen),
+                    onTap: () => context.open('/log/${t.id}', extra: _chosen),
                   ),
             ],
           ),
           const SizedBox(height: TileGrid.gap),
           OutlinedButton.icon(
-            onPressed: () => context.push('/tracker'),
+            onPressed: () => context.open('/tracker'),
             icon: const Icon(Icons.add_rounded),
             label: const Text('New tracker'),
           ),

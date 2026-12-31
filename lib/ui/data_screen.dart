@@ -127,6 +127,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
             entries: now.entries,
             medicines: medicines,
           ),
+          today: ref.read(nowProvider)(),
           isSaved: isSaved,
         ),
       );
@@ -141,6 +142,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
     final last = ref.watch(lastBackupProvider).value?.toLocal();
+    final now = ref.watch(nowProvider)();
     return ListView(
       padding: const EdgeInsets.fromLTRB(sides, 16, sides, belowList),
       children: [
@@ -158,7 +160,7 @@ class _DataScreenState extends ConsumerState<DataScreen> {
               'Your last backup',
               last == null
                   ? 'None yet'
-                  : '${formatDate(last)}, ${formatTime(context, last)}',
+                  : '${formatDate(last, now: now)}, ${formatTime(context, last)}',
             ),
             Padding(
               padding: const EdgeInsets.all(14),
@@ -211,11 +213,13 @@ class _RestoreQuestion extends StatelessWidget {
     required this.backup,
     required this.loss,
     required this.now,
+    required this.today,
     required this.isSaved,
   });
   final BackupContents backup;
   final BackupLoss? loss;
   final ({int trackers, int entries, int medicines}) now;
+  final DateTime today;
 
   /// Whether you just backed up what is in the app.
   final bool isSaved;
@@ -223,7 +227,8 @@ class _RestoreQuestion extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final made = backup.madeAt.toLocal();
-    final when = '${formatDate(made)}, ${formatTime(context, made)}';
+    final when =
+        '${formatDate(made, now: today)}, ${formatTime(context, made)}';
     String counts(int trackers, int entries) =>
         '${counted(trackers, 'tracker', 'trackers')} and '
         '${counted(entries, 'entry', 'entries')}';

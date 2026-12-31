@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -140,7 +139,7 @@ class UnfinishedForms extends ConsumerWidget {
                 icon: Icon(Icons.close_rounded, semanticLabel: d.title),
                 onPressed: () => _throwAway(context, ref, d),
               ),
-              onTap: () => context.push(d.path),
+              onTap: () => context.open(d.path),
             ),
           ),
       ],

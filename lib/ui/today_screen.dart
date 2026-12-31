@@ -169,7 +169,7 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
           const Text('Make a tracker for anything you want to log.'),
           gap,
           FilledButton(
-            onPressed: () => context.push('/tracker'),
+            onPressed: () => context.open('/tracker'),
             child: const Text('New tracker'),
           ),
         ],
@@ -185,7 +185,7 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
                     ? ref.watch(lastEntryProvider(s.tracker.id)).value
                     : null,
                 onTap: () =>
-                    context.push('/log/${s.tracker.id}', extra: shownMoment),
+                    context.open('/log/${s.tracker.id}', extra: shownMoment),
                 usual: usual[s.tracker.id],
                 onUsual: () => log(usual[s.tracker.id]!, shownMoment),
               ),
@@ -306,7 +306,7 @@ class _EntryRow extends StatelessWidget {
       button: true,
       hint: 'Edit',
       child: InkWell(
-        onTap: () => context.push('/entry/${entry.id}'),
+        onTap: () => context.open('/entry/${entry.id}'),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(

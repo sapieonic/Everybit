@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../domain/day.dart';
@@ -124,7 +123,7 @@ class _MedicinesTileState extends ConsumerState<MedicinesTile> {
           child: InkWell(
             onTap: () {
               ref.read(medicineDayProvider.notifier).show(day);
-              context.push('/medicines');
+              context.open('/medicines');
             },
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -206,7 +205,7 @@ class MedicinesScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Medicines')),
       bottomNavigationBar: BottomButton(
         label: 'Add a medicine',
-        onPressed: () => context.push('/medicine'),
+        onPressed: () => context.open('/medicine'),
       ),
       body: !ready
           ? null
@@ -380,7 +379,7 @@ class _LastDays extends ConsumerWidget {
                 button: true,
                 hint: 'Show the doses you haven’t marked',
                 child: InkWell(
-                  onTap: () => context.push('/open-doses'),
+                  onTap: () => context.open('/open-doses'),
                   child: row,
                 ),
               ),
