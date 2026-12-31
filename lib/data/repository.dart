@@ -160,6 +160,10 @@ class Repository {
             if ((await entriesOf(fresh.id)).isNotEmpty) {
               throw InvalidValue('You have logged something since then.');
             }
+            // Or it would go without a word.
+            if ((await _usualsOf(fresh.id)).isNotEmpty) {
+              throw InvalidValue('You have added a usual since then.');
+            }
             await _discard(fresh.id);
             await _checkNameFree(old.name, old.id);
             await _setHidden(old.id, old.hidden);

@@ -99,6 +99,20 @@ void main() {
     expect(await repo.usuals(), isEmpty);
   });
 
+  test('a new tracker in place of the old one stays when you gave it a '
+      'usual', () async {
+    final w = await repo.createTracker(water);
+    final replaced = await repo.replaceTracker(w, inCups);
+    final fresh = (await repo.trackers()).singleWhere((t) => t.id != w.id);
+    final added = (await repo.addUsual(fresh, label: 'Mug', number: 2))!;
+    await refuses(replaced);
+    expect('${await repo.usuals()}', '${[added]}');
+
+    await repo.deleteUsual(added);
+    await replaced.undo();
+    expect((await repo.trackers()).single, w);
+  });
+
   group('the question on Trends', () {
     late Tracker w;
     late InsightsStore insights;
