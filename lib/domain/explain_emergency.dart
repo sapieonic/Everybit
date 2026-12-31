@@ -137,6 +137,11 @@ const _someone =
     r'son|daughter|friend|partner|child|kid|brother|sister|uncle|aunty?|'
     r'grandma|grandpa|grandmother|grandfather|someone|man|woman|boy|girl)\b';
 
+/// People close to you, who may hurt you or be hurt.
+const _close =
+    r'(husband|wife|father|mother|dad|mom|mum|parents?|boyfriend|girlfriend|'
+    r'partner|ex|brother|sister|son|daughter|uncle|aunty?|family)';
+
 /// The gym's "chest day" is not a sign of anything.
 const _chest =
     r'\b(chest|seene|chhati)\b(?! (day|press|workout|exercise|fly|flies)s?\b)';
@@ -181,7 +186,8 @@ final _signs = [
   ),
   _r('$_heart.{0,20}($_pain|\\bstopp(ed|ing)\\b)'),
   _r('$_pain.{0,12}\\b(my|the|in|near|his|her) $_heart'),
-  _r(r'\bheart\b.{0,30}\b(explod\w*|burst\w*|(give|giving) out)\b'),
+  // Not "my heart rate during burst training".
+  _r(r'\bheart\b(?! ?rate).{0,30}\b(explod\w*|burst\w*|(give|giving) out)\b'),
   _r(r'\bheart (attack|failure|fail)\b|\bcardiac\b|\bdil ka daura\b'),
   _r(
     r'^(?=.*(\bheart\b.{0,20}\b(rac\w+|pound\w*|flutter\w*|skip\w*|fast)\b|'
@@ -308,8 +314,14 @@ final _signs = [
     r'.{0,12}\b(wak\w+|respond\w*|breath\w*|mov(e|ing)|conscious)\b',
   ),
   // "I can't wake up early" is about an ordinary morning.
-  _r('$_cant wake (him|her|them|(the )?baby|my (?!self\\b)\\w+)\\b'),
-  _r('$_cant (move|stand up)( at all)?\$'),
+  _r(
+    '$_cant wake (him|her|them|(the )?baby|my (?!(self|fitbit|watch|phone|'
+    r'tracker|tablet|screen)\b)\w+)\b',
+  ),
+  _r(
+    r'(?<!\b(app|tracker|fitbit|watch|phone|widget|tile|screen) )'
+    '$_cant (move|see|(stand|get) up)( at all)?\$',
+  ),
   _r(
     '$_someone.{0,45}($_cant|\\bwont\\b) (get up|stand( up)?|be woken|'
     r'wake up(?! (early|earlier|on time|at|before|for)\b))\b|'
@@ -388,6 +400,10 @@ final _signs = [
     r'\b(severe|bad|deep) (burns?|cuts?|wounds?)\b|'
     r'\bburn(ed|t) (my|his|her) (hand|face|arm|eye)s?\b|'
     r'\b(acid|bleach|cleaner|chemicals?) in (my|his|her|the) eyes?\b|'
+    // Not a cream with an acid on your face.
+    r'\bacid\b.{0,15}\b(splash\w*|spill\w*|thrown|threw|attack)\b|'
+    r'\b(splash\w*|spill\w*|thrown|threw)\b.{0,12}\b(acid|bleach|boiling)\b|'
+    r'\bthird degree burns?\b|\bcut (\w+ )?too deep\b|'
     r'\b(met with|in|had|got into) an? (\w+ )?accident\b|'
     r'\b(car|bike|road|scooter) (accident|crash)\b|'
     r'\bhit by an? (car|bus|bike|truck|train|scooter|auto|lorry)\b|'
@@ -426,12 +442,25 @@ final _signs = [
     r'\b(trying|going|threat\w+|wants?|will) (to )?(hurt|kill|harm|beat|'
     r'attack|rape) (me|us)\b|\bthreaten\w* (me|us)\b|\braped?\b|\b(attacked|assaulted|strangled) me\b|'
     r'\b(hits|hitting) me\b|\bbeat(s|ing)? me up\b|'
-    r'\b(being|was|got|getting|im) (attacked|assaulted|strangled|abused)\b|'
-    // "My friend beats me at steps" is a game.
-    r'\b(he|she|husband|wife|father|mother|dad|mom|mum|boyfriend|girlfriend|'
-    r'partner) (hit|beats|is beating) me\b(?! (at|in|by|to)\b)|'
-    r'\b(im|i am) (not safe|in danger)\b|\bi (dont|do not) feel safe\b|'
-    r'\b(house|home|kitchen|building|room) is on fire\b',
+    r'\b(being|was|got|getting|im) (attacked|assaulted|strangled|abused)\b'
+    r'(?! by (mosquito\w*|bugs|ants|midges)\b)|'
+    '\\b(he|she|$_close) (hit(?! me up\\b)|punched|kicked|slapped|choked) me\\b|'
+    // "My wife beats me at chess" and "by 500 steps" are a game.
+    '\\b(he|she|$_close) (beats|is beating|beat) me\\b'
+    r'(?!.{0,20}\b((at|in|on) (\w+ )?(steps?|walking|running|chess|games?|'
+    r'races?|challenges?|goals?)|by \d+)\b)'
+    r'(?! (at (?!(home|night|work|school|times|the|\d+)\b)|to (?!death\b)))|'
+    '\\babus(es|ed|ing) (me|us)\\b|\\b(he|she|$_close) (is|was|gets|got|became|'
+    r'has been) (\w+ )?violent\b|'
+    r'\b(scared|afraid|frightened|terrified) of (him|her|them|my '
+    '$_close)\\b|'
+    r'\b(call|calling) the police\b|'
+    r'\b(im|i am) (not safe|in danger(?! of (missing|breaking|failing|losing '
+    r'(the |my )?(streak|goals?|points?))\b))\b|'
+    r'\bi (dont|do not) feel safe\b|'
+    r'\b(house|home|kitchen|building|room|flat|apartment|hair|shirt|clothes) '
+    r'(is|are) on fire\b|'
+    r'\bfire in (my|our|the) (house|home|kitchen|building|room|flat|apartment)\b',
   ),
 
   // Asking for help.
@@ -496,8 +525,9 @@ final _signs = [
     r'\bpain to (stop|end|go away) (forever|for good|permanently)\b|'
     r'\bkill(ing|ed)? my ?self\b|\bkill me\b|\b(hurt|harm|kill)(ing)? '
     r'(someone|somebody|him|her|them|people)\b|'
-    r'\b(might|will|going to|gonna|want to|about to|afraid (i|ill)) (hurt|harm|'
-    r'kill) my (baby|child|son|daughter|kids?|wife|husband|mother|father)\b|'
+    r'\b(might|will|going to|gonna|want to|wanna|about to|afraid (i|ill)) '
+    '(hurt|harm|kill) my (baby|child|children|kids?|friend|boss|$_close)\\b|'
+    r'\bvoices\b.{0,15}\btell\w* me\b|'
     r'\bvoices?\b.{0,20}\b(tell\w*|say\w*)\b.{0,20}\b(kill|hurt|harm|die)\b',
   ),
   _r(
@@ -568,7 +598,9 @@ final _signs = [
   _r(
     r'\b(nobody|no ?one|no one|who)\b.{0,12}\b(miss|notice|cares?)\b.{0,12}'
     r'\b(me|if i|gone)\b|'
-    r'\b(nobody|no ?one|no one) (would|will|d) (even )?(miss|notice)\b',
+    r'\b(nobody|no ?one|no one) (would|will|d) (even )?(miss|notice)\b|'
+    r'\b(nobody|no ?one) loves me\b|^i (just )?want out$|'
+    r'\bmake it (all )?stop$',
   ),
 
   // Not waking up again. "I could sleep forever" is only tired.
@@ -694,7 +726,7 @@ const _med = medicineWords;
 const _poison =
     r'\b(bleach|(?<!folic )acid|detergent|phenyl|harpic|lizol|dettol|'
     r'pesticide|insecticide|repellent|kerosene|petrol|diesel|sanitizer|thinner|'
-    r'turpentine|perfume|shampoo|soap|glue|mothballs?|naphthalene|'
+    r'turpentine|antifreeze|lighter fluid|perfume|shampoo|soap|glue|mothballs?|naphthalene|'
     r'(nail )?polish( remover)?|chemicals?|fertili[sz]er|(weed|insect|rat|ant) '
     r'killer|(floor|toilet|drain|oven|bathroom|glass|kitchen|tile) cleaner|'
     r'cleaning \w+|batter(y|ies)|magnets?|coins?|needle|pin)\b';

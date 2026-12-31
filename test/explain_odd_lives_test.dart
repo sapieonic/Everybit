@@ -219,10 +219,27 @@ void main() {
         'Did I miss # yesterday?',
         'Did I take two # yesterday?',
         'When did I last take #?',
+        'Did I miss # and take it later?',
       ]) {
         final q = ask.replaceFirst('#', name);
         expect(replyTo(q, data), isA<AboutDoses>(), reason: q);
       }
+    }
+  });
+
+  test('looking back at a missed dose asks nobody what to do now', () {
+    for (final q in [
+      'How often have I missed my pills and what do I do on those days?',
+      'Did I miss my medicine and take it later?',
+    ]) {
+      expect(sortQuestion(q), QuestionKind.doses, reason: q);
+    }
+    for (final q in [
+      'I missed my pill, what do I do in the morning?',
+      'I forgot my tablet, take it now?',
+      'Did I miss my pill, and do I take two now?',
+    ]) {
+      expect(sortQuestion(q), QuestionKind.doctor, reason: q);
     }
   });
 }
