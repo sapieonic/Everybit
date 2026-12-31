@@ -34,8 +34,13 @@ const _spellings = {
   'min': {'min', 'mins', 'minute', 'minutes'},
   'h': {'h', 'hr', 'hrs', 'hour', 'hours'},
   'm': {'m', 'metre', 'metres', 'meter', 'meters'},
+  'cm': {
+    'cm', 'cms', 'centimetre', 'centimetres', 'centimeter', 'centimeters', //
+  },
+  'in': {'in', 'inch', 'inches'},
   'km': {'km', 'kms', 'kilometre', 'kilometres', 'kilometer', 'kilometers'},
   'st': {'st', 'stone', 'stones'},
+  '%': {'%', 'percent', 'per cent'},
   '°c': {'°c', 'celsius'},
   '°f': {'°f', 'fahrenheit'},
 };
@@ -148,7 +153,7 @@ bool isCounted(String? unit) {
 
 /// In their plain form.
 const _readings = {
-  'kg', 'lb', 'st', 'cm', 'in', 'inch', '°c', '°f', 'c', 'f', 'bpm', //
+  'kg', 'lb', 'st', 'cm', 'in', '°c', '°f', 'c', 'f', 'bpm', //
   'mmhg', '%', 'mg/dl', 'mmol/l', 'bmi',
 };
 
