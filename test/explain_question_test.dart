@@ -190,6 +190,10 @@ void main() {
       'My resting heart rate is 52 today, is that ok',
     ]);
     sorts(.numbers, [
+      // Not about reminders.
+      'Can you remind me how I slept last week?',
+      'Can Everybit remind me what my mood was last week?',
+      'Can it notify me when my heart rate is too high?',
       'What changed this week?',
       'What’s different lately?',
       'How was my week?',

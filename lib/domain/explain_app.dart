@@ -56,6 +56,18 @@ const _whole = r'^((so|and|ok|please|hi|hey|hello) )*how (do|can) i ';
 bool isMedicineHelp(String q) =>
     _medicines.hasMatch(q) || _bloodPressure.hasMatch(q);
 
+const _reminders = (
+  title: 'Reminders',
+  text:
+      'There are two kinds, both under Trackers. Under Medicines, Everybit '
+      'reminds you of each medicine you enter, at the times you choose. '
+      '“Evening reminder” is for everything else: once a day, at a time you '
+      'pick, it asks whether you have something to log. It stays away when '
+      'you already have, and it is off until you turn it on. When you '
+      'haven’t backed up for a week, Today says so.',
+  place: AppPlace.trackers,
+);
+
 final _help = [
   (
     _medicines,
@@ -161,6 +173,17 @@ final _help = [
         'can be brought back from its day for 24 hours.',
     AppPlace.today,
   ),
+  // Before the next one, as you can ask for a reminder to log.
+  (
+    _r(
+      '($_how|^(can|could|will|would|does) (you|it|everybit|(the|this) app)\\b)'
+      r'.*\b((remind me|reminders?) to|'
+      r'(send|give|set)( me)?( an?| the)? (reminders?|notifications?))\b',
+    ),
+    _reminders.title,
+    _reminders.text,
+    _reminders.place,
+  ),
   (
     _r(
       '$_how( .*)?'
@@ -193,13 +216,14 @@ final _help = [
   (
     _r(
       '($_how|^why\\b).*'
-      r'\b(remind(ers?| me)?|notifications?|notify|alarms?)\b',
+      // Not "remind me how I slept".
+      r'\b(remind(?! me (how|what|when|where|which|who|why|of|about)\b)'
+      r'(ers?| me)?|notifications?|notify|alarms?)\b|'
+      '$_what(evening )?reminders?$_after',
     ),
-    'Reminders',
-    'Everybit reminds you of the medicines you enter, at the times you '
-        'choose. Turn it on or off for each medicine. There are no reminders '
-        'for trackers. When you haven’t backed up for a week, Today says so.',
-    AppPlace.medicines,
+    _reminders.title,
+    _reminders.text,
+    _reminders.place,
   ),
   (
     _r(

@@ -33,7 +33,11 @@ class _AddScreenState extends ConsumerState<AddScreen> with QuickLog {
   @override
   Widget build(BuildContext context) {
     ref.watch(todayProvider);
-    ref.listen(returnsProvider, (_, _) => setState(() => _chosen = null));
+    // Now again, unless a tap on a reminder has just brought you here.
+    ref.listen(
+      returnsProvider,
+      (_, _) => setState(() => _chosen = shownMoment),
+    );
     final trackers = ref.watch(trackersProvider).value ?? const [];
     final quick = quickItems(
       trackers,

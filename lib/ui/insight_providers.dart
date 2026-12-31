@@ -79,8 +79,8 @@ final preferenceProvider = StreamProvider.autoDispose.family<String?, String>(
   (ref, key) => ref.watch(insightsStoreProvider).watchPreference(key),
 );
 
-/// Saves such a choice, or says that it could not.
-Future<void> savePreference(
+/// Saves such a choice, or says that it could not and returns null.
+Future<bool?> savePreference(
   BuildContext context,
   WidgetRef ref,
   String key,

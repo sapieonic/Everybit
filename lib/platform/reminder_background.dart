@@ -4,11 +4,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
+import '../data/database.dart';
+import '../data/evening_store.dart';
+import '../data/evening_sync.dart';
 import '../data/medicine_store.dart';
 import '../data/reminder_sync.dart';
 import '../domain/day.dart';
 import '../domain/medicine.dart';
 import 'background.dart';
+import 'evening_reminders.dart';
 import 'reminders.dart';
 
 // Android calls these two by name, in an isolate of their own, while the app
@@ -20,14 +24,31 @@ Future<void> onReminderButton(NotificationResponse response) async {
   DartPluginRegistrant.ensureInitialized();
   // If anything here fails, the reminder stays on the screen, which is the
   // honest sign that nothing was saved.
-  await withSavedData(
-    (db) => saveReminderButton(
+  await withSavedData((db) async {
+    await saveReminderButton(
       MedicineStore(db),
       PhoneReminders(),
       payload: response.payload,
       button: response.actionId,
-    ),
-  );
+    );
+    // A chance to plan the evening reminder for some more weeks. The answer is
+    // saved, so nothing is lost if this fails.
+    await followInBackground(db, const PhoneEveningReminders());
+  });
+}
+
+/// Sets the evening reminder by what has just been saved, with the app closed.
+/// Never throws: the app itself does it again the next time it opens.
+Future<void> followInBackground(
+  EverybitDatabase db,
+  EveningReminders phone, {
+  DateTime Function() now = DateTime.now,
+}) async {
+  try {
+    // Careful, as only the app and ReminderReceiver.kt can tell which ones are
+    // overdue.
+    await syncEvenings(EveningStore(db), phone, now: now, careful: true);
+  } catch (_) {}
 }
 
 /// Saves the answer given on a reminder, then takes it off the screen.
@@ -74,9 +95,17 @@ Future<void> rebuildReminders() async {
   WidgetsFlutterBinding.ensureInitialized();
   DartPluginRegistrant.ensureInitialized();
   try {
-    await withSavedData(
-      (db) => syncReminders(MedicineStore(db), PhoneReminders(), all: true),
-    );
+    await withSavedData((db) async {
+      try {
+        await syncReminders(MedicineStore(db), PhoneReminders(), all: true);
+      } finally {
+        await syncEvenings(
+          EveningStore(db),
+          const PhoneEveningReminders(),
+          all: true,
+        );
+      }
+    });
   } finally {
     // Lets Android put the app back to sleep.
     await const MethodChannel('com.sapieonic.everybit/reminders')

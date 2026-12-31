@@ -6,6 +6,8 @@ import '../data/home_screen_store.dart';
 import '../data/repository.dart';
 import '../domain/home_screen.dart';
 import 'background.dart';
+import 'evening_reminders.dart';
+import 'reminder_background.dart' show followInBackground;
 
 /// The widget on the phone's home screen. The rest of the app sees only this,
 /// so an iPhone version needs no change elsewhere.
@@ -98,7 +100,8 @@ Future<void> homeScreenTapped(Uri? uri) =>
     _last = _last.then((_) => answerHomeScreen(uri, const AndroidHomeScreen()));
 
 /// Does what the widget asked for, then shows the new numbers and what
-/// happened. Never throws: whatever goes wrong is said on the widget.
+/// happened. Never throws: whatever goes wrong is said on the widget. What you
+/// log here also counts for the evening reminder.
 ///
 /// The saved data can be out of reach. On a phone that has just restarted,
 /// Android passes nothing on until you unlock it once, but its key storage can
@@ -106,6 +109,7 @@ Future<void> homeScreenTapped(Uri? uri) =>
 Future<void> answerHomeScreen(
   Uri? uri,
   HomeScreen screen, {
+  EveningReminders evening = const PhoneEveningReminders(),
   OpenData open = withSavedData,
   DateTime Function() now = DateTime.now,
 }) async {
@@ -118,7 +122,11 @@ Future<void> answerHomeScreen(
     final opened = await open((db) async {
       final store = HomeScreenStore(Repository(db, now: now));
       done = await store.handle(request);
-      await screen.show(() => store.content(now()), note: done);
+      try {
+        await screen.show(() => store.content(now()), note: done);
+      } finally {
+        if (done != null) await followInBackground(db, evening, now: now);
+      }
       return true;
     });
     if (opened == null) {

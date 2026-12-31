@@ -52,7 +52,8 @@ object LockScreenWords {
         for (shown in manager.activeNotifications) {
             val reminder = shown.notification
             if (reminder.publicVersion != null || shown.postTime < since) continue
-            // Only reminders are private. See _look in reminders.dart.
+            // Only reminders of medicines are private. See _look in reminders.dart.
+            // The one of the evening names nothing, and has no need of this.
             if (reminder.visibility != Notification.VISIBILITY_PRIVATE ||
                 reminder.category != Notification.CATEGORY_REMINDER
             ) {
@@ -72,6 +73,7 @@ object LockScreenWords {
 /** The plugin's own receiver, which shows a reminder when its time has come. */
 class ReminderComes : ScheduledNotificationReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        LateEvening.fit(intent)
         super.onReceive(context, intent)
         // Keeps the app awake for this half a second.
         val broadcast = goAsync()

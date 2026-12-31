@@ -4,6 +4,7 @@ import '../data/database.dart';
 import '../data/draft_store.dart';
 import '../data/repository.dart';
 import '../domain/day.dart';
+import '../domain/evening_reminder.dart';
 import '../domain/medicine.dart';
 import '../domain/tracker_type.dart';
 import 'backup_codec.dart';
@@ -31,6 +32,13 @@ class BackupContents {
   final List<Dose> doses;
   final List<Explanation> explanations;
   final List<Preference> preferences;
+
+  /// Whether it brings reminders, for which the phone has to be asked.
+  bool get reminds =>
+      medicines.any((m) => m.remind && !m.stopped) ||
+      preferences.any(
+        (p) => p.key == EveningChoice.key && EveningChoice.decode(p.value).on,
+      );
 }
 
 /// What restoring a backup would take away.

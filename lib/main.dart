@@ -168,7 +168,7 @@ class CannotOpenScreen extends StatelessWidget {
         title: const Text('Start with an empty app?'),
         content: const Text(
           'Your entries and medicines will not show in the app any more, and '
-          'your medicine reminders stop. Only a backup brings them back.\n\n'
+          'your reminders stop. Only a backup brings them back.\n\n'
           'You can’t go back to the old data later, so restart the phone and '
           'try again first.',
         ),
