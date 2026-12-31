@@ -401,6 +401,22 @@ void main() {
       expect(cameFor(), ['12-26']);
     });
 
+    test('its day can end', () async {
+      await turnOn();
+      // The phone was off at 21:00, so this would show it now.
+      now = DateTime(2026, 12, 27, 3, 59, 59);
+      var reads = 0;
+      final stays = <Duration>[];
+      phone.onShow = stays.add;
+      await syncEvenings(
+        store,
+        phone,
+        now: () => ++reads > 1 ? now = DateTime(2026, 12, 27, 4, 0, 1) : now,
+      );
+      expect(stays, isEmpty);
+      expect(phone.screen, isEmpty);
+    });
+
     test('you can log with the widget', () async {
       phone.beforeSet = () async {
         await log(coffee);

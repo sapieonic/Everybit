@@ -618,6 +618,12 @@ void main() {
         '/today',
       ),
       ('How do I log something?', 'Logging something', 'Open Add', '/add'),
+      (
+        'How do I log what time my alarm went off?',
+        'Logging something',
+        'Open Add',
+        '/add',
+      ),
       ('How do I set a reminder?', 'Reminders', 'Open Trackers', '/trackers'),
       (
         'How do I set a reminder to log?',

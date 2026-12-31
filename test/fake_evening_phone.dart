@@ -75,6 +75,9 @@ class FakeEveningPhone implements EveningReminders {
   /// that very moment.
   Future<void> Function()? beforeSet, beforeShow;
 
+  /// Hears for how long each one that the app shows is to stay.
+  void Function(Duration)? onShow;
+
   void _check() {
     if (broken) throw StateError('broken');
   }
@@ -146,6 +149,7 @@ class FakeEveningPhone implements EveningReminders {
     final interrupt = beforeShow;
     beforeShow = null;
     await interrupt?.call();
+    onShow?.call(stays);
     _put(reminder, now(), now().add(stays));
   }
 

@@ -138,7 +138,7 @@ class _EveningScreenState extends ConsumerState<EveningScreen> {
                     padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
                     child: Text(
                       'It comes once a day, and only when you haven’t logged '
-                      '${choice.pickedIn(trackers).isEmpty ? 'yet' : 'what you picked'}. A tap on it opens the place to log. '
+                      '${!choice.on || choice.pickedIn(trackers).isEmpty ? 'yet' : 'what you picked'}. A tap on it opens the place to log. '
                       'Medicines have reminders of their own, so doses don’t '
                       'count here, and neither does Fitbit data.',
                       style: Theme.of(context).textTheme.bodySmall,
