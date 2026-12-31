@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -15,6 +17,7 @@ import 'package:everybit/ui/theme.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers.dart';
@@ -574,7 +577,10 @@ void main() {
     await tester.tap(button('Open'));
     await settleReal(tester, find.text('Replace it all?'));
     expect(find.textContaining('has 4 trackers and 1 entry'), findsOneWidget);
-    expect(find.textContaining('usuals, score rules and'), findsOneWidget);
+    expect(
+      find.textContaining('score rules, evening reminder and'),
+      findsOneWidget,
+    );
     expect(
       find.textContaining(
         'What you added or changed since Sat 26 Dec, 15:40 will be lost.',
@@ -583,6 +589,20 @@ void main() {
     );
     await tap(tester, find.text('Cancel'));
     expect(await repo.entriesOn(today), hasLength(2));
+
+    // A reminder tapped while it opens shows its screen, which stays.
+    await tap(tester, find.text('Restore a backup'));
+    await tester.enterText(field('Password'), 'long enough');
+    await tester.tap(button('Open'));
+    await tester.pump();
+    unawaited(GoRouter.of(tester.element(field('Password'))).push('/add'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await settleReal(tester, find.text('Replace it all?'));
+    await tap(tester, find.text('Cancel'));
+    expect(find.text('Add to today'), findsOneWidget);
+    await tap(tester, find.text('Close'));
+    expect(field('Password'), findsNothing);
 
     // Backing up first leads back to the question, with nothing replaced.
     final first = files.saved;

@@ -7,8 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../backup/backup_codec.dart';
 import '../backup/backup_service.dart';
 import 'common.dart';
-import 'health_section.dart';
 import 'evening_providers.dart';
+import 'health_section.dart';
 import 'medicine_providers.dart';
 import 'providers.dart';
 
@@ -245,7 +245,8 @@ class _RestoreQuestion extends StatelessWidget {
               '${counts(backup.trackers.length, backup.entries.length)}. '
               'The app now has ${counts(now.trackers, now.entries)}.'
               '$medicines',
-          'Your usuals, score rules and saved answers are replaced too.',
+          'Your usuals, score rules, evening reminder and saved answers are '
+              'replaced too.',
         ].join('\n\n'),
       ),
       actions: [
@@ -334,7 +335,12 @@ class _PasswordDialogState<T> extends State<_PasswordDialog<T>> {
     });
     try {
       final result = await widget.run(password);
-      if (mounted) Navigator.pop(context, result);
+      if (!mounted) return;
+      final dialog = ModalRoute.of(context)!;
+      // A tap on a reminder or on the widget can have opened a screen on top.
+      dialog.isCurrent
+          ? Navigator.pop(context, result)
+          : Navigator.removeRoute(context, dialog, result);
     } on BackupProblem catch (e) {
       _fail(e.message);
     } catch (_) {
