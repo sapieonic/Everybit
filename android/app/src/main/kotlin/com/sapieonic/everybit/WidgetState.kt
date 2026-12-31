@@ -46,11 +46,11 @@ class WidgetState(
         private const val LATE_SECONDS = 20L
         private const val FORGET_SECONDS = 10 * 60L
 
-        fun read(context: Context, now: LocalDateTime = LocalDateTime.now()): WidgetState {
+        // Takes a moment, not a clock time: one hour a year comes twice.
+        fun read(context: Context, now: Instant = Instant.now()): WidgetState {
             val stored = HomeWidgetPlugin.getData(context)
             val zone = ZoneId.systemDefault()
-            val instant = now.atZone(zone).toInstant()
-            val today = now.minusHours(DAY_START_HOUR.toLong()).toLocalDate()
+            val today = LocalDateTime.ofInstant(now, zone).minusHours(DAY_START_HOUR.toLong()).toLocalDate()
             var redrawAt =
                 today.plusDays(1).atTime(LocalTime.of(DAY_START_HOUR, 0)).atZone(zone).toInstant()
 
@@ -58,8 +58,8 @@ class WidgetState(
             parse(stored.getString(NOTE, null))?.let { json ->
                 val until = Instant.ofEpochMilli(json.getLong("until"))
                 val late = if (json.has("late")) Instant.ofEpochMilli(json.getLong("late")) else null
-                if (instant < until) {
-                    val isLate = late != null && instant >= late
+                if (now < until) {
+                    val isLate = late != null && now >= late
                     note = Note(
                         if (isLate) context.getString(R.string.widget_late) else json.getString("text"),
                         if (json.has("undo")) json.getString("undo") else null,
