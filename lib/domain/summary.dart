@@ -169,7 +169,11 @@ String plainNumber(double v) {
 double? parseNumber(String text, {double? was, int decimals = 2}) {
   final t = text.trim();
   if (was != null && t == plainNumber(was)) return was;
-  final fits = RegExp('^(\\d+([.,]\\d{0,$decimals})?|[.,]\\d{1,$decimals})\$');
+  final fits = RegExp(
+    decimals == 0
+        ? r'^\d+$'
+        : '^(\\d+([.,]\\d{0,$decimals})?|[.,]\\d{1,$decimals})\$',
+  );
   if (!fits.hasMatch(t)) return null;
   return double.tryParse(t.replaceAll(',', '.'));
 }

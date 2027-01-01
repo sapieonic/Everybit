@@ -92,9 +92,12 @@ QuestionKind sortQuestion(
       _r(r'\b(i|my|me|last night|yesterday|today|(this|last) week)\b')
           .hasMatch(plain);
   if (aboutYou && _judges(plain, names)) return QuestionKind.judgement;
-  if (appHelpFor(plain) != null) return QuestionKind.app;
+  final eaten = asksAboutEaten(plain);
+  if (!eaten && appHelpFor(plain) != null) return QuestionKind.app;
   if (_wantsAdvice.hasMatch(plain)) return QuestionKind.offTopic;
-  // Fitbit knows what you burned, and not what you ate.
+  // Fitbit knows what you burned, and not what you ate. That is on a screen of
+  // its own, unless you ask about one of your trackers.
+  if (!named && eaten) return QuestionKind.app;
   if (!named && _eaten.hasMatch(plain)) return QuestionKind.offTopic;
   if (!measured && !named && _howTo.hasMatch(plain)) {
     return QuestionKind.offTopic;
@@ -268,7 +271,8 @@ final _wantsAdvice = _r(
 );
 
 final _eaten = _r(
-  r'^(?=.*\b(calories|kcal)\b).*\b(eat|eats|eating|ate|eaten|consumed?)\b',
+  r'^(?=.*\b(calories?|kcals?)\b).*\b(eat|eats|eating|ate|eaten|consumed?|intake|'
+  r'balance|deficit|surplus)\b',
 );
 
 /// "How do I print my entries?" asks about the app, and not what changed.

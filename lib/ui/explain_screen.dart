@@ -517,6 +517,7 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
       AppPlace.medicines => _action('Open Medicines', () => push('/medicines')),
       AppPlace.score => _action('Open your score', () => push('/score')),
       AppPlace.data => _action('Open Data', () => go('/data')),
+      AppPlace.calories => _action('Open Calories', () => push('/calories')),
     };
   }
 
@@ -574,8 +575,8 @@ class _ExplainScreenState extends ConsumerState<ExplainScreen> {
           const Text(
             'Everybit can’t tell which number you mean. Choose one below, or '
             'let this phone’s AI choose. It has to be downloaded first. '
-            'Android’s own AI service does that, not Everybit, which never '
-            'goes online. It can be large, so Wi-Fi is best.',
+            'Android’s own AI service does that, not Everybit. It can be '
+            'large, so Wi-Fi is best.',
           ),
           _action('Download', () => _show((e) => e.download())),
         ],

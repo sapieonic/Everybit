@@ -588,6 +588,8 @@ void main() {
     expect(find.text('It stays on this phone'), findsOneWidget);
     await tester.pumpWidget(const HealthPrivacyApp());
     expect(find.text('It stays on this phone'), findsOneWidget);
+    expect(find.textContaining('is never sent anywhere'), findsOneWidget);
+    expect(find.textContaining('online for one thing only'), findsOneWidget);
   });
 
   testWidgets('nothing overflows with large text on a small phone, in the '

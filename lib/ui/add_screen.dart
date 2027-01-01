@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/day.dart';
 import '../domain/quick_items.dart';
 import 'common.dart';
+import 'energy_providers.dart';
 import 'providers.dart';
 import 'quick_log.dart';
 import 'theme.dart';
@@ -43,6 +44,7 @@ class _AddScreenState extends ConsumerState<AddScreen> with QuickLog {
       trackers,
       ref.watch(usualsProvider).value ?? const [],
     );
+    final food = ref.watch(foodTrackerProvider).value?.id;
     final day = dayName(_moment.day, LocalDay.ofWall(_now));
     return Scaffold(
       appBar: AppBar(
@@ -96,8 +98,14 @@ class _AddScreenState extends ConsumerState<AddScreen> with QuickLog {
           ),
           TileGrid(
             tiles: [
+              // Its own form, which can estimate the calories.
+              Tile(
+                leading: const TrackerIcon.glyph(Glyph.meal, size: 38),
+                title: 'Food and calories',
+                onTap: () => context.open('/food', extra: _chosen),
+              ),
               for (final t in trackers)
-                if (!t.hidden)
+                if (!t.hidden && t.id != food)
                   Tile(
                     leading: TrackerIcon(t, size: 38),
                     title: t.name,

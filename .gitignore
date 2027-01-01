@@ -54,6 +54,9 @@ key.properties
 *.keystore
 everybit-signing-key*
 
+# The key of the AI that estimates calories. ai.example.json shows its form.
+/ai.json
+
 # Built apps and exported data
 *.apk
 *.bundle

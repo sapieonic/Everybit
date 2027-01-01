@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 import 'domain/day.dart';
 import 'domain/explain.dart';
 import 'ui/add_screen.dart';
+import 'ui/body_screen.dart';
+import 'ui/calories_screen.dart';
 import 'ui/common.dart' show OpenScreen, PageWidth;
 import 'ui/connect_screen.dart';
 import 'ui/data_screen.dart';
@@ -13,6 +15,7 @@ import 'ui/entry_screen.dart';
 import 'ui/evening_providers.dart';
 import 'ui/evening_screen.dart';
 import 'ui/explain_screen.dart';
+import 'ui/food_screen.dart';
 import 'ui/health_privacy.dart';
 import 'ui/health_providers.dart';
 import 'ui/home_screen_link.dart';
@@ -138,6 +141,9 @@ GoRouter _buildRouter() => GoRouter(
       '/sleep/:day',
       (s) => SleepScreen(day: LocalDay.parse(s.pathParameters['day']!)),
     ),
+    _page('/calories', (_) => const CaloriesScreen()),
+    _page('/food', (s) => FoodScreen(at: s.extra as Moment?)),
+    _page('/body', (_) => const BodyScreen()),
     _page('/score', (_) => const ScoreScreen()),
     _page('/tracker', (_) => const TrackerForm()),
     _page(

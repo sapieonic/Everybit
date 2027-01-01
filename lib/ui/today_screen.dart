@@ -8,9 +8,11 @@ import '../domain/health_connection.dart';
 import '../domain/quick_items.dart';
 import '../domain/summary.dart';
 import '../domain/tracker_type.dart';
+import 'calories_screen.dart';
 import 'common.dart';
 import 'day_hero.dart';
 import 'day_line.dart';
+import 'energy_providers.dart';
 import 'deleted_entries.dart';
 import 'form_draft.dart';
 import 'health_providers.dart';
@@ -125,6 +127,8 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
       for (final q in quickItems(trackers, const []))
         if (q.tracker.type == TrackerType.amount) q.tracker.id: q,
     };
+    // Above your trackers once you use it. Until then it is out of their way.
+    final logsFood = ref.watch(foodTrackerProvider).value != null;
     const gap = SizedBox(height: TileGrid.gap);
     return ListView(
       padding: _padding,
@@ -165,6 +169,7 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
           ),
         ],
         gap,
+        if (logsFood) ...[CaloriesTile(day: day), gap],
         if (trackers.every((t) => t.hidden)) ...[
           const Text('Make a tracker for anything you want to log.'),
           gap,
@@ -191,6 +196,7 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
               ),
           ],
         ),
+        if (!logsFood) ...[gap, CaloriesTile(day: day)],
         if (entries.isNotEmpty) ...[
           const SectionTitle('Logged'),
           RowsCard(

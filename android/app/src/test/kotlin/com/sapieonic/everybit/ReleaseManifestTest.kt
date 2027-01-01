@@ -36,13 +36,19 @@ class ReleaseManifestTest {
         assertTrue(components.none { it.get("name")!!.endsWith("TestHealthData") })
     }
 
+    /**
+     * INTERNET is for the food that you ask the AI service about. The permission
+     * can't say so, as it is for the whole app. test/goes_online_test.dart checks
+     * the Dart part, and the tests on Google's reports below check the packages.
+     */
     @Test
-    fun `it can't go online, and only reads health data`() {
+    fun `it may go online, asks for nothing else new, and only reads health data`() {
         val asked = manifest.children().filter { it.tagName.startsWith("uses-permission") }.map { it.get("name")!! }
         val health = asked.filter { it.startsWith("android.permission.health.") }
         assertEquals(emptyList<String>(), health.filterNot { it.startsWith("android.permission.health.READ_") })
         assertEquals(
             setOf(
+                "android.permission.INTERNET",
                 "android.permission.SCHEDULE_EXACT_ALARM",
                 "android.permission.USE_EXACT_ALARM",
                 "android.permission.POST_NOTIFICATIONS",
@@ -58,6 +64,13 @@ class ReleaseManifestTest {
             ),
             (asked - health.toSet()).toSet(),
         )
+    }
+
+    @Test
+    fun `nothing is sent unlocked`() {
+        // Dart doesn't look at this. food_ai.dart checks the address itself.
+        assertEquals("false", application.get("usesCleartextTraffic"))
+        assertEquals(null, application.get("networkSecurityConfig"))
     }
 
     @Test
@@ -121,7 +134,11 @@ class ReleaseManifestTest {
     @Test
     fun `everything that Android starts by name exists`() {
         val loader = javaClass.classLoader!!
-        val names = components.map { it.get("targetActivity") ?: it.get("name")!! } + application.get("appComponentFactory")!!
+        // Turned off, and without a class: a note for Google Play services, which
+        // image_picker leaves to have the photo picker on Android 12 and older.
+        val note = components.single { it.get("name") == "com.google.android.gms.metadata.ModuleDependencies" }
+        assertEquals("false", note.get("enabled"))
+        val names = (components - note).map { it.get("targetActivity") ?: it.get("name")!! } + application.get("appComponentFactory")!!
         val missing = names.filter { runCatching { Class.forName(it, false, loader) }.isFailure }
         assertEquals(emptyList<String>(), missing)
         for (own in listOf("EverybitWidget", "ReminderReceiver", "MainActivity", "HealthPrivacyActivity")) {

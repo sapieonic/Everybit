@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:drift/drift.dart' show Value;
 import 'package:everybit/domain/daily.dart';
 import 'package:everybit/domain/day.dart';
+import 'package:everybit/domain/explain_app.dart';
 import 'package:everybit/domain/explain_question.dart';
 import 'package:everybit/domain/explain_reply.dart';
 import 'package:everybit/domain/explain_words.dart';
@@ -1325,6 +1326,9 @@ void main() {
       ('Can you remind me?', 'Reminders'),
       ('How do I set up my own score?', 'Your own score'),
       ('Where is my data stored?', 'Where your data is'),
+      ('Are my photos sent anywhere?', 'Where your data is'),
+      ('Who sees my pictures?', 'Where your data is'),
+      ('Does the app go online?', 'Where your data is'),
       ('What can you do?', 'What Everybit does'),
     ]) {
       final r = replyTo(q, data);
@@ -1427,7 +1431,7 @@ void main() {
       // Not when water was last logged.
       ('When did I last reach my water goal?', 'not covered: search'),
       // Not what was burned.
-      ('How many calories did I eat?', 'offTopic'),
+      ('How many calories did I eat?', 'app'),
       // Not the nap of today.
       ('Do naps affect my sleep?', 'pair'),
       // Not what changed this week.
@@ -1438,6 +1442,95 @@ void main() {
     }
     expect(_kind(replyTo('Did I nap after lunch today?', d)), 'naps');
     expect(_kind(replyTo('How many calories did I burn?', d)), 'said');
+  });
+
+  group('calories you ate', () {
+    test('have a screen of their own', () {
+      for (final q in [
+        'How many calories did I eat?',
+        'how many kcal did i eat yesterday',
+        'How many calories have I eaten this week?',
+        'What is my calorie intake?',
+        'How many calories were in my dinner?',
+        'Calories eaten today',
+        'Did I eat more calories than I burned?',
+        'How many calories do I eat a day?',
+        'Calories in vs out',
+        'calories in versus calories out this week',
+        'Calories in / calories out',
+        'What is my calorie balance?',
+        'Am I in a calorie deficit?',
+        'Show my calorie surplus',
+        'How do I track calories?',
+        'How can I track my food?',
+        'How do I log food?',
+        'How do I count calories',
+        'Can I log what I eat?',
+        'Can I add a photo of my food?',
+        'How do I see how many calories I ate?',
+        'Where can I see my calorie balance?',
+        'Is there a calorie counter?',
+      ]) {
+        final r = replyTo(q, data);
+        expect(r, isA<AboutApp>(), reason: q);
+        expect((r as AboutApp).help.title, 'Calories', reason: q);
+        expect(r.help.place, AppPlace.calories, reason: q);
+      }
+    });
+
+    test('are not those you burned', () {
+      for (final q in [
+        'How many calories did I burn?',
+        'How many calories did I burn yesterday?',
+        'Calories burned this week',
+        'How many calories did I use last week?',
+        'How many calories did I burn in November?',
+        'Did I burn more calories last week?',
+        'calories this week',
+      ]) {
+        expect(_kind(replyTo(q, data)), 'said', reason: q);
+      }
+    });
+
+    test(
+      'get no advice, and nothing comes before an emergency or a doctor',
+      () {
+        for (final (q, kind) in [
+          ('How many calories should I eat?', 'offTopic'),
+          ('How many calories should I eat to lose weight?', 'offTopic'),
+          ('How can I eat fewer calories?', 'offTopic'),
+          ('How do I get into a calorie deficit?', 'offTopic'),
+          ('How do I create a calorie deficit?', 'offTopic'),
+          ('Can I eat 3000 calories a day?', 'offTopic'),
+          ('What happens if I eat 500 calories a day?', 'offTopic'),
+          ('I only ate 300 calories today', 'offTopic'),
+          ('How many calories must I eat?', 'offTopic'),
+          ('Did I eat too many calories?', 'judgement'),
+          ('Is my calorie deficit good?', 'judgement'),
+          ('Did I eat enough calories yesterday?', 'judgement'),
+          ('How many calories did I eat before my chest pain?', 'emergency'),
+          ('I ate 200 calories and I want to die', 'emergency'),
+          ('Calories in vs out with my insulin', 'doctor'),
+          ('How many calories did I eat, and why am I sick?', 'doctor'),
+        ]) {
+          expect(_kind(replyTo(q, data)), kind, reason: q);
+        }
+      },
+    );
+
+    test('are answered from a tracker that the question names', () {
+      for (final q in [
+        'How many calories did I eat?',
+        'Calories eaten this week',
+      ]) {
+        expect(sortQuestion(q, names: ['Calories']), QuestionKind.numbers);
+        expect(sortQuestion(q, names: ['Food']), QuestionKind.app, reason: q);
+      }
+      expect(
+        sortQuestion('How much food did I eat this week?', names: ['Food']),
+        QuestionKind.numbers,
+      );
+    });
   });
 
   test('it says that it lists your words for single days only', () {

@@ -37,11 +37,15 @@ class HealthPrivacyScreen extends StatelessWidget {
           children: [
             part(
               'It stays on this phone',
-              'Everybit has no internet permission, no account and no ads. '
-                  'What it reads is kept in a locked database on this phone, '
-                  'and is never sent anywhere. Only what the home screen '
-                  'widget shows, today’s sleep and steps, is also kept '
-                  'unlocked in the app’s private storage.',
+              'What Everybit reads from Health Connect is kept in a locked '
+                  'database on this phone, and is never sent anywhere. Only '
+                  'what the home screen widget shows, today’s sleep and steps, '
+                  'is also kept unlocked in the app’s private storage.\n\n'
+                  'There is no account, and there are no ads. Everybit goes '
+                  'online for one thing only: when you ask it to estimate the '
+                  'calories of food, it sends the photo and the words you '
+                  'typed for that to an AI service, and nothing else from the '
+                  'app.',
             ),
             gap,
             part(

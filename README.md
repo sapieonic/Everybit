@@ -1,11 +1,12 @@
 # Everybit
 
-One private place to track whatever you choose about your health. Android first, built with Flutter. Everything stays on the phone: no server, no login, and no internet permission in the release app.
+One private place to track whatever you choose about your health. Android first, built with Flutter. What you enter and what it reads stays on the phone: no server and no login. It goes online for one thing only: when you ask it to estimate the calories of food, it sends the photo and the words you typed for that to an AI service.
 
 The full plan is in [plan/index.html](plan/index.html). All of its steps are built:
 
 - **Trackers and quick log**, with usuals, undo and a home screen widget.
 - **Fitbit data** through Health Connect: your night and your day on one arc, Sleep, Trends, and your own score.
+- **Calories**: what you ate next to what you burned, day by day. You enter the calories of your food, or an AI service estimates them from a photo or your words, if you build the app with one. What you burned comes from the Fitbit, or from an estimate on days without it. See [Calories](#calories).
 - **Medicines** with reminders: on set days, every other day, until a last day, or without times for what you take only when needed. The app keeps a record. It never suggests a dose.
 - **An evening reminder** to log, if you turn it on. It stays away when you already have.
 - **Explain**, which says in plain sentences what your numbers show. Everybit writes every sentence itself, so it works on every phone. If it can't tell which number a typed question is about, it can ask the AI on the phone, if there is one. The AI gets that question and a list of topic names, and can only choose from that list. It isn't asked when Everybit finds a word from the name of a medicine, a tag or a tracker of your own in the question, also with one typing slip, or a word it knows about medicine or illness.
@@ -14,6 +15,8 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 ### Where the app differs from the plan
 
 - The plan let the AI put a trend into words. Everybit writes every sentence itself, and the AI may only choose the topic, because it could get numbers wrong. See Explain above.
+- The plan had no internet permission at all. Everybit now has it, for the calories of food and nothing else, and only when you tap "Estimate calories". Google's library for the AI on the phone still can't send its reports: the app is built without the parts for that. See "How it fits together".
+- Calories aren't in the plan.
 - There is one score of your own, for sleep and recovery together, instead of two.
 - The first trackers are Water, Coffee, Meals and Mood. The plan drew Meal, Drink, Mood, Stomach and Note. You can add any of those yourself.
 - You add tags to trackers that record words. Entries keep theirs when the type changes.
@@ -70,6 +73,24 @@ adb install -r build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 
 Always use the `--split-per-abi` files. Android treats the combined file as an older version.
 
+### With the AI that estimates calories
+
+It works with any service that understands OpenAI's chat completions. Copy `ai.example.json` to `ai.json`, which git ignores, and fill it in:
+
+- `AI_BASE_URL`: the address up to and with `/v1`, such as `https://api.openai.com/v1`. It has to be https.
+- `AI_API_KEY`: your key.
+- `AI_MODEL`: a model that can see pictures.
+
+Then build with it:
+
+```bash
+flutter build apk --release --split-per-abi --dart-define-from-file=ai.json
+```
+
+Without the file, or with one of the three empty, the app works and shows nothing of the AI. You then enter calories yourself.
+
+**The key is inside the APK**, and whoever has that file can read it out. So set a spending limit at the service, and don't share that APK. To share the app, put a small server of your own in between, which holds the key and passes the questions on. `AI_BASE_URL` is then the address of that server.
+
 ## Tests
 
 ```bash
@@ -83,6 +104,7 @@ Besides the tests of single rules and screens, there are some that look at the a
 - `usability_*_test.dart` open every screen in light and dark, with large text, and on small, wide and turned phones, and the dialogs on those where they are tightest. They check what a person with poor sight, a screen reader or large fingers needs. A new screen belongs in there.
 - `journey_*_test.dart` use the whole app as a person does, over days, with `journey.dart` as the phone.
 - `store_model_test.dart`, `dose_months_test.dart`, `period_sums_test.dart` and others like them make up long random histories, and compare the app with a second, simpler calculation. A failure names the seed that shows it again.
+- `goes_online_test.dart` fails when anything in the app's own code but `lib/platform/food_ai.dart` goes online.
 - `backup_whole_test.dart` fails when a new table or column is neither in the backup nor on its list of what is left out.
 
 The Kotlin part has tests of its own, in `android/app/src/test`. Robolectric runs them on the computer with Android's own code, as Android 8 and as the newest version it knows, so they need no phone, no emulator and no signing key. They need JDK 21 or newer and the Android SDK, as under "Build and install". The first line makes `gradlew`, which isn't in git, and is needed only once:
@@ -92,7 +114,8 @@ flutter build apk --config-only --debug
 cd android && ./gradlew :app:testDebugUnitTest
 ```
 
-- `ReleaseManifestTest.kt` reads the manifest of the release app as all packages together make it: no way online, no backup by Android, nothing left of Google's reports, and only the doors for other apps that are meant to be there.
+- `ReleaseManifestTest.kt` reads the manifest of the release app as all packages together make it: no permissions but those it lists, no backup by Android, nothing left of Google's reports, and only the doors for other apps that are meant to be there.
+- `NoReportsTest.kt` hands in a report as Google's AI library does, and checks that it is dropped and not kept.
 - `NotificationPluginTest.kt` runs the notification plugin itself, as Everybit relies on names and files that the plugin keeps to itself.
 - `NamesTest.kt` compares the names that stand both in Kotlin and in Dart.
 
@@ -103,7 +126,7 @@ cd android && ./gradlew :app:testDebugUnitTest
 | `lib/domain` | Plain rules: which day an entry belongs to, totals, goals. |
 | `lib/data` | The encrypted database, and every change the app can make to it. |
 | `lib/backup` | The locked backup file, and restoring it. |
-| `lib/platform` | The only code that touches the phone's key storage, file screen, home screen, notifications, AI and Health Connect. An iPhone version starts here. |
+| `lib/platform` | The only code that touches the phone's key storage, file screen, home screen, notifications, camera, AI and Health Connect, or goes online (`food_ai.dart`). An iPhone version starts here. |
 | `android/app/src/main/kotlin` | What only Android can do: the home screen widget, the alarms behind reminders, the AI on the phone, and the way into Health Connect's settings. `lib/platform` is the Dart side of each. |
 | `lib/ui` | Screens. |
 
@@ -119,9 +142,21 @@ cd android && ./gradlew :app:testDebugUnitTest
 - Explain shows only sentences that `lib/domain/statements.dart` writes from the daily numbers, and the words of Trends for a link (`explain_topics.dart`). A sentence says "higher" or "lower" only after the same test as on Trends. `test/explain_statements_test.dart` works out every number in them again from made-up days; run it after any change to the wording or the sums.
 - A typed question is first sorted by `explain_question.dart`: an emergency, a doctor's question, doses, a judgement, the meaning of a word (`meanings.dart`), your own numbers, the app itself (`explain_app.dart`, which has to change with the screens it describes), or none of these. The rules are lists of English words, and those for an emergency are in `explain_emergency.dart`. They prefer a false alarm, but can't catch every way to ask for help. `explain_subjects.dart` then finds the subject and the time, and `explain_reply.dart` picks the sentences.
 - Only when those words don't settle it, Gemini Nano, the AI inside Android on some phones, may choose up to three topics by number. `topicPrompt` in `explain_reply.dart` holds everything it gets: the typed question, and the names of health numbers and of the starter trackers. It never gets notes, tags, units, values, or the names of your medicines and own trackers from the app. `mayAskAi` keeps a question from it when it finds a word about medicine or illness, or a word from such a name. That holds for a telling word of the name as it is (not "my" or "day"; a name of only such words, like "Late drink", counts when all of them are there), joined or split ("t 4" for T4), in another form ("smoking" for Smoke), or, from three letters on, with one slip: a letter missing, added, wrong, or swapped with the next. A common word such as "was" is never taken for a slip. A name with two or more slips, or another word for it, isn't recognised. Nor is any other private word, also one from your notes or meals, as only the names of medicines, tags and trackers are checked. The AI then gets it as part of your question. Whatever the AI replies is never shown or kept.
-- Google's library for Gemini Nano reports its own use, so `AndroidManifest.xml` takes out the parts that would send it. After updating that library, run `ReleaseManifestTest.kt`, and look through the merged release manifest for new parts.
+- Google's library for Gemini Nano reports its own use, and the app has the internet permission, so those reports would really be sent. `AndroidManifest.xml` takes out the parts that would send them. Without those, the library finds nowhere to send a report and drops it. After updating that library, run `ReleaseManifestTest.kt` and `NoReportsTest.kt`, and look through the merged release manifest for new parts.
 - Fitbit data comes through Health Connect and is only ever read. `lib/data/health_sync.dart` keeps a copy up to date, and `lib/domain/health_summary.dart` turns it into daily numbers, which run from midnight to midnight like Google's own. Android 14's Health Connect doesn't report every deletion, so once a day, and on "Sync now", the last 30 days (a week of heart rate) are read again and compared. After more than two days away, that is all 30 days of heart rate too, and with the history permission everything older as well, at most once a week. If you clear days in Health Connect itself, they can disappear from Everybit too. The copy isn't in backups: a new phone reads it again, as far back as Health Connect allows. The `health` package leaves out the time zone a record was made in, so data that is first synced after a flight can land on the wrong day.
 - To try the sync on an emulator, the development build can write made-up records. See the comment in `android/app/src/debug/kotlin/com/sapieonic/everybit/TestHealthData.kt`.
+
+## Calories
+
+- Food is logged on an ordinary tracker in kcal, called Food, so usuals, undo, backups, Week, Month, Trends and the widget work with it. A meal is one entry, with what was in it as its note. The tracker is made with the first food, unless you have one that is clearly meant for it. A line in the Preferences table says which one it is, so you can rename it (`lib/data/energy_store.dart`).
+- `lib/domain/energy.dart` holds the sums. Food counts from 04:00 to 04:00, as everything you log does, and what you burned from midnight to midnight, as in Google Health. Only the hours between midnight and 04:00 fall on another side. You burn about the same in them every night, so the two totals can be compared as they are.
+- The Fitbit's number is all you burned, rest included, so workouts are never added to it. When it is clearly less than your body needs at rest, the Fitbit missed a part of the day, and the estimate takes its place. That takes your height, year of birth and weight.
+- The estimate is what a body needs at rest (the formula of Mifflin and St Jeor) × 1.2 for a day of sitting and standing, plus walking by your steps, plus the workouts that steps don't show, such as cycling, or show as if you had walked, such as running. Your height, year of birth and sex are under "Your body" on the Calories screen, in the Preferences table. The weight comes from your scales, or from there without any. Without these, a day without a Fitbit number shows nothing burned.
+- Today gets no "more" or "less", as it isn't over. Days without food are left out of the average and never counted as 0. Everybit sets no goal here, and doesn't say what you should eat.
+- The AI is asked only when you tap "Estimate calories". `lib/domain/food_estimate.dart` holds all it is told, and how its reply is read. It gets the photo and the words you typed there, and nothing else from the app. Every estimate lands in the form, where you can correct it before you save it.
+- A photo is made smaller, to at most 1024 pixels. Where and when it was taken, and all else the phone wrote into it, is taken out. Everybit keeps no photo (`lib/platform/food_photo.dart`). What the service does with it is up to the service.
+- Before the first time, the app asks whether you agree, and names the service. The answer is kept for that address in the Settings table, which isn't in the backup. Another address, or a restored backup on a new phone, asks again.
+- The camera and the photo picker are the phone's own, so the app needs no permission for them. Don't add `CAMERA` to the manifest: then Android would ask for it.
 
 ## Medicine reminders
 

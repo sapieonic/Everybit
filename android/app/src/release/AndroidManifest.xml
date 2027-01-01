@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <!-- Everybit never goes online. This removes the permission even if a
-         package tries to add it. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove"/>
+    <!-- Google's libraries ask for this, to see whether the phone is online
+         before they send something. Everybit sends nothing by itself, and only
+         notices that it is offline when you ask for an estimate. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove"/>
 </manifest>
