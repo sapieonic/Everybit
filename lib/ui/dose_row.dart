@@ -347,8 +347,7 @@ Future<T?> _choose<T>(
     title: Text(title),
     children: [
       for (final MapEntry(key: choice, value: label) in choices.entries)
-        SimpleDialogOption(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        DialogChoice(
           onPressed: () => Navigator.pop(context, choice),
           child: Text(label),
         ),

@@ -100,7 +100,7 @@ class DayHero extends ConsumerWidget {
               child: InkWell(
                 onTap: asleep == null
                     ? null
-                    : () => context.push('/sleep/$day'),
+                    : () => context.open('/sleep/$day'),
                 child: ExcludeSemantics(
                   child: Column(
                     children: [
@@ -484,7 +484,7 @@ class _Below extends ConsumerWidget {
             ),
           ),
           trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => context.push('/connect'),
+          onTap: () => context.open('/connect'),
         ),
       );
     }

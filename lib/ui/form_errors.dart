@@ -71,7 +71,7 @@ class FormErrors extends ChangeNotifier {
       Scrollable.ensureVisible(
         context,
         alignment: .3,
-        duration: const Duration(milliseconds: 200),
+        duration: scrollTime(context),
       );
     });
   }
@@ -84,6 +84,13 @@ class FormErrors extends ChangeNotifier {
     super.dispose();
   }
 }
+
+/// How long a page takes to scroll to a field. It jumps there for whoever asked
+/// their phone for less motion, which Flutter leaves to the app for scrolling.
+Duration scrollTime(BuildContext context) =>
+    MediaQuery.disableAnimationsOf(context)
+    ? Duration.zero
+    : const Duration(milliseconds: 200);
 
 /// What is wrong with a part of a form that has no text field of its own.
 class ErrorLine extends StatelessWidget {

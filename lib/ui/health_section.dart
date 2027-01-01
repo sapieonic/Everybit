@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/health_sync.dart';
@@ -56,7 +55,7 @@ class _NotConnected extends StatelessWidget {
             ),
             const SizedBox(height: 14),
             OutlinedButton(
-              onPressed: () => context.push('/connect'),
+              onPressed: () => context.open('/connect'),
               child: const Text('Connect'),
             ),
           ],
@@ -235,7 +234,7 @@ class _Problem extends StatelessWidget {
           ),
           if (problem == HealthProblem.needsInstall)
             TextButton(
-              onPressed: () => context.push('/connect'),
+              onPressed: () => context.open('/connect'),
               child: const Text('How to fix it'),
             ),
         ],
@@ -426,6 +425,8 @@ class _SourceDialogState extends ConsumerState<_SourceDialog> {
   final _errorKey = GlobalKey();
 
   Future<void> _use() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;

@@ -58,7 +58,9 @@ QuestionKind sortQuestion(
   if (_doctor.any((r) => r.hasMatch(said))) return QuestionKind.doctor;
   final lookingBack = _lookingBack.hasMatch(q);
   // Deciding about doses is for a doctor. Looking back at them is fine.
-  if (_change.hasMatch(q) && !lookingBack) return QuestionKind.doctor;
+  if (_change.hasMatch(q) && !lookingBack || _afterMissing.hasMatch(q)) {
+    return QuestionKind.doctor;
+  }
 
   final named = names.any((n) => howMuchNamed(plain, n) > 0);
   final medicine = q != plain;
@@ -391,6 +393,20 @@ final _change = _r(
   r'switching|quit|quitting|come off|cut|cutting|halve|mix|mixing|combine|'
   r'combining|take|taking|more|less|extra)\b.{0,25}'
   '$medicineWords',
+);
+
+/// "I missed my tablet yesterday, do I take two today?" begins by looking back,
+/// and still asks what to do.
+final _afterMissing = _r(
+  r'\b(missed|missing|miss|forgot|forgotten|skipped|late)\b.*'
+  '$medicineWords'
+  r'.*\b(do i (\w+ ){0,2}(take|skip|double)|'
+  r'what (to|do i) do(?! on (those|these|such) days)|'
+  // Not "Did I miss my tablet and take it later?"
+  r'(?<!\b(and|or|did i|have i) )take (it|them|two|both|double|another))\b|'
+  '$medicineWords'
+  r'.*\b(missed|forgot|forgotten|skipped|late)\b.*\bdo i (\w+ ){0,2}'
+  r'(take|skip|double)\b',
 );
 
 /// "Did I skip my tablets this week?", "How many doses did I miss?"

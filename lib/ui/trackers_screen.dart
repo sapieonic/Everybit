@@ -1,6 +1,5 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -133,7 +132,7 @@ class _TrackersScreenState extends ConsumerState<TrackersScreen> {
           sliver: SliverList.list(
             children: [
               OutlinedButton.icon(
-                onPressed: () => context.push('/tracker'),
+                onPressed: () => context.open('/tracker'),
                 icon: const Icon(Icons.add_rounded),
                 label: const Text('New tracker'),
               ),
@@ -197,7 +196,7 @@ class _TrackersScreenState extends ConsumerState<TrackersScreen> {
 
   /// With [active], the row can move among those.
   Widget _row(BuildContext context, Tracker t, {List<Tracker>? active}) {
-    void edit() => context.push('/tracker/${t.id}');
+    void edit() => context.open('/tracker/${t.id}');
     MenuItemButton item(IconData icon, String label, VoidCallback onPressed) =>
         MenuItemButton(
           leadingIcon: Icon(icon),
@@ -290,7 +289,7 @@ class _LinkRow extends StatelessWidget {
           ),
         ),
         trailing: const Icon(Icons.chevron_right_rounded),
-        onTap: () => context.push(path),
+        onTap: () => context.open(path),
       ),
     );
   }

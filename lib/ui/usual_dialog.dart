@@ -59,6 +59,8 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
   }
 
   Future<void> _save() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final repo = ref.read(repositoryProvider);
     final (t, old) = (_tracker, _old);
@@ -145,7 +147,7 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
               helperMaxLines: 2,
               hintText: _type == TrackerType.words ? 'Breakfast' : null,
               errorText: _errors[InputField.usualName],
-              errorMaxLines: 5,
+              errorMaxLines: 8,
             ),
           ),
           KeyedSubtree(
@@ -193,7 +195,7 @@ class _UsualDialogState extends ConsumerState<_UsualDialog> {
           label: FittedTitle(amount ? 'Amount' : 'What was it?'),
           suffixText: _tracker.unit,
           errorText: error,
-          errorMaxLines: 5,
+          errorMaxLines: 8,
         ),
       );
     }

@@ -50,6 +50,7 @@ Future<ValueChange?> askAboutValues(
     return showDialog<ValueChange>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: Text('Remove the unit?'),
         content: Text(
           'You already have ${_howMany(entries, usuals)}. '
@@ -333,7 +334,12 @@ class _UnitDialogState extends State<_UnitDialog> {
               }),
             ),
             if (_wrong && _known != null)
-              const Text('Some amounts are too large or too small for that.'),
+              Semantics(
+                liveRegion: true,
+                child: const Text(
+                  'Some amounts are too large or too small for that.',
+                ),
+              ),
             if (_convert && _known == null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),

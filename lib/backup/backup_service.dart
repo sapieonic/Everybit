@@ -159,6 +159,9 @@ class BackupService {
       throw const DamagedBackup();
     } on TypeError {
       throw const DamagedBackup();
+    } on RangeError {
+      // Such as a time in the year 300,000.
+      throw const DamagedBackup();
     }
   }
 

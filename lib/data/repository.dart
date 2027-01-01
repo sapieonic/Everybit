@@ -160,6 +160,10 @@ class Repository {
             if ((await entriesOf(fresh.id)).isNotEmpty) {
               throw InvalidValue('You have logged something since then.');
             }
+            // Or it would go without a word.
+            if ((await _usualsOf(fresh.id)).isNotEmpty) {
+              throw InvalidValue('You have added a usual since then.');
+            }
             await _discard(fresh.id);
             await _checkNameFree(old.name, old.id);
             await _setHidden(old.id, old.hidden);
@@ -238,6 +242,7 @@ class Repository {
         ),
       );
     }
+    final left = restated ? await _usualsOf(old.id) : const <Usual>[];
     final link = await _convertLink(old, factor);
     await _writeTracker(changed);
 
@@ -245,6 +250,8 @@ class Repository {
       () => db.transaction(() async {
         final now = await tracker(old.id);
         if (now == null) throw InvalidValue('This tracker is no longer here.');
+        // Changed once more, its entries have moved along with that.
+        await _checkUnchanged(changed);
         if (!now.hidden) await _checkNameFree(old.name, old.id);
         final here = {for (final e in await entriesOf(old.id)) e.id: e};
         final before = {for (final e in entries) e.id};
@@ -258,15 +265,32 @@ class Repository {
             )) {
           throw InvalidValue('You have logged something since then.');
         }
+        // The same goes for a usual that was added or changed.
+        final usualsHere = {
+          if (restated)
+            for (final u in await _usualsOf(old.id)) u.id: '$u',
+        };
+        final usualsLeft = {for (final u in left) u.id: '$u'};
+        if (usualsHere.entries.any((u) => usualsLeft[u.key] != u.value)) {
+          throw InvalidValue('You have changed a usual since then.');
+        }
         await _writeTracker(old.copyWith(hidden: now.hidden));
         await _putBackAll([
           for (final e in entries)
             if (here.containsKey(e.id)) e,
         ]);
         for (final u in usuals) {
-          await _putBackUsual(u);
+          // Not one that you deleted since.
+          if (usualsHere.containsKey(u.id) || !usualsLeft.containsKey(u.id)) {
+            await _putBackUsual(u);
+          }
         }
-        if (link != null) await _setLink(link);
+        if (link != null && await _savedLink() == link.after) {
+          await _setLink(link.before);
+        } else {
+          // You have asked something else since, perhaps in the new unit.
+          await _convertLink(changed, 1 / factor);
+        }
       }),
     );
   });
@@ -288,23 +312,28 @@ class Repository {
       );
 
   /// The question you last asked on Trends may be "at least 500 ml of water".
-  /// Returns how it was saved before, or null when it has nothing to change.
-  Future<String?> _convertLink(Tracker old, double factor) async {
+  /// Returns how it was saved before and is now, or null when it has nothing to
+  /// change.
+  Future<({String before, String after})?> _convertLink(
+    Tracker old,
+    double factor,
+  ) async {
     if (factor == 1) return null;
-    final saved = await (db.select(
-      db.preferences,
-    )..where((p) => p.key.equals(LinkChoice.key))).getSingleOrNull();
-    final choice = LinkChoice.decode(saved?.value, [old]);
+    final saved = await _savedLink();
+    final choice = LinkChoice.decode(saved, [old]);
     final habit = choice.habit;
     if (habit?.kind != HabitKind.atLeast) return null;
-    await _setLink(
-      LinkChoice(
-        habit: Habit.atLeast(old.id, convert(habit!.number!, factor)),
-        outcome: choice.outcome,
-      ).encode(),
-    );
-    return saved!.value;
+    final after = LinkChoice(
+      habit: Habit.atLeast(old.id, convert(habit!.number!, factor)),
+      outcome: choice.outcome,
+    ).encode();
+    await _setLink(after);
+    return (before: saved!, after: after);
   }
+
+  Future<String?> _savedLink() async => (await (db.select(
+    db.preferences,
+  )..where((p) => p.key.equals(LinkChoice.key))).getSingleOrNull())?.value;
 
   Future<void> _setLink(String value) =>
       InsightsStore(db).setPreference(LinkChoice.key, value);
@@ -638,7 +667,13 @@ class Repository {
     if (!await db.update(db.entries).replace(changed)) {
       throw InvalidValue('This entry is no longer here, so nothing was saved.');
     }
-    return Undoable(() => _putBack(old));
+    return Undoable(
+      () => db.transaction(() async {
+        // What it said before was for the type and the unit of then.
+        await _checkUnchanged(tracker);
+        await _putBack(old);
+      }),
+    );
   });
 
   /// Removes an entry, and keeps it for [keptFor] in case you want it back.
@@ -893,10 +928,17 @@ class Repository {
   Future<void> _putBackUsual(Usual u) =>
       db.into(db.usuals).insertOnConflictUpdate(u.toCompanion(false));
 
-  Future<Undoable> deleteUsual(Usual u) async {
+  Future<Undoable> deleteUsual(Usual u) => db.transaction(() async {
+    final t = await tracker(u.trackerId);
     await (db.delete(db.usuals)..where((x) => x.id.equals(u.id))).go();
-    return Undoable(() => _putBackUsual(u));
-  }
+    return Undoable(
+      () => db.transaction(() async {
+        // As in [editUsual].
+        if (t != null) await _checkUnchanged(t);
+        await _putBackUsual(u);
+      }),
+    );
+  });
 
   /// Saves an entry change and a new usual together: both or neither, and one
   /// Undo for both.

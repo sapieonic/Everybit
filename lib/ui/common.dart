@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:intl/intl.dart';
 import 'package:flutter/rendering.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/repository.dart';
@@ -27,10 +28,9 @@ String formatHour(BuildContext context, int hour) {
       : DateFormat('h a').format(at).toLowerCase();
 }
 
-/// "Thu 24 Dec", with the year when it isn't the current one.
-String formatDate(DateTime d, {DateTime? now}) => DateFormat(
-  d.year == (now ?? DateTime.now()).year ? 'EEE d MMM' : 'EEE d MMM y',
-).format(d);
+/// "Thu 24 Dec", with the year when it isn't that of [now].
+String formatDate(DateTime d, {required DateTime now}) =>
+    DateFormat(d.year == now.year ? 'EEE d MMM' : 'EEE d MMM y').format(d);
 
 /// "Today", "Yesterday" or "Thu 24 Dec".
 String dayName(LocalDay day, LocalDay today) => switch (today.daysSince(day)) {
@@ -56,6 +56,20 @@ String toDay(LocalDay day, LocalDay today) => switch (dayName(day, today)) {
   'Yesterday' => ' to yesterday',
   final name => ' to $name',
 };
+
+/// Opens another screen on top of this one.
+extension OpenScreen on BuildContext {
+  static bool _opening = false;
+
+  /// Opens [path] once, also when a second tap comes in before the first one
+  /// shows. Below the form you save would be another one, just as filled in.
+  Future<void> open(String path, {Object? extra}) async {
+    if (_opening) return;
+    _opening = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _opening = false);
+    await push<void>(path, extra: extra);
+  }
+}
 
 /// Shows a short message, with Undo when the change can be taken back.
 void showMessage(
@@ -414,7 +428,8 @@ class RowsCard extends StatelessWidget {
       children: [
         for (final (i, row) in rows.indexed) ...[
           if (i > 0) const Divider(height: 1, indent: 14),
-          row,
+          // Or a screen reader reads the whole list out in one go.
+          Semantics(container: true, child: row),
         ],
       ],
     ),
@@ -641,6 +656,26 @@ class DayRow extends StatelessWidget {
   );
 }
 
+/// One of a few answers in a [SimpleDialog]. Flutter's own option doesn't tell a
+/// screen reader that it is a button.
+class DialogChoice extends StatelessWidget {
+  const DialogChoice({super.key, required this.onPressed, required this.child});
+  final VoidCallback onPressed;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      button: true,
+      child: SimpleDialogOption(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        onPressed: onPressed,
+        child: child,
+      ),
+    ),
+  );
+}
+
 /// Shows a calendar, without the days still to come unless there is a [last]
 /// day. Null if you cancel. Every day in the app is chosen here.
 ///
@@ -677,6 +712,7 @@ Future<LocalDay?> pickDay(
         data: theme.copyWith(
           datePickerTheme: theme.datePickerTheme.copyWith(
             toggleButtonTextStyle: month?.apply(
+              color: Palette.of(context).soft,
               fontSizeFactor: 1 / grown.clamp(1, _tightest),
             ),
           ),
@@ -801,10 +837,14 @@ class _WhenFieldState extends State<WhenField> {
         if (future)
           Padding(
             padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              WhenField.notYet,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: error),
+            // It shows up beside what you tapped, so it is read out too.
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                WhenField.notYet,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: error),
+              ),
             ),
           )
         else if (afterMidnight)
@@ -886,6 +926,7 @@ class KeepTyped extends StatelessWidget {
         final leave = await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
+            scrollable: true,
             title: const Text('Leave without saving?'),
             content: const Text('What you changed here will be lost.'),
             actions: [

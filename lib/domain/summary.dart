@@ -150,8 +150,15 @@ String formatValue(Tracker t, double? number, String? words) =>
 
 /// A number exactly as it is, without thousands separators, so that it can be
 /// typed over and read back.
-String plainNumber(double v) =>
-    v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
+String plainNumber(double v) {
+  if (v == v.roundToDouble()) return v.toStringAsFixed(0);
+  // Below a millionth, a computer writes "5e-7". No amount is below zero.
+  return switch ('$v'.split('e-')) {
+    [final digits, final zeros] =>
+      '0.${'0' * (int.parse(zeros) - 1)}${digits.replaceAll('.', '')}',
+    _ => '$v',
+  };
+}
 
 /// Reads what someone typed, such as "250", "1.5", ".5" or "2.", accepting a
 /// comma as the decimal point. "1,500" is refused rather than guessed at.

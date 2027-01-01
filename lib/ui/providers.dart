@@ -50,17 +50,18 @@ class TodayNotifier extends Notifier<LocalDay> {
     final today = LocalDay.ofWall(now);
     final next = today.addDays(1).date;
     _timer?.cancel();
-    _timer = Timer(
-      DateTime(
-        next.year,
-        next.month,
-        next.day,
-        dayStartHour,
-        0,
-        1,
-      ).difference(now),
-      _refresh,
-    );
+    final left = DateTime(
+      next.year,
+      next.month,
+      next.day,
+      dayStartHour,
+      0,
+      1,
+    ).difference(now);
+    // Nothing tells the app when the clock moves to another time zone, so it
+    // looks every minute.
+    const minute = Duration(minutes: 1);
+    _timer = Timer(left < minute ? left : minute, _refresh);
     return today;
   }
 }

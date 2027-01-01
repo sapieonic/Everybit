@@ -126,6 +126,8 @@ class _DeletedRow extends StatelessWidget {
     // In the words of the tracker as it was, whatever it counts in now.
     final before = tracker.copyWith(type: d.type, unit: Value(d.unit));
     final wall = Moment(d.at, Duration(minutes: d.offsetMinutes)).wall;
+    final time = formatTime(context, wall);
+    final what = '${tracker.name}, ${formatValue(before, d.number, d.words)}';
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 4),
       child: Column(
@@ -139,12 +141,8 @@ class _DeletedRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(formatTime(context, wall), style: text.bodySmall),
-                    Text(
-                      '${tracker.name}, '
-                      '${formatValue(before, d.number, d.words)}',
-                      style: text.bodyMedium,
-                    ),
+                    Text(time, style: text.bodySmall),
+                    Text(what, style: text.bodyMedium),
                     if (d.tags.isNotEmpty || d.note != null)
                       Text(
                         [
@@ -163,7 +161,11 @@ class _DeletedRow extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: TextButton(
                 onPressed: onBringBack,
-                child: const Text('Bring back'),
+                // Or every row would sound the same.
+                child: Text(
+                  'Bring back',
+                  semanticsLabel: 'Bring back $what, at $time',
+                ),
               ),
             )
           else

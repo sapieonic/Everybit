@@ -1,5 +1,4 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
@@ -193,7 +192,7 @@ class MedicineList extends ConsumerWidget {
         size: 18,
         color: Palette.of(context).soft,
       ),
-      onTap: () => context.push('/medicine/${m.id}'),
+      onTap: () => context.open('/medicine/${m.id}'),
     );
   }
 }
@@ -407,6 +406,7 @@ class _NeededRowState extends ConsumerState<_NeededRow> {
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
+          scrollable: true,
           title: const Text('Log another one?'),
           content: Text('You already logged one at $time.'),
           actions: [
@@ -483,8 +483,7 @@ class NeededDoseRow extends ConsumerWidget {
     final name = shorten(dose.medicine.name);
     final answer = dose.answer!;
     Widget option(BuildContext context, String label, {required bool move}) =>
-        SimpleDialogOption(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+        DialogChoice(
           onPressed: () => Navigator.pop(context, move),
           child: Text(label),
         );

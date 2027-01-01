@@ -233,6 +233,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   );
 
   Future<void> _save() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final store = ref.read(medicineStoreProvider);
     final today = LocalDay.ofWall(_wall);
@@ -323,18 +325,16 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
     return showDialog<bool>(
       context: context,
       builder: (context) {
-        Widget option(String title, String detail, bool answer) =>
-            SimpleDialogOption(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              onPressed: () => Navigator.pop(context, answer),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(title, style: text.titleMedium),
-                  Text(detail, style: text.bodySmall),
-                ],
-              ),
-            );
+        Widget option(String title, String detail, bool answer) => DialogChoice(
+          onPressed: () => Navigator.pop(context, answer),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: text.titleMedium),
+              Text(detail, style: text.bodySmall),
+            ],
+          ),
+        );
         return SimpleDialog(
           title: Text('Was ${shorten(old)} wrong from the start?'),
           children: [
@@ -371,6 +371,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   }
 
   Future<void> _stopOrStart() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     if (_state != _start) {
       return showMessage(messenger, 'Save or cancel your changes first.');
@@ -410,6 +412,8 @@ class _MedicineFormState extends ConsumerState<MedicineForm> with KeepsDraft {
   }
 
   Future<void> _delete() async {
+    // A second tap can come before the button shows it is busy.
+    if (_busy) return;
     final messenger = ScaffoldMessenger.of(context);
     final m = _old!;
     setState(() => _busy = true);

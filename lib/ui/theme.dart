@@ -429,6 +429,8 @@ ThemeData everybitTheme(Brightness brightness) {
         ),
       ),
     ),
+    // The month above a calendar would be just too pale to read easily.
+    datePickerTheme: DatePickerThemeData(subHeaderForegroundColor: p.soft),
     // Material's own clock has a light blue and a mint that nothing else has.
     timePickerTheme: TimePickerThemeData(
       dialBackgroundColor: ground,

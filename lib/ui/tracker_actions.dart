@@ -54,9 +54,13 @@ Future<bool> deleteTrackerForGood(
 ) async {
   final messenger = ScaffoldMessenger.of(context);
   final repo = ref.read(repositoryProvider);
-  final entries = await repo.entriesOf(t.id);
-  final backup = await repo.lastBackup();
-  if (!context.mounted) return false;
+  final read = await trySaving(
+    messenger,
+    () async =>
+        (entries: await repo.entriesOf(t.id), backup: await repo.lastBackup()),
+  );
+  if (read == null || !context.mounted) return false;
+  final (:entries, :backup) = read;
   final answer = await showDialog<_Answer>(
     context: context,
     builder: (_) => _ForGoodDialog(
