@@ -357,9 +357,12 @@ class _RenderShrinkToFit extends RenderProxyBox {
 
 /// The title of a part of a screen, with an optional line below it.
 class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.title, {super.key, this.detail});
+  const SectionTitle(this.title, {super.key, this.detail, this.isNews = false});
   final String title;
   final String? detail;
+
+  /// Whether a screen reader says [detail] by itself when it appears.
+  final bool isNews;
 
   @override
   Widget build(BuildContext context) {
@@ -378,6 +381,7 @@ class SectionTitle extends StatelessWidget {
             Semantics(
               // Or it is read before the title.
               container: true,
+              liveRegion: isNews,
               child: Text(detail!, style: text.bodySmall),
             ),
         ],

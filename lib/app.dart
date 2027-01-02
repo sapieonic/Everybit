@@ -6,13 +6,17 @@ import 'package:material_ui/material_ui.dart';
 import 'domain/day.dart';
 import 'domain/explain.dart';
 import 'ui/add_screen.dart';
+import 'ui/body_screen.dart';
+import 'ui/calories_screen.dart';
 import 'ui/common.dart' show OpenScreen, PageWidth;
 import 'ui/connect_screen.dart';
 import 'ui/data_screen.dart';
+import 'ui/energy_providers.dart';
 import 'ui/entry_screen.dart';
 import 'ui/evening_providers.dart';
 import 'ui/evening_screen.dart';
 import 'ui/explain_screen.dart';
+import 'ui/food_screen.dart';
 import 'ui/health_privacy.dart';
 import 'ui/health_providers.dart';
 import 'ui/home_screen_link.dart';
@@ -47,6 +51,8 @@ class _EverybitAppState extends ConsumerState<EverybitApp>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // A photo of food that no form came back for.
+    ref.read(foodCameraProvider).tidy();
     // Fitbit data follows in the background. No screen waits for it.
     ref.read(healthSyncProvider);
     ref.read(forgetOldProvider);
@@ -62,7 +68,12 @@ class _EverybitAppState extends ConsumerState<EverybitApp>
     });
     followEvenings(ref, (tracker) {
       if (tracker == null) return openAdd(_router);
-      openForm(_router, tracker.id, shownMomentOf(ref));
+      final isFood = tracker.id == ref.read(foodTrackerProvider).value?.id;
+      openForm(
+        _router,
+        isFood ? '/food' : '/log/${tracker.id}',
+        shownMomentOf(ref),
+      );
     });
   }
 
@@ -138,6 +149,13 @@ GoRouter _buildRouter() => GoRouter(
       '/sleep/:day',
       (s) => SleepScreen(day: LocalDay.parse(s.pathParameters['day']!)),
     ),
+    _page('/calories', (_) => const CaloriesScreen()),
+    _page('/food', (s) => FoodScreen.add(at: s.extra as Moment?)),
+    _page(
+      '/meal/:id',
+      (s) => FoodScreen.edit(entryId: s.pathParameters['id']!),
+    ),
+    _page('/body', (_) => const BodyScreen()),
     _page('/score', (_) => const ScoreScreen()),
     _page('/tracker', (_) => const TrackerForm()),
     _page(

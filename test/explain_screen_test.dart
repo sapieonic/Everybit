@@ -619,6 +619,12 @@ void main() {
       ),
       ('How do I log something?', 'Logging something', 'Open Add', '/add'),
       (
+        'How many calories did I eat?',
+        'Calories',
+        'Open Calories',
+        '/calories',
+      ),
+      (
         'How do I log what time my alarm went off?',
         'Logging something',
         'Open Add',

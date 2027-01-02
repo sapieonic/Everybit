@@ -13,6 +13,8 @@ typedef _Span = ({DateTime from, DateTime to});
 ///
 /// * Steps, distance, floors, calories: the sum. A record that crosses midnight
 ///   is shared between the two days by time.
+/// * Calories: each moment counts once, because a record of them holds all you
+///   burned in its time. One of a workout is in that of the whole day already.
 /// * Exercise: the minutes covered by workouts, so that two overlapping
 ///   workouts don't count twice.
 /// * Sleep: the night you woke up from that day, by the rules of [DaySleep],
@@ -116,8 +118,8 @@ class HealthSummary {
     return switch (kind) {
       HealthKind.steps ||
       HealthKind.distance ||
-      HealthKind.floors ||
-      HealthKind.calories => one(_sum(day, records)),
+      HealthKind.floors => one(_sum(day, records)),
+      HealthKind.calories => one(_sum(day, records, eachMomentOnce: true)),
       HealthKind.exercise => one(_exercise(day, records)),
       HealthKind.sleep => _sleep(day, records),
       HealthKind.heartRate => one(_heartRate(day, records)),
@@ -167,9 +169,19 @@ class HealthSummary {
 
   // Numbers ----------------------------------------------------------------
 
-  double? _sum(LocalDay day, List<HealthRecord> records) {
+  /// With [eachMomentOnce], the longest record at a moment is the one that
+  /// counts.
+  double? _sum(
+    LocalDay day,
+    List<HealthRecord> records, {
+    bool eachMomentOnce = false,
+  }) {
     double? sum;
-    for (final r in records) {
+    var counted = <_Span>[];
+    final inOrder = eachMomentOnce
+        ? ([...records]..sort(_longestFirst))
+        : records;
+    for (final r in inOrder) {
       if (r.number == null) continue;
       final length = r.endAt.difference(r.startAt).inMilliseconds;
       final double share;
@@ -179,7 +191,12 @@ class HealthSummary {
       } else {
         final part = _part(r, day);
         if (part == null) continue;
-        share = part.to.difference(part.from).inMilliseconds / length;
+        var time = part.to.difference(part.from).inMilliseconds;
+        if (eachMomentOnce) {
+          time -= _shared(part, counted);
+          counted = _with(part, counted);
+        }
+        share = time / length;
       }
       sum = (sum ?? 0) + r.number! * share;
     }
@@ -258,6 +275,45 @@ class HealthSummary {
   static double _minutes(List<_Span> spans) =>
       spans.fold(0, (sum, s) => sum + s.to.difference(s.from).inMilliseconds) /
       60000;
+
+  /// Of two about the same time, the highest first. In the order of the clock,
+  /// so that the time counted so far stays one piece.
+  static int _longestFirst(HealthRecord a, HealthRecord b) {
+    Duration length(HealthRecord r) => r.endAt.difference(r.startAt);
+    return switch (length(b).compareTo(length(a))) {
+      0 => switch (a.startAt.compareTo(b.startAt)) {
+        0 => (b.number ?? 0).compareTo(a.number ?? 0),
+        final order => order,
+      },
+      final order => order,
+    };
+  }
+
+  /// How many milliseconds of [s] are in [spans], of which none overlap.
+  static int _shared(_Span s, List<_Span> spans) {
+    var sum = 0;
+    for (final other in spans) {
+      final from = s.from.isAfter(other.from) ? s.from : other.from;
+      final to = s.to.isBefore(other.to) ? s.to : other.to;
+      if (from.isBefore(to)) sum += to.difference(from).inMilliseconds;
+    }
+    return sum;
+  }
+
+  /// [spans] with [s], joined to those that it touches.
+  static List<_Span> _with(_Span s, List<_Span> spans) {
+    var (:from, :to) = s;
+    final apart = <_Span>[];
+    for (final other in spans) {
+      if (other.to.isBefore(from) || other.from.isAfter(to)) {
+        apart.add(other);
+      } else {
+        if (other.from.isBefore(from)) from = other.from;
+        if (other.to.isAfter(to)) to = other.to;
+      }
+    }
+    return apart..add((from: from, to: to));
+  }
 
   /// [spans] in order, with overlapping ones joined.
   static List<_Span> _merged(List<_Span> spans) {

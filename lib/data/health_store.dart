@@ -360,29 +360,39 @@ class HealthStore {
   ///    the last 30 days are compared from [today], and older ones are owed.
   /// 2. A night with a long break awake was cut in two, and lost its shorter
   ///    part. The numbers of every night are worked out again.
+  /// 3. Calories counted twice where two records were about the same time. Those
+  ///    of every day are added up again.
   Future<void> catchUp(LocalDay today) => db.transaction(() async {
     final done = await _get(_caughtUp, int.tryParse) ?? 0;
-    if (done >= 2) return;
+    if (done >= 3) return;
     final syncs = await kindSyncs();
     if (syncs[HealthKind.heartRate] case final sync? when done < 1) {
       await saveSync(HealthKind.heartRate, sync.owing(today.addDays(1), today));
     }
-    if (syncs[HealthKind.sleep] case final sync?) {
+    if (syncs[HealthKind.sleep] case final sync? when done < 2) {
       await _addUpAfter(
         HealthKind.sleep,
         await _joinNights(DateTime.utc(1970, 1, 4), DateTime.utc(3000)),
       );
       // Two parts can already be on the same day.
-      await _addUp(HealthKind.sleep, sync, await _daysWithSleep());
+      await _addUp(HealthKind.sleep, sync, await _daysWith(HealthKind.sleep));
     }
-    await _set(_caughtUp, '2');
+    if (syncs[HealthKind.calories] case final sync?) {
+      await _addUp(HealthKind.calories, sync, {
+        for (final d in await _daysWith(HealthKind.calories)) ...{
+          d,
+          d.addDays(1), // One may run past midnight.
+        },
+      });
+    }
+    await _set(_caughtUp, '3');
   });
 
-  Future<List<LocalDay>> _daysWithSleep() {
+  Future<List<LocalDay>> _daysWith(HealthKind kind) {
     final day = db.healthRecords.day;
     return (db.selectOnly(db.healthRecords, distinct: true)
           ..addColumns([day])
-          ..where(db.healthRecords.kind.equalsValue(HealthKind.sleep)))
+          ..where(db.healthRecords.kind.equalsValue(kind)))
         .map((r) => r.readWithConverter<LocalDay, String>(day)!)
         .get();
   }

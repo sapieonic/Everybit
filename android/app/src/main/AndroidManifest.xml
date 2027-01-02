@@ -24,12 +24,19 @@
     <uses-permission android:name="android.permission.USE_EXACT_ALARM"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- For one thing only: asking an AI service to estimate the calories of
+         food, when you tap the button for that. Only lib/platform/food_ai.dart
+         goes online, and test/goes_online_test.dart checks that. Android gives
+         a permission to the whole app, so the packages could use it too. See
+         "transport" below for the one that would. -->
+    <uses-permission android:name="android.permission.INTERNET"/>
 
     <application
         android:label="Everybit"
         android:allowBackup="false"
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:usesCleartextTraffic="false"
         android:name="${applicationName}"
         android:appComponentFactory="com.sapieonic.everybit.AppParts"
         tools:replace="android:appComponentFactory"
@@ -132,11 +139,12 @@
             android:value="2" />
         <!-- Explain uses Google's library for the AI in Android (PhoneAi.kt).
              The library reports its own use to Google through a part called
-             "transport". That could never send anything, as Everybit has no
-             internet permission, but it would save its reports on the phone
-             and keep trying. Without TransportBackendDiscovery, it finds
-             nowhere to send a report and drops it at once, with only a line
-             in the log. The other two only do the sending later. -->
+             "transport". Everybit has the internet permission, so that would
+             really be sent. Taking these three out is what stops it. Without
+             TransportBackendDiscovery, it finds nowhere to send a report and
+             drops it at once: nothing is saved or sent, and only a line in the
+             log says so. The other two only do the sending later.
+             ReleaseManifestTest.kt and NoReportsTest.kt check both. -->
         <service
             android:name="com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"
             tools:node="remove" />

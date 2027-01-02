@@ -8,6 +8,7 @@ import 'package:everybit/domain/reminder_plan.dart';
 import 'package:everybit/platform/home_screen.dart';
 import 'package:everybit/platform/reminder_background.dart';
 import 'package:everybit/platform/reminders.dart';
+import 'package:everybit/ui/energy_providers.dart';
 import 'package:everybit/ui/evening_providers.dart';
 import 'package:everybit/ui/health_providers.dart';
 import 'package:everybit/ui/home_screen_link.dart';
@@ -22,6 +23,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_evening_phone.dart';
+import 'fake_food.dart';
 import 'fake_phone.dart';
 import 'health_helpers.dart';
 import 'helpers.dart';
@@ -67,6 +69,8 @@ class Journey {
   late FakeEveningPhone evenings;
   late FakeHealthSource health;
   late FakeHomeScreen homeScreen;
+  final foodAi = FakeFoodAi();
+  final camera = FakeFoodCamera();
 
   /// Where backups go. Not on the phone, so it is still there on the next one.
   final files = MemoryFiles();
@@ -99,6 +103,8 @@ class Journey {
           eveningRemindersProvider.overrideWithValue(evenings),
           healthSourceProvider.overrideWithValue(health),
           homeScreenProvider.overrideWithValue(homeScreen),
+          foodAiProvider.overrideWithValue(foodAi),
+          foodCameraProvider.overrideWithValue(camera),
           nowProvider.overrideWithValue(() => now),
         ],
         child: const EverybitApp(),

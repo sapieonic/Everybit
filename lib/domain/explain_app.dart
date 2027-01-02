@@ -1,5 +1,5 @@
 /// A screen that an answer about the app can open.
-enum AppPlace { today, add, trackers, medicines, score, data }
+enum AppPlace { today, add, trackers, medicines, score, data, calories }
 
 /// A short answer about Everybit itself.
 typedef AppHelp = ({String title, String text, AppPlace? place});
@@ -67,6 +67,65 @@ const _reminders = (
       'haven’t backed up for a week, Today says so.',
   place: AppPlace.trackers,
 );
+
+const _calories = (
+  title: 'Calories',
+  text:
+      '“Calories” on Today puts what you ate next to what you burned. You '
+      'enter the calories of your food there. If this copy of Everybit was '
+      'made with an AI service, it can estimate them from a photo or from your '
+      'words. What you burned comes from your Fitbit. On days without it, '
+      'Everybit estimates it from your height, weight, age, steps and '
+      'workouts.',
+  place: AppPlace.calories,
+);
+
+const _kcal = r'(calories?|kcals?)';
+const _inAndOut =
+    '$_kcal in( and| or| vs| versus| against| minus| less)?'
+    '( calories)? out|(calories?|kcal|energy) (balance|deficit|surplus)|'
+    'net $_kcal|$_kcal (left|remaining)|'
+    '$_kcal in(?= (today|yesterday|this|last)|\$)|'
+    r'(eat|ate|eaten) ((\w+ ){0,3})(than|vs|versus|against|and|or) '
+    r'((what|i|did|do|have) ){0,3}burn\w*|'
+    r'burn\w* ((\w+ ){0,3})(than|vs|versus|against|and|or) '
+    r'((what|i|did|do|have) ){0,3}(eat|ate|eaten)';
+
+/// "How do I log what I eat?" Not what you burned, and not how to do something
+/// about it.
+final _trackFood = _r(
+  '$_how(?!.*\\b(burn\\w*|trackers?)\\b).*'
+  r'\b((track|keep track of|count|log|record|enter|add|estimate|scan|'
+  r'(photos?|pictures?) of)( (my|the|an?|some|new|daily|your|all|eaten))* '
+  '($_kcal|foods?|what i( have|\'ve)? (eat|ate|eaten))|'
+  '(see|find|check|view|track|compare)\\b.*'
+  '\\b($_kcal( that)? i( have|\'ve)? (ate|eat|eaten)|$_kcal eaten|$_inAndOut)|'
+  r'calorie (counter|counting|tracking)|food diary)\b',
+);
+
+/// "How many calories did I eat?" Only what looks back, or bare words. What you
+/// tell, and what you could or should eat, is for the rules on advice.
+final _energy = _r(
+  r"^(?!((so|and|today|yesterday) )*(i|i'm|im|i've|ive)\b)"
+  r'(?!((so|and|ok|please|hi|hey|hello) )*how (do|can|could|would|should|to)\b)'
+  r'(?!.*\b(if|can|could|will|would|should|shall|may|must|need|'
+  r'to (lose|gain|get|keep|stay|be))\b)'
+  '(.*\\b($_inAndOut)\\b|(?=.*\\b$_kcal\\b).*'
+  r'\b((did|do|am) i( \w+){0,2} (eat|eating|consume|consuming|take in)|ate|'
+  r'eaten|consumed|intake|(in|from) (my |the )*(foods?|meals?|breakfast|lunch|'
+  r'dinner|supper|snacks?))\b)',
+);
+
+/// "How many calories are in a banana?" Everybit can't look that up.
+final _inAFood = _r(
+  '\\b$_kcal( (are|is))?( there)? in (a|an|one|two|three|four|five|half|'
+  r'\d+) (?!(days?|weeks?|months?|years?|hours?|minutes?|row)\b)\w',
+);
+bool asksAboutAFood(String q) => _inAFood.hasMatch(q);
+
+/// Whether [q], in plain words, is about the calories you ate. Everybit shows
+/// those on a screen of their own.
+bool asksAboutEaten(String q) => !_trackFood.hasMatch(q) && _energy.hasMatch(q);
 
 final _help = [
   (
@@ -147,6 +206,7 @@ final _help = [
         'after it.',
     AppPlace.today,
   ),
+  (_trackFood, _calories.title, _calories.text, _calories.place),
   (
     _r(
       '$_what(trackers?)$_after|$_how.*$_change.*\\btrackers?\\b|'
@@ -241,19 +301,22 @@ final _help = [
     _r(
       '$_how.*\\b(delete|erase|remove|clear|wipe|reset)\\b.*'
       r'\b(data|everything|everybit|(the|this) app)\b|'
-      r'^where (does|do|is|are) (all )?my (data|entries|information|numbers)\b|'
+      r'^where (does|do|is|are) (all )?my (data|entries|information|numbers|'
+      r'photos?|pictures?)\b|'
       r'\b(where|who|does|do|can|is|are)\b.*\b(data|entries|information|'
-      r'numbers)\b.*\b(stored|saved|kept|private|shared|uploaded|sent|online|'
+      r'numbers|photos?|pictures?)\b.*\b(stored|saved|kept|private|shared|uploaded|sent|online|'
       r'cloud|sold|internet)\b|'
       r'\b(everybit|(this|the) app)\b.*\b(internet|online|offline|cloud|private|'
       r'ads|account|upload\w*|spy\w*)\b|'
       r'\b(who|anyone|anybody|people|someone|google)( else)?( can)? (sees?|'
-      r'reads?) my (data|entries|numbers|notes)\b',
+      r'reads?) my (data|entries|numbers|notes|photos?|pictures?)\b',
     ),
     'Where your data is',
-    'Everything stays on this phone. Everybit has no account and never goes '
-        'online. Removing the app deletes all of it. After that, or without the '
-        'phone, only a backup file brings your entries back.',
+    'Everybit has no account, and it goes online for one thing only, if this '
+        'copy was made with an AI service: to estimate the calories of food, '
+        'it sends that service the photo and the words you typed for it. '
+        'Everything else stays on this phone. Removing the app deletes all of it. After that, or '
+        'without the phone, only a backup file brings your entries back.',
     AppPlace.data,
   ),
   (
@@ -270,4 +333,5 @@ final _help = [
         'in November?” It describes your numbers, and gives no advice.',
     null,
   ),
+  (_energy, _calories.title, _calories.text, _calories.place),
 ];

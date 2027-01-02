@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../domain/day.dart';
 import '../domain/quick_items.dart';
 import 'common.dart';
+import 'energy_providers.dart';
 import 'providers.dart';
 
 /// The time in the day on Today that a tap stands for: null for now, or the same
@@ -58,6 +59,7 @@ mixin QuickLog<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             number: q.number,
             words: q.words,
             tags: q.tags,
+            note: foodNote(q, ref.read(foodTrackerProvider).value),
           ),
     );
     if (saved != null) {

@@ -18,6 +18,9 @@ import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/medicine.dart';
 import 'package:everybit/domain/score.dart';
 import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/platform/food_ai.dart';
+import 'package:everybit/platform/food_photo.dart';
+import 'package:everybit/ui/energy_providers.dart';
 import 'package:everybit/ui/evening_providers.dart';
 import 'package:everybit/ui/explain_providers.dart';
 import 'package:everybit/ui/health_providers.dart';
@@ -32,6 +35,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'fake_evening_phone.dart';
+import 'fake_food.dart';
 import 'fake_phone.dart';
 import 'health_helpers.dart' show FakeHealthSource;
 import 'helpers.dart';
@@ -142,6 +146,11 @@ class World {
   /// Most phones have none.
   PhoneAi ai = NoAi();
 
+  /// Null for an app built without one.
+  FoodAi? foodAi = FakeFoodAi();
+  FoodCamera camera = FakeFoodCamera();
+  String? foodAiTrouble;
+
   static Future<World> open(
     WidgetTester tester, {
     Setting setting = const Setting('phone'),
@@ -180,6 +189,9 @@ class World {
           eveningRemindersProvider.overrideWithValue(w.evening),
           healthSourceProvider.overrideWithValue(w.source),
           phoneAiProvider.overrideWithValue(w.ai),
+          foodAiProvider.overrideWithValue(w.foodAi),
+          foodCameraProvider.overrideWithValue(w.camera),
+          foodAiTroubleProvider.overrideWithValue(w.foodAiTrouble),
         ],
         child: const EverybitApp(),
       ),

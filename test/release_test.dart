@@ -9,20 +9,20 @@ void main() {
   const main = 'android/app/src/main';
   String read(String path) => File(path).readAsStringSync();
 
-  test('a release never goes online, and Android backs nothing up', () {
-    final release = read('android/app/src/release/AndroidManifest.xml');
-    for (final p in ['INTERNET', 'ACCESS_NETWORK_STATE']) {
-      expect(
-        release,
-        contains(
-          '<uses-permission android:name="android.permission.$p" '
-          'tools:node="remove"/>',
-        ),
-      );
-    }
+  // For the food that you ask about. What goes online is in
+  // goes_online_test.dart.
+  test('a release can go online, and Android backs nothing up', () {
+    expect(
+      read('android/app/src/release/AndroidManifest.xml'),
+      contains(
+        '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" '
+        'tools:node="remove"/>',
+      ),
+    );
     final app = read('$main/AndroidManifest.xml');
+    expect(app, contains('android:name="android.permission.INTERNET"/>'));
+    expect(app, contains('android:usesCleartextTraffic="false"'));
     expect(app, contains('android:allowBackup="false"'));
-    expect(app, isNot(contains('permission.INTERNET')));
   });
 
   for (final brightness in Brightness.values) {

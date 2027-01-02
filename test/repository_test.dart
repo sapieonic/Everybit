@@ -662,6 +662,8 @@ void main() {
     ]) {
       expect(formatAmount(v, unit), text);
     }
+    expect(parseNumber('250', decimals: 0), 250);
+    expect(parseNumber('2.5', decimals: 0), isNull);
     expect(parseNumber('1,5'), 1.5);
     expect(parseNumber(' 250 '), 250);
     expect(parseNumber('.5'), .5);
