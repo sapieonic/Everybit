@@ -250,12 +250,6 @@ List<EnergyDay> energyDays({
           day,
           isOver: isOver,
           share: _shareGone(day, now),
-          synced: isOver
-              ? 1
-              : _shareGone(
-                  day,
-                  now.subtract(const Duration(hours: _syncDelay)),
-                ),
           metrics: health[day] ?? const {},
           sessions: sessions,
           facts: facts,
@@ -290,33 +284,27 @@ Burn? _burned(
   LocalDay day, {
   required bool isOver,
   required double share,
-  required double synced,
   required Map<DayMetric, double> metrics,
   required List<_Session> sessions,
   required BodyFacts facts,
   required double? scalesKg,
   required bool isOldKg,
 }) {
-  final canEstimate = facts.missing(day, hasScales: scalesKg != null).isEmpty;
-  final kg = isOldKg ? facts._weight ?? scalesKg : scalesKg ?? facts._weight;
-  final atRest = canEstimate
-      ? _atRest(
-          kg: kg!,
-          cm: facts._height!,
-          age: day.date.year - facts.birthYear!,
-          sex: facts.sex,
-        )
-      : null;
-
-  // The Fitbit's number is all you burned, resting and exercise included, so
-  // nothing may be added to it. Nobody burns clearly less than at rest: then
-  // the Fitbit has only part of the day, as when it was off or ran empty.
-  final measured = _real(metrics[DayMetric.calories]);
-  final least = atRest == null ? _leastAtRest : .9 * atRest;
-  if (measured != null && measured >= least * synced) {
+  // The Fitbit has the last word, however low or high its number is. That is
+  // all you burned, resting and exercise included, so nothing is added to it.
+  if (_real(metrics[DayMetric.calories]) case final measured?) {
     return Burn(measured, BurnSource.fitbit);
   }
-  if (atRest == null || share == 0) return null;
+  final canEstimate = facts.missing(day, hasScales: scalesKg != null).isEmpty;
+  if (!canEstimate || share == 0) return null;
+
+  final kg = isOldKg ? facts._weight ?? scalesKg : scalesKg ?? facts._weight;
+  final atRest = _atRest(
+    kg: kg!,
+    cm: facts._height!,
+    age: day.date.year - facts.birthYear!,
+    sex: facts.sex,
+  );
 
   final done = [for (final s in sessions) ?s.on(day)];
   final elsewhere = done.any((s) => !s.effort.isOnFoot);
@@ -324,7 +312,7 @@ Burn? _burned(
       atRest * _sitting * share +
       _kilometres(metrics, facts._height!, hasOther: elsewhere) *
           _perKgAndKm *
-          kg! +
+          kg +
       _metHours(done) * kg;
   return kcal.isFinite ? Burn(kcal, BurnSource.estimate) : null;
 }
@@ -345,12 +333,6 @@ double _atRest({
       Sex.female => -161,
       Sex.unsaid => -78,
     };
-
-/// What even a small and old body needs, for who told nothing about theirs.
-const _leastAtRest = 800;
-
-/// How many hours the Fitbit's numbers may be behind on the current day.
-const _syncDelay = 4;
 
 /// In days. After this, the weight you typed comes before that of the scales.
 const _oldWeight = 180;

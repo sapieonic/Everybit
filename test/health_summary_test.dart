@@ -1,3 +1,4 @@
+import 'package:everybit/data/database.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/day_readings.dart';
 import 'package:everybit/domain/health.dart';
@@ -54,6 +55,38 @@ void main() {
         DayMetric.calories: 2100,
       });
       expect(sums.numbers(next, HealthKind.calories, [r]), isEmpty);
+    });
+
+    test('of calories count each moment once, as the longest record', () {
+      HealthRecord burned(DateTime from, DateTime to, double kcal) =>
+          saved(berlin, HealthKind.calories, from, to, number: kcal);
+      double? on(LocalDay d, List<HealthRecord> records) =>
+          sums.numbers(d, HealthKind.calories, records)[DayMetric.calories];
+      final whole = burned(t(26, 0), t(27, 0), 2300);
+      final run = burned(t(26, 18), t(26, 19), 600);
+      expect(on(day, [run, whole]), 2300);
+      expect(on(day, [burned(t(26, 0), t(27, 0), 2100), whole]), 2300);
+      // Next to each other, they are simply added up.
+      final hours = [
+        for (var h = 0; h < 24; h++) burned(t(26, h), t(26, h + 1), 100),
+      ];
+      expect(on(day, hours), 2400);
+      expect(on(day, [...hours, ...hours]), 2400);
+      // A quarter of the second one is new.
+      expect(
+        on(day, [
+          burned(t(26, 9), t(26, 11), 300),
+          burned(t(26, 10, 15), t(26, 11, 15), 80),
+        ]),
+        320,
+      );
+      // Past midnight, each day has its own share.
+      final late = [
+        burned(t(26, 22), t(27, 2), 400),
+        burned(t(26, 23, 30), t(27, 0, 30), 300),
+      ];
+      expect(on(day, late), 200);
+      expect(on(next, late), 200);
     });
 
     test('days are 23 and 25 hours long when the clocks change', () {

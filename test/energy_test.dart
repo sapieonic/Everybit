@@ -93,34 +93,19 @@ void main() {
       expect((b.kcal, b.source), (2300, BurnSource.fitbit));
     });
 
-    test('is not used for a day that it can’t have measured whole', () {
-      BurnSource of(double kcal) =>
-          burn(health: {DayMetric.calories: kcal})!.source;
-      expect(of(.9 * atRest), BurnSource.fitbit);
-      expect(of(.9 * atRest - .01), BurnSource.estimate);
-    });
-
-    test('is doubted less without facts about the body', () {
-      double? of(double kcal) => burn(
-        health: {DayMetric.calories: kcal},
-        body: const BodyFacts(),
-      )?.kcal;
-      expect(of(800), 800);
-      expect(of(799), isNull);
-    });
-
-    test('can be low for today, by the hours so far less 4', () {
-      BurnSource of(double kcal, DateTime now) => burn(
-        day: today,
-        now: now,
-        health: {DayMetric.calories: kcal},
-      )!.source;
-      final noon = DateTime(2026, 1, 9, 12);
-      const least = .9 * atRest / 3; // Of 08:00.
-      expect(of(least + .01, noon), BurnSource.fitbit);
-      expect(of(least - .01, noon), BurnSource.estimate);
-      // Nothing can be too low this early.
-      expect(of(1, DateTime(2026, 1, 9, 4)), BurnSource.fitbit);
+    test('has the last word, however low or high it is', () {
+      for (final day in [yesterday, today]) {
+        for (final kcal in [1.0, 400.0, 9000.0]) {
+          for (final body in [facts, const BodyFacts()]) {
+            final b = burn(
+              day: day,
+              health: {DayMetric.calories: kcal},
+              body: body,
+            )!;
+            expect((b.kcal, b.source), (kcal, BurnSource.fitbit));
+          }
+        }
+      }
     });
 
     test('makes way for the estimate when it is no number above 0', () {

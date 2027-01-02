@@ -1199,6 +1199,45 @@ void main() {
     });
   });
 
+  test('calories that an earlier version counted twice are added up again '
+      'once', () async {
+    SourceRecord burned(String id, DateTime from, int hours, double kcal) =>
+        SourceRecord(
+          app: googleHealthApp,
+          id: id,
+          kind: HealthKind.calories,
+          start: from,
+          end: from.add(Duration(hours: hours)),
+          number: kcal,
+        );
+    source.put(burned('day', t(2, 0), 24, 2300));
+    source.put(burned('run', t(2, 18), 1, 600));
+    await connect();
+    await sync.run();
+    expect(await number(2, DayMetric.calories), 2300);
+
+    Future<void> asBefore() =>
+        (db.update(db.healthDays)
+              ..where((d) => d.metric.equalsValue(DayMetric.calories)))
+            .write(const HealthDaysCompanion(value: Value(2900)));
+    await asBefore();
+    await db
+        .into(db.settings)
+        .insertOnConflictUpdate(
+          const Setting(key: 'health_caught_up', value: '2'),
+        );
+    // Even if Health Connect has nothing to say.
+    source.availability = HealthAvailability.missing;
+    later(const Duration(hours: 1));
+    await sync.run();
+    expect(await number(2, DayMetric.calories), 2300);
+
+    await asBefore();
+    later(const Duration(hours: 1));
+    await sync.run();
+    expect(await number(2, DayMetric.calories), 2900);
+  });
+
   test('months of data that arrive at once are all read', () async {
     // Connected before Google Health was allowed to share.
     await connect();
