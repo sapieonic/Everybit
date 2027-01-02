@@ -1454,6 +1454,13 @@ void main() {
         'How many calories were in my dinner?',
         'Calories eaten today',
         'Did I eat more calories than I burned?',
+        'Did I eat more than I burned?',
+        'Did I burn more than I ate?',
+        'Did I burn more calories than I ate yesterday?',
+        'eaten vs burned',
+        'Net calories',
+        'Calories in yesterday',
+        'Calories left today',
         'How many calories do I eat a day?',
         'Calories in vs out',
         'calories in versus calories out this week',
@@ -1505,6 +1512,8 @@ void main() {
           ('What happens if I eat 500 calories a day?', 'offTopic'),
           ('I only ate 300 calories today', 'offTopic'),
           ('How many calories must I eat?', 'offTopic'),
+          ('How many calories in 2 rotis?', 'offTopic'),
+          ('How many calories are in a banana?', 'offTopic'),
           ('Did I eat too many calories?', 'judgement'),
           ('Is my calorie deficit good?', 'judgement'),
           ('Did I eat enough calories yesterday?', 'judgement'),
@@ -1517,6 +1526,15 @@ void main() {
         }
       },
     );
+
+    test('are not those of a stretch of time', () {
+      for (final q in [
+        'How many calories in a day?',
+        'calories in two weeks',
+      ]) {
+        expect(sortQuestion(q), isNot(QuestionKind.offTopic), reason: q);
+      }
+    });
 
     test('are answered from a tracker that the question names', () {
       for (final q in [

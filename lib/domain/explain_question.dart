@@ -98,7 +98,9 @@ QuestionKind sortQuestion(
   // Fitbit knows what you burned, and not what you ate. That is on a screen of
   // its own, unless you ask about one of your trackers.
   if (!named && eaten) return QuestionKind.app;
-  if (!named && _eaten.hasMatch(plain)) return QuestionKind.offTopic;
+  if (!named && (_eaten.hasMatch(plain) || asksAboutAFood(plain))) {
+    return QuestionKind.offTopic;
+  }
   if (!measured && !named && _howTo.hasMatch(plain)) {
     return QuestionKind.offTopic;
   }

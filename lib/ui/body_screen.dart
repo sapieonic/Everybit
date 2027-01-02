@@ -90,7 +90,8 @@ class _BodyScreenState extends ConsumerState<BodyScreen> {
         _Field.year,
         year - BodyFacts.highestAge.toDouble(),
         year - BodyFacts.lowestAge.toDouble(),
-        'Enter the year you were born, with four digits.',
+        'Enter the year you were born, with four digits. The estimate is for '
+        'ages from ${BodyFacts.lowestAge} to ${BodyFacts.highestAge}.',
       )?.toInt(),
       sex: _sex,
     );

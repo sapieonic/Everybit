@@ -12,6 +12,7 @@ import 'charts.dart';
 import 'common.dart';
 import 'day_line.dart' show wallOf;
 import 'energy_providers.dart';
+import 'form_errors.dart' show scrollTime;
 import 'providers.dart';
 import 'theme.dart';
 import 'tracker_icon.dart';
@@ -70,20 +71,34 @@ class CaloriesScreen extends ConsumerStatefulWidget {
 }
 
 class _CaloriesScreenState extends ConsumerState<CaloriesScreen> {
-  /// Null for the day on Today.
-  LocalDay? _day;
+  final _scroll = ScrollController();
 
   static const _days = 7;
+  static DaySpan _upTo(LocalDay day) => (from: day.addDays(1 - _days), to: day);
+
+  void _show(LocalDay day) => ref.read(caloriesDayProvider.notifier).show(day);
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final today = ref.watch(todayProvider);
-    final LocalDay shown = ref.watch(shownDayProvider);
-    final day = _day ?? shown;
-    final week = ref.watch(
-      energyProvider((from: day.addDays(1 - _days), to: day)),
-    );
+    final LocalDay day = ref.watch(caloriesDayProvider);
+    final week = ref.watch(energyProvider(_upTo(day)));
+    // So that the next one is there at once.
+    for (final d in [day.addDays(-1), if (day != today) day.addDays(1)]) {
+      loadAhead(ref, energyProvider(_upTo(d)));
+      loadAhead(ref, dayEntriesProvider(d));
+    }
     final tracker = ref.watch(foodTrackerProvider).value;
+    final others = [
+      for (final t in ref.watch(trackersProvider).value ?? const <Tracker>[])
+        if (canHoldFood(t) && t.id != tracker?.id) t,
+    ];
     final entries = ref.watch(dayEntriesProvider(day)).value;
     final food = [
       for (final e in entries ?? const <Entry>[])
@@ -97,13 +112,14 @@ class _CaloriesScreenState extends ConsumerState<CaloriesScreen> {
       ),
       body: SafeArea(
         child: ListView(
+          controller: _scroll,
           padding: const EdgeInsets.fromLTRB(sides, 4, sides, 24),
           children: [
             DayRow(
               label: dayNameAndDate(day, today),
               day: day,
               today: today,
-              onChanged: (d) => setState(() => _day = d),
+              onChanged: _show,
             ),
             const SizedBox(height: 4),
             if (week != null) ...[
@@ -128,6 +144,7 @@ class _CaloriesScreenState extends ConsumerState<CaloriesScreen> {
                 day == today ? 'Last $_days days' : '$_days days up to here',
                 detail: _average(week),
               ),
+              const _Legend(),
               RowsCard(
                 rows: [
                   for (final e in week.reversed)
@@ -135,7 +152,14 @@ class _CaloriesScreenState extends ConsumerState<CaloriesScreen> {
                       e,
                       today: today,
                       most: _most(week),
-                      onTap: () => setState(() => _day = e.day),
+                      onTap: () {
+                        _show(e.day);
+                        _scroll.animateTo(
+                          0,
+                          duration: scrollTime(context),
+                          curve: Curves.easeOut,
+                        );
+                      },
                     ),
                 ],
               ),
@@ -148,6 +172,22 @@ class _CaloriesScreenState extends ConsumerState<CaloriesScreen> {
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => context.open('/body'),
             ),
+            if (others.isNotEmpty) ...[
+              const SizedBox(height: TileGrid.gap),
+              Tile(
+                title: 'Where food is logged',
+                detail: switch (tracker) {
+                  null => 'Choose one of your trackers in kcal',
+                  final t => 'On ${nameInHistory(t)}',
+                },
+                leading: const Icon(Icons.swap_horiz_rounded),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => _choose([
+                  if (tracker != null && !tracker.hidden) tracker,
+                  ...others,
+                ], tracker),
+              ),
+            ],
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 14, 4, 0),
               child: Text(
@@ -161,6 +201,33 @@ class _CaloriesScreenState extends ConsumerState<CaloriesScreen> {
         ),
       ),
     );
+  }
+
+  Future<void> _choose(List<Tracker> trackers, Tracker? now) async {
+    final chosen = await showDialog<Tracker>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Where food is logged'),
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+            child: Text('Calories then counts only what is on that tracker.'),
+          ),
+          for (final t in trackers)
+            DialogChoice(
+              onPressed: () => Navigator.pop(context, t),
+              child: Text(t.id == now?.id ? '${t.name} (now)' : t.name),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || chosen.id == now?.id || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final store = ref.read(energyStoreProvider);
+    final undo = await trySaving(messenger, () => store.useForFood(chosen));
+    if (undo != null) {
+      showMessage(messenger, 'Food is logged on ${chosen.name}', undo: undo);
+    }
   }
 
   /// Now, or the same time of day on an older day.
@@ -185,8 +252,20 @@ class _CaloriesScreenState extends ConsumerState<CaloriesScreen> {
         final a =>
           'On ${a.days} days with both numbers, you ate '
               '${formatKcal(a.eaten)} a day on average: '
-              '${lessOrMore(a.difference)}.',
+              '${lessOrMore(a.difference)}.'
+              '${_estimates(days)}',
       };
+
+  /// So that an average of estimates doesn't look measured.
+  static String _estimates(List<EnergyDay> days) {
+    final n = days
+        .where(
+          (d) =>
+              d.difference != null && d.burned!.source == BurnSource.estimate,
+        )
+        .length;
+    return n == 0 ? '' : ' On $n of them, what you burned is an estimate.';
+  }
 }
 
 Color _eatenColour(BuildContext context) =>
@@ -256,7 +335,7 @@ class _FoodRow extends StatelessWidget {
       button: true,
       hint: 'Edit',
       child: InkWell(
-        onTap: () => context.open('/entry/${entry.id}'),
+        onTap: () => context.open('/meal/${entry.id}'),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(
@@ -286,6 +365,42 @@ class _FoodRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Which of the two thin bars is which.
+class _Legend extends StatelessWidget {
+  const _Legend();
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Wrap(
+        spacing: 16,
+        children: [
+          for (final (name, colour) in [
+            ('Eaten, above', _eatenColour(context)),
+            ('Burned, below', _burnedColour(context)),
+          ])
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 18,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: colour,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(name, style: Theme.of(context).textTheme.bodySmall),
+              ],
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// One day of the week, with a thin bar for each number.
@@ -319,6 +434,7 @@ class _DayRow extends StatelessWidget {
     );
     String amount(double? v) =>
         v == null ? '–' : formatNumber(v.roundToDouble());
+    final about = e.burned?.source == BurnSource.estimate ? 'about ' : '';
     final name = e.day == today
         ? 'Today, so far'
         : DateFormat('EEE d MMM').format(e.day.date);
@@ -342,14 +458,14 @@ class _DayRow extends StatelessWidget {
                     Text(name, style: text.bodyLarge),
                     Text(
                       '${amount(e.eaten)} eaten, '
-                      '${amount(e.burned?.kcal)} burned',
+                      '$about${amount(e.burned?.kcal)} burned',
                       semanticsLabel: [
                         e.eaten == null
                             ? 'no food logged'
                             : '${amount(e.eaten)} eaten',
                         e.burned == null
                             ? 'burned unknown'
-                            : '${amount(e.burned!.kcal)} burned',
+                            : '$about${amount(e.burned!.kcal)} burned',
                       ].join(', '),
                       style: text.bodySmall,
                     ),

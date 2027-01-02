@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:everybit/platform/food_photo.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 // These two come along with image_picker, for which they stand in here.
 import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart';
@@ -14,6 +15,30 @@ import 'package:path/path.dart' as p;
 /// A photo of food gets to the AI without where and when it was taken, and
 /// leaves nothing behind on the phone.
 void main() {
+  test('a photo that lay on its side is turned, and keeps no note of it', () {
+    // Red on the left, blue on the right.
+    final lying = img.Image(width: 32, height: 16);
+    for (final p in lying) {
+      p.setRgb(p.x < 16 ? 250 : 0, 0, p.x < 16 ? 0 : 250);
+    }
+    lying.exif.imageIfd.orientation = 6; // A quarter turn to the right.
+    final raw = withoutDetails(img.encodeJpg(lying));
+    final photo = upright(raw);
+    expect(photo.mime, 'image/jpeg');
+    final seen = img.decodeJpg(photo.bytes)!;
+    expect((seen.width, seen.height), (16, 32));
+    expect(seen.exif.imageIfd.hasOrientation, isFalse);
+    expect(seen.getPixel(8, 2).r, greaterThan(200));
+    expect(seen.getPixel(8, 29).b, greaterThan(200));
+    // Nothing to turn, or nothing that can be read: as it was.
+    expect(upright(photo), same(photo));
+    final odd = FoodPhoto(
+      _bytes([_soi, _turned(6), _size, _scan, _eoi]),
+      'image/jpeg',
+    );
+    expect(upright(odd), same(odd));
+  });
+
   final unreadable = throwsA(
     isA<PhotoException>().having(
       (e) => e.problem,

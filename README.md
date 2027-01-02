@@ -1,6 +1,6 @@
 # Everybit
 
-One private place to track whatever you choose about your health. Android first, built with Flutter. What you enter and what it reads stays on the phone: no server and no login. It goes online for one thing only: when you ask it to estimate the calories of food, it sends the photo and the words you typed for that to an AI service.
+One private place to track whatever you choose about your health. Android first, built with Flutter. What you enter and what it reads stays on the phone: no server and no login. It goes online for one thing only: to estimate the calories of food, it sends the photo and the words you typed for that to an AI service, if you build the app with one.
 
 The full plan is in [plan/index.html](plan/index.html). All of its steps are built:
 
@@ -15,7 +15,7 @@ The full plan is in [plan/index.html](plan/index.html). All of its steps are bui
 ### Where the app differs from the plan
 
 - The plan let the AI put a trend into words. Everybit writes every sentence itself, and the AI may only choose the topic, because it could get numbers wrong. See Explain above.
-- The plan had no internet permission at all. Everybit now has it, for the calories of food and nothing else, and only when you tap "Estimate calories". Google's library for the AI on the phone still can't send its reports: the app is built without the parts for that. See "How it fits together".
+- The plan had no internet permission at all. Everybit now has it, for the calories of food and nothing else, and only when you take a photo of it there or tap "Estimate calories". Google's library for the AI on the phone still can't send its reports: the app is built without the parts for that. See "How it fits together".
 - Calories aren't in the plan.
 - There is one score of your own, for sleep and recovery together, instead of two.
 - The first trackers are Water, Coffee, Meals and Mood. The plan drew Meal, Drink, Mood, Stomach and Note. You can add any of those yourself.
@@ -77,8 +77,8 @@ Always use the `--split-per-abi` files. Android treats the combined file as an o
 
 It works with any service that understands OpenAI's chat completions. Copy `ai.example.json` to `ai.json`, which git ignores, and fill it in:
 
-- `AI_BASE_URL`: the address up to and with `/v1`, such as `https://api.openai.com/v1`. It has to be https.
-- `AI_API_KEY`: your key.
+- `AI_BASE_URL`: the address up to and with `/v1`, such as `https://api.openai.com/v1`. For Gemini it ends in `/v1beta/openai`, and for Azure in `/openai/v1`. It has to be https, and can't have a `?` in it. Only a debug build also takes `http` for a service on your own computer: `localhost`, `127.0.0.1`, or `10.0.2.2` from the emulator.
+- `AI_API_KEY`: your key. For a service without one, any word will do.
 - `AI_MODEL`: a model that can see pictures.
 
 Then build with it:
@@ -87,7 +87,7 @@ Then build with it:
 flutter build apk --release --split-per-abi --dart-define-from-file=ai.json
 ```
 
-Without the file, or with one of the three empty, the app works and shows nothing of the AI. You then enter calories yourself.
+`flutter run` takes the same `--dart-define-from-file=ai.json`. Without it, the app works and shows nothing of the AI. You then enter calories yourself. When the file is there but can't be used, as with a typing mistake in the address, "Log food" says what is wrong.
 
 **The key is inside the APK**, and whoever has that file can read it out. So set a spending limit at the service, and don't share that APK. To share the app, put a small server of your own in between, which holds the key and passes the questions on. `AI_BASE_URL` is then the address of that server.
 
@@ -148,13 +148,14 @@ cd android && ./gradlew :app:testDebugUnitTest
 
 ## Calories
 
-- Food is logged on an ordinary tracker in kcal, called Food, so usuals, undo, backups, Week, Month, Trends and the widget work with it. A meal is one entry, with what was in it as its note. The tracker is made with the first food, unless you have one that is clearly meant for it. A line in the Preferences table says which one it is, so you can rename it (`lib/data/energy_store.dart`).
+- Food is logged on an ordinary tracker in kcal, called Food, so usuals, undo, backups, Week, Month, Trends and the widget work with it. A meal is one entry, with what was in it as its note. The tracker is made with the first food, unless you have one that is clearly meant for it. A line in the Preferences table says which one it is, so you can rename it (`lib/data/energy_store.dart`). With more trackers in kcal, the Calories screen lets you choose. If you delete it, what is on it still counts, and your next meal brings it back.
+- A meal opens in the same form again, with each food on its own line, which is read back from the note. When you change "2 pieces" into "3 pieces", the calories go along, until you type them yourself.
 - `lib/domain/energy.dart` holds the sums. Food counts from 04:00 to 04:00, as everything you log does, and what you burned from midnight to midnight, as in Google Health. Only the hours between midnight and 04:00 fall on another side. You burn about the same in them every night, so the two totals can be compared as they are.
-- The Fitbit's number is all you burned, rest included, so workouts are never added to it. When it is clearly less than your body needs at rest, the Fitbit missed a part of the day, and the estimate takes its place. That takes your height, year of birth and weight.
-- The estimate is what a body needs at rest (the formula of Mifflin and St Jeor) × 1.2 for a day of sitting and standing, plus walking by your steps, plus the workouts that steps don't show, such as cycling, or show as if you had walked, such as running. Your height, year of birth and sex are under "Your body" on the Calories screen, in the Preferences table. The weight comes from your scales, or from there without any. Without these, a day without a Fitbit number shows nothing burned.
-- Today gets no "more" or "less", as it isn't over. Days without food are left out of the average and never counted as 0. Everybit sets no goal here, and doesn't say what you should eat.
-- The AI is asked only when you tap "Estimate calories". `lib/domain/food_estimate.dart` holds all it is told, and how its reply is read. It gets the photo and the words you typed there, and nothing else from the app. Every estimate lands in the form, where you can correct it before you save it.
-- A photo is made smaller, to at most 1024 pixels. Where and when it was taken, and all else the phone wrote into it, is taken out. Everybit keeps no photo (`lib/platform/food_photo.dart`). What the service does with it is up to the service.
+- The Fitbit's number is all you burned, rest included, so workouts are never added to it. When it is clearly less than your body needs at rest, the Fitbit missed a part of the day, and the estimate takes its place. That takes your height, year of birth and weight. Without them, less than 800 kcal in a whole day shows as nothing. For today, this goes by the hours so far, and the Fitbit may be 4 hours behind.
+- The estimate is what a body needs at rest (the formula of Mifflin and St Jeor) × 1.2 for a day of sitting and standing, plus walking by your steps, plus the workouts that steps don't show, such as cycling, or show as if you had walked on level ground, such as running and hiking. Your height, year of birth and sex are under "Your body" on the Calories screen, in the Preferences table. The weight comes from your scales. The one under "Your body" counts without scales, or when they are silent for more than 180 days. Without these, a day without a Fitbit number shows nothing burned.
+- Today gets no "more" or "less", as it isn't over. Days without food are left out of the average and never counted as 0. Everybit sets no goal here, and doesn't say what you should eat. Wherever a number of what you burned is an estimate, the screen says so.
+- The AI is asked when you take or choose a photo of your food, and when you tap "Estimate calories". `lib/domain/food_estimate.dart` holds all it is told, and how its reply is read. It gets the photo and the words you typed there, and nothing else from the app. Every estimate lands in the form, where you can correct it before you save it. A second estimate never replaces what you corrected, or another plate, without asking.
+- A photo is made smaller, to at most 1024 pixels, and turned upright. Where and when it was taken, and all else the phone wrote into it, is taken out. Everybit keeps no photo (`lib/platform/food_photo.dart`). If Android closes the app behind the camera, the photo waits until you go on with the unfinished form on Today, and is deleted after a day. What the service does with it is up to the service.
 - Before the first time, the app asks whether you agree, and names the service. The answer is kept for that address in the Settings table, which isn't in the backup. Another address, or a restored backup on a new phone, asks again.
 - The camera and the photo picker are the phone's own, so the app needs no permission for them. Don't add `CAMERA` to the manifest: then Android would ask for it.
 

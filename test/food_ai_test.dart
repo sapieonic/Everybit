@@ -94,6 +94,20 @@ void main() {
       expect(ready('https://a.org', model: ' '), isFalse);
     });
 
+    test('say so when they were given and can’t be used', () {
+      expect(at('https://a.org/v1').trouble, isNull);
+      expect(at('https://a.org/v1', key: '', model: '').trouble, isNull);
+      for (final s in [
+        at('http://192.168.1.5:11434/v1'),
+        at('https://a.org/v1?api-version=1'),
+        at('https://a.org/v1', key: ''),
+        at('https://a.org/v1', model: ''),
+      ]) {
+        expect(s.trouble, contains('can’t be used'));
+        expect(s.trouble, isNot(contains(key)));
+      }
+    });
+
     test('name who gets what you send', () {
       expect(
         OpenAiFoodAi(at('https://api.openai.com/v1')).host, //
@@ -119,7 +133,7 @@ void main() {
       expect(example['AI_API_KEY'], '');
       expect(
         File('.gitignore').readAsLinesSync(),
-        anyOf(contains('/ai.json'), contains('ai.json')),
+        containsAll(['/ai*.json', '!/ai.example.json']),
       );
     });
   });
@@ -227,7 +241,6 @@ void main() {
         'hello',
         '[]',
         '{"choices":[]}',
-        '{"error":{"message":"$key"}}',
         answer(null),
         answer(5),
         answer('No food here.'),
@@ -267,7 +280,10 @@ void main() {
       (402, FoodAiProblem.busy),
       (403, FoodAiProblem.setup),
       (404, FoodAiProblem.setup),
-      (413, FoodAiProblem.failed),
+      (408, FoodAiProblem.busy),
+      (413, FoodAiProblem.declined),
+      (418, FoodAiProblem.failed),
+      (422, FoodAiProblem.setup),
       (429, FoodAiProblem.busy),
       (500, FoodAiProblem.busy),
       (503, FoodAiProblem.busy),
@@ -281,6 +297,44 @@ void main() {
         );
       });
     }
+
+    test('that is an error is told from one you can change', () async {
+      for (final (status, body, problem) in [
+        (400, '{"error":{"code":"content_filter"}}', FoodAiProblem.declined),
+        (
+          400,
+          '{"error":{"code":null,"type":"invalid_image_format"}}',
+          FoodAiProblem.declined,
+        ),
+        (
+          400,
+          // Only the codes count, and not what it says.
+          '{"error":{"code":"model_not_found","message":"no image"}}',
+          FoodAiProblem.setup,
+        ),
+        (200, '{"error":{"code":429}}', FoodAiProblem.busy),
+        (200, '{"error":{"code":"401"}}', FoodAiProblem.setup),
+        (200, '{"error":{"message":"$key"}}', FoodAiProblem.failed),
+        (200, '{"error":{"code":200}}', FoodAiProblem.failed),
+        (
+          200,
+          '{"choices":[{"message":{"content":null,"refusal":"No."}}]}',
+          FoodAiProblem.declined,
+        ),
+        (
+          200,
+          '{"choices":[{"finish_reason":"content_filter","message":{}}]}',
+          FoodAiProblem.declined,
+        ),
+      ]) {
+        await expectLater(
+          OpenAiFoodAi(at(await say(body, status: status)))
+              .estimate(photo: photo),
+          fails(problem),
+          reason: body,
+        );
+      }
+    });
 
     test('that sends you elsewhere isn’t followed', () async {
       var elsewhere = 0;
@@ -354,7 +408,7 @@ void main() {
           at('http://127.0.0.1:${silent.port}'),
           timeout: short,
         ).estimate(words: 'dal'),
-        fails(FoodAiProblem.offline),
+        fails(FoodAiProblem.slow),
       );
     });
   });

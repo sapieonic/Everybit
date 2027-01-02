@@ -128,7 +128,8 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
         if (q.tracker.type == TrackerType.amount) q.tracker.id: q,
     };
     // Above your trackers once you use it. Until then it is out of their way.
-    final logsFood = ref.watch(foodTrackerProvider).value != null;
+    final food = ref.watch(foodTrackerProvider).value;
+    final logsFood = food != null && !food.hidden;
     const gap = SizedBox(height: TileGrid.gap);
     return ListView(
       padding: _padding,
@@ -189,8 +190,10 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
                 last: isToday && s.isEmpty && showsLatest(s.tracker)
                     ? ref.watch(lastEntryProvider(s.tracker.id)).value
                     : null,
-                onTap: () =>
-                    context.open('/log/${s.tracker.id}', extra: shownMoment),
+                onTap: () => context.open(
+                  s.tracker.id == food?.id ? '/food' : '/log/${s.tracker.id}',
+                  extra: shownMoment,
+                ),
                 usual: usual[s.tracker.id],
                 onUsual: () => log(usual[s.tracker.id]!, shownMoment),
               ),
@@ -202,7 +205,8 @@ class _DayViewState extends ConsumerState<_DayView> with QuickLog {
           RowsCard(
             rows: [
               for (final e in entries.reversed)
-                if (byId[e.trackerId] case final t?) _EntryRow(t, e),
+                if (byId[e.trackerId] case final t?)
+                  _EntryRow(t, e, isFood: t.id == food?.id),
             ],
           ),
         ],
@@ -284,9 +288,12 @@ String _syncedText(BuildContext context, DateTime at, DateTime now) {
 }
 
 class _EntryRow extends StatelessWidget {
-  const _EntryRow(this.tracker, this.entry);
+  const _EntryRow(this.tracker, this.entry, {required this.isFood});
   final Tracker tracker;
   final Entry entry;
+
+  /// Whether it is a meal, which has a form of its own. That one has no tags.
+  final bool isFood;
 
   @override
   Widget build(BuildContext context) {
@@ -312,7 +319,11 @@ class _EntryRow extends StatelessWidget {
       button: true,
       hint: 'Edit',
       child: InkWell(
-        onTap: () => context.open('/entry/${entry.id}'),
+        onTap: () => context.open(
+          isFood && entry.tags.isEmpty
+              ? '/meal/${entry.id}'
+              : '/entry/${entry.id}',
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
           child: Row(

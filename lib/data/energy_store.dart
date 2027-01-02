@@ -31,23 +31,51 @@ class EnergyStore {
   ];
   static const _newNames = ['Food', 'Calories eaten', 'Food (kcal)'];
 
-  /// The tracker that food goes to. Null until the first food is logged, while
-  /// it is deleted, or when it no longer counts kcal.
+  /// The tracker that food goes to, or null when there is none yet. It can be
+  /// one that you deleted, as what you logged on it still counts.
   Stream<Tracker?> watchFoodTracker() =>
-      _saved().watchSingleOrNull().map(_ifUsable).distinct();
+      _withSaved().watch().map(_pick).distinct();
+  Future<Tracker?> foodTracker() async => _pick(await _withSaved().get());
 
-  Selectable<Tracker> _saved() =>
-      (_db.select(_db.preferences).join([
-        innerJoin(
-          _db.trackers,
-          _db.trackers.id.equalsExp(_db.preferences.value),
+  /// All trackers, each with the ID of the one in use.
+  Selectable<(Tracker, String?)> _withSaved() =>
+      (_db.select(_db.trackers).join([
+        leftOuterJoin(
+          _db.preferences,
+          _db.preferences.key.equals(foodTrackerKey),
         ),
-      ])..where(_db.preferences.key.equals(foodTrackerKey))).map(
-        (r) => r.readTable(_db.trackers),
+      ])..orderBy([OrderingTerm(expression: _db.trackers.sortOrder)])).map(
+        (r) => (
+          r.readTable(_db.trackers),
+          r.readTableOrNull(_db.preferences)?.value,
+        ),
       );
 
-  static Tracker? _ifUsable(Tracker? t) =>
-      t != null && canHoldFood(t) ? t : null;
+  /// The one in use, else one of yours that is clearly meant for food.
+  static Tracker? _pick(List<(Tracker, String?)> rows) {
+    Tracker? deleted;
+    for (final (t, saved) in rows) {
+      if (t.id != saved || !countsKcal(t)) continue;
+      if (!t.hidden) return t;
+      deleted = t;
+    }
+    for (final name in _alreadyFood) {
+      for (final (t, _) in rows) {
+        // On one where the latest entry counts, meals would not add up.
+        if (t.name.toLowerCase() == name && canHoldFood(t) && !showsLatest(t)) {
+          return t;
+        }
+      }
+    }
+    return deleted;
+  }
+
+  /// Has food go to [t] from now on, and counts what is on it already.
+  Future<Undoable> useForFood(Tracker t) => _db.transaction(() async {
+    final before = await _preference();
+    await _setPreference(t.id);
+    return Undoable(() => _putBack(before));
+  });
 
   /// Logs a meal as one entry, making the tracker if need be, and keeps it as a
   /// usual when it gets a [usualName]. All or nothing, with one Undo for all.
@@ -57,15 +85,9 @@ class EnergyStore {
     required List<FoodItem> items,
     String? usualName,
   }) => _db.transaction(() async {
-    Never bad(String m) => throw InvalidValue(m, field: InputField.value);
-    if (items.any((i) => !i.kcal.isFinite || i.kcal < 0)) {
-      bad('Enter the calories of each food as a number, such as 250.');
-    }
-    final total = totalOf(items);
-    if (total == 0) bad('Add what you ate, with its calories.');
-
+    final total = _checked(items);
     final before = await _preference();
-    final (:tracker, :isNew) = await _forFood();
+    final (:tracker, :isNew, :hideAgain) = await _forFood();
     late final Entry entry;
     final saved = await repo.withUsual(
       () async {
@@ -88,29 +110,72 @@ class EnergyStore {
         () => _db.transaction(() async {
           await saved.undo();
           if (isNew) await _removeUnused(tracker, before);
+          await hideAgain?.undo();
         }),
       ),
     );
   });
 
-  /// The tracker for food: the one in use, else one of yours that is clearly
-  /// meant for it, else a new one.
-  Future<({Tracker tracker, bool isNew})> _forFood() async {
-    final saved = _ifUsable(await _saved().getSingleOrNull());
-    if (saved != null) return (tracker: saved, isNew: false);
+  /// What [items] come to. Throws for what can't be saved.
+  static double _checked(List<FoodItem> items) {
+    Never bad(String m) => throw InvalidValue(m, field: InputField.value);
+    for (final i in items) {
+      final kcal = i.kcal;
+      if (kcal == null || !kcal.isFinite || kcal < 0) {
+        bad('Enter the calories of each food as a number, such as 250.');
+      }
+    }
+    final total = totalOf(items);
+    if (total == 0) bad('Add what you ate, with its calories.');
+    return total;
+  }
+
+  /// Changes a meal that was saved before.
+  Future<Undoable> editFood(
+    Entry old, {
+    required Moment at,
+    required List<FoodItem> items,
+    String? usualName,
+  }) => _db.transaction(() async {
+    final total = _checked(items);
+    final tracker = await repo.tracker(old.trackerId);
+    if (tracker == null) throw InvalidValue('This entry is no longer here.');
+    final note = noteOf(items);
+    return repo.withUsual(
+      () => repo.editEntry(
+        old,
+        tracker,
+        at: at,
+        number: total,
+        // Your own words keep their lines when you only change a number.
+        note: note == noteOf(itemsOf(old.note, old.number)) ? old.note : note,
+        tags: old.tags,
+      ),
+      () async => usualName == null
+          ? null
+          : await repo.addUsual(tracker, label: usualName, number: total),
+    );
+  });
+
+  /// The tracker for food, brought back if you had deleted it, or a new one.
+  Future<({Tracker tracker, bool isNew, Undoable? hideAgain})>
+  _forFood() async {
+    final found = await foodTracker();
+    if (found != null) {
+      final undo = found.hidden ? await repo.bringBackTracker(found) : null;
+      await _setPreference(found.id);
+      return (
+        tracker: found.copyWith(hidden: false),
+        isNew: false,
+        hideAgain: undo,
+      );
+    }
     final inUse = {
       for (final t in await repo.trackers())
-        if (!t.hidden) t.name.toLowerCase(): t,
+        if (!t.hidden) t.name.toLowerCase(),
     };
-    for (final name in _alreadyFood) {
-      final t = inUse[name];
-      // On one where the latest entry counts, meals would not add up.
-      if (t == null || !canHoldFood(t) || showsLatest(t)) continue;
-      await _setPreference(t.id);
-      return (tracker: t, isNew: false);
-    }
     for (final name in _newNames) {
-      if (inUse.containsKey(name.toLowerCase())) continue;
+      if (inUse.contains(name.toLowerCase())) continue;
       final t = await repo.createTracker(
         TrackerDraft(
           name: name,
@@ -121,7 +186,7 @@ class EnergyStore {
         ),
       );
       await _setPreference(t.id);
-      return (tracker: t, isNew: true);
+      return (tracker: t, isNew: true, hideAgain: null);
     }
     throw InvalidValue(
       'You already have trackers called ${_newNames.join(', ')}, and none of '
@@ -143,13 +208,14 @@ class EnergyStore {
       return;
     }
     await repo.deleteTracker(now);
-    if (before == null) {
-      await (_db.delete(
-        _db.preferences,
-      )..where((p) => p.key.equals(foodTrackerKey))).go();
-    } else {
-      await _setPreference(before);
-    }
+    await _putBack(before);
+  }
+
+  Future<void> _putBack(String? before) async {
+    if (before != null) return _setPreference(before);
+    await (_db.delete(
+      _db.preferences,
+    )..where((p) => p.key.equals(foodTrackerKey))).go();
   }
 
   Future<String?> _preference() async => (await (_db.select(

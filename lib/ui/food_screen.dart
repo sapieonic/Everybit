@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../data/database.dart';
 import '../domain/day.dart';
+import '../domain/energy.dart';
 import '../domain/food_estimate.dart';
 import '../domain/summary.dart';
 import '../platform/food_ai.dart';
@@ -10,18 +14,22 @@ import '../platform/food_photo.dart';
 import 'calories_screen.dart' show formatKcal;
 import 'common.dart';
 import 'energy_providers.dart';
+import 'day_line.dart';
+import 'form_draft.dart';
 import 'form_errors.dart';
 import 'providers.dart';
 import 'theme.dart';
 
-/// Logs a meal with its calories. You write them yourself, or have the AI
-/// estimate them from a photo or from your words, and correct what it says.
-/// Nothing is sent until you tap the button for it.
+/// Logs a meal with its calories, or changes one. You write them yourself, or
+/// have the AI estimate them from a photo or from your words, and correct what
+/// it says. Nothing is sent before you have agreed to that.
 class FoodScreen extends ConsumerStatefulWidget {
-  const FoodScreen({super.key, this.at});
+  const FoodScreen.add({super.key, this.at}) : entryId = null;
+  const FoodScreen.edit({super.key, required String this.entryId}) : at = null;
 
   /// Null means now.
   final Moment? at;
+  final String? entryId;
 
   @override
   ConsumerState<FoodScreen> createState() => _FoodScreenState();
@@ -29,23 +37,71 @@ class FoodScreen extends ConsumerStatefulWidget {
 
 /// One thing you ate, as it stands in the form.
 class _Row {
-  _Row({FoodItem? item})
-    : isEstimate = item != null,
-      name = TextEditingController(text: item?.name),
-      portion = TextEditingController(text: item?.portion),
+  _Row({this.was, this.isEstimate = false, this.photo})
+    : name = TextEditingController(text: was?.name),
+      portion = TextEditingController(text: was?.portion),
       kcal = TextEditingController(
-        text: item == null ? '' : plainNumber(item.kcal.roundToDouble()),
+        text: was?.kcal == null ? '' : plainNumber(was!.kcal!),
       );
 
-  /// From the AI. The next estimate takes its place.
+  /// As it was filled in. Null for one you add yourself.
+  final FoodItem? was;
+
+  /// From the AI, and from which photo. Null for your words.
   final bool isEstimate;
+  final FoodPhoto? photo;
+
+  /// Whether you have changed anything, or it is yours altogether.
+  bool isCorrected = false;
+  bool _ownKcal = false;
+
   final TextEditingController name, portion, kcal;
   final kcalFocus = FocusNode();
   String? problem;
 
   late final all = [name, portion, kcal];
   bool get isBlank => all.every((c) => c.text.trim().isEmpty);
-  double? get amount => parseNumber(kcal.text, decimals: 0);
+  double? get amount => parseNumber(kcal.text, was: was?.kcal, decimals: 0);
+
+  /// Three pieces have half as much again as two. Not once you have given the
+  /// calories yourself.
+  void followPortion() {
+    final (base, was) = (this.was?.kcal, this.was?.portion);
+    if (_ownKcal || base == null || was == null) return;
+    final ratio = portionRatio(was, portion.text);
+    if (ratio == null) return;
+    kcal.text = plainNumber(ratio == 1 ? base : (base * ratio).roundToDouble());
+  }
+
+  Map<String, Object?> toJson() => {
+    'name': name.text,
+    'portion': portion.text,
+    'kcal': kcal.text,
+    'estimate': isEstimate,
+    'corrected': isCorrected,
+    if (was case final w?) 'was': [w.name, w.portion, w.kcal],
+    'own_kcal': _ownKcal,
+  };
+
+  factory _Row.fromJson(Map<String, Object?> json) {
+    final row = _Row(
+      was: switch (json['was']) {
+        [final String name, final String portion, final num? kcal] => FoodItem(
+          name: name,
+          portion: portion,
+          kcal: kcal?.toDouble(),
+        ),
+        _ => null,
+      },
+      isEstimate: json['estimate']! as bool,
+    );
+    row.name.text = json['name']! as String;
+    row.portion.text = json['portion']! as String;
+    row.kcal.text = json['kcal']! as String;
+    row.isCorrected = json['corrected']! as bool;
+    row._ownKcal = json['own_kcal']! as bool;
+    return row;
+  }
 
   void dispose() {
     for (final c in all) {
@@ -55,43 +111,152 @@ class _Row {
   }
 }
 
-class _FoodScreenState extends ConsumerState<FoodScreen> {
+class _FoodScreenState extends ConsumerState<FoodScreen> with KeepsDraft {
   final _words = TextEditingController();
   final _usualName = TextEditingController();
   final _usualKey = GlobalKey();
   final _itemsKey = GlobalKey();
+  final _whenKey = GlobalKey();
   final _rows = <_Row>[];
-  late final FoodAi? _ai = ref.read(foodAiProvider);
+  // To change a meal, you only need what is in it.
+  late final FoodAi? _ai = widget.entryId == null
+      ? ref.read(foodAiProvider)
+      : null;
+  Entry? _old;
   FoodPhoto? _photo;
   String? _remark;
   String? _aiProblem;
+  String? _usualProblem;
   Moment? _chosen;
   bool _asUsual = false;
+  bool _picking = false;
   bool _asking = false;
   bool _estimating = false;
   bool _busy = false;
+  bool _missing = false;
+  bool _restored = false;
+
+  /// What the form began with. Null while it loads.
+  String? _start;
 
   DateTime get _now => ref.read(nowProvider)();
   Moment get _moment => _chosen ?? Moment.fromLocal(_now);
 
   double get _total => _rows.fold(0, (sum, r) => sum + (r.amount ?? 0));
 
+  Map<String, Object?> get _fields => {
+    'words': _words.text,
+    'rows': [
+      for (final r in _rows)
+        if (!r.isBlank) r.toJson(),
+    ],
+    'remark': _remark,
+    'at': _chosen?.utc.millisecondsSinceEpoch,
+    'offset': _chosen?.offset.inMinutes,
+    'as_usual': _asUsual,
+    'usual_name': _usualName.text,
+  };
+
   bool get _changed =>
-      _photo != null ||
-      _words.text.trim().isNotEmpty ||
-      _rows.any((r) => !r.isBlank);
+      _start != null && (_photo != null || jsonEncode(_fields) != _start);
 
   @override
   void initState() {
     super.initState();
-    _chosen = widget.at;
-    if (_ai == null) {
-      _rows.add(_Row());
+    _load();
+  }
+
+  Future<void> _load() async {
+    final id = widget.entryId;
+    final old = id == null
+        ? null
+        : await ref.read(repositoryProvider).entry(id);
+    final draft = await takeDraft();
+    if (!mounted) return;
+    if (id != null && old == null) return setState(() => _missing = true);
+    setState(() {
+      _old = old;
+      _fresh();
+      _start = jsonEncode(_fields);
+      if (draft != null) _restore(draft);
+    });
+    if (_ai == null) return;
+    // Android may have closed the app while the camera was open. Without a form
+    // that waits for it, a photo is from another meal.
+    final photo = ref.read(foodCameraProvider).lost();
+    if (draft?['camera'] == true) {
+      await _pick(() => photo);
     } else {
-      // Android may have closed the app while the camera was open.
-      _pick((camera) => camera.lost());
+      await photo.then((_) {}, onError: (_) {});
     }
   }
+
+  /// Fills in what the form begins with.
+  void _fresh() {
+    _clearRows();
+    _words.clear();
+    _usualName.clear();
+    _photo = _remark = _aiProblem = _usualProblem = null;
+    _asUsual = false;
+    final old = _old;
+    _chosen = old == null ? widget.at : momentOf(old);
+    if (old != null) {
+      for (final item in itemsOf(old.note, old.number)) {
+        _rows.add(_Row(was: item));
+      }
+    } else if (_ai == null) {
+      _rows.add(_Row());
+    }
+  }
+
+  void _clearRows() {
+    for (final r in [..._rows]) {
+      _drop(r);
+    }
+  }
+
+  @override
+  String get draftPath =>
+      widget.entryId == null ? '/food' : '/meal/${widget.entryId}';
+
+  @override
+  String get draftTitle => 'Food';
+
+  @override
+  Map<String, Object?>? get draft {
+    if (_start == null || _busy || !(_changed || _picking)) return null;
+    // "Now" is the time you were logging, not the time you come back.
+    final at = _moment;
+    return {
+      ..._fields,
+      'at': at.utc.millisecondsSinceEpoch,
+      'offset': at.offset.inMinutes,
+      // The photo itself is never kept.
+      'camera': _picking,
+    };
+  }
+
+  void _restore(Map<String, Object?> draft) {
+    _clearRows();
+    _words.text = draft['words']! as String;
+    for (final r in draft['rows']! as List) {
+      _rows.add(_Row.fromJson((r as Map).cast()));
+    }
+    if (_rows.isEmpty && _ai == null) _rows.add(_Row());
+    _remark = draft['remark'] as String?;
+    _chosen = Moment(
+      DateTime.fromMillisecondsSinceEpoch(draft['at']! as int, isUtc: true),
+      Duration(minutes: draft['offset']! as int),
+    );
+    _asUsual = draft['as_usual']! as bool;
+    _usualName.text = draft['usual_name']! as String;
+    _restored = true;
+  }
+
+  void _startOver() => setState(() {
+    _restored = false;
+    _fresh();
+  });
 
   @override
   void dispose() {
@@ -104,16 +269,20 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
     super.dispose();
   }
 
-  Future<void> _pick(Future<FoodPhoto?> Function(FoodCamera) how) async {
+  /// Whether there is a photo now.
+  Future<bool> _pick(Future<FoodPhoto?> Function() how) async {
+    if (_picking) return false;
+    _picking = true;
     try {
-      final photo = await how(ref.read(foodCameraProvider));
-      if (photo == null || !mounted) return;
+      final photo = await how();
+      if (photo == null || !mounted) return false;
       setState(() {
         _photo = photo;
         _aiProblem = null;
       });
+      return true;
     } on PhotoException catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(
         () => _aiProblem = switch (e.problem) {
           PhotoProblem.noCamera =>
@@ -123,7 +292,15 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
             'That picture can’t be read. Try another one.',
         },
       );
+      return false;
+    } finally {
+      _picking = false;
     }
+  }
+
+  /// A photo goes to the AI as soon as there is one.
+  Future<void> _pickAndEstimate(Future<FoodPhoto?> Function() how) async {
+    if (await _pick(how) && mounted) await _estimate();
   }
 
   /// Asks once for each service, before anything goes there.
@@ -142,7 +319,8 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
           'and not where or when the photo was taken.\n\n'
           'Everybit doesn’t keep the photo. What the service does with it is '
           'up to its own rules.\n\n'
-          'This goes for each time you tap “Estimate calories” from now on.',
+          'From now on, this happens as soon as you take or choose a photo '
+          'here, and each time you tap “Estimate calories”.',
         ),
         actions: [
           TextButton(
@@ -190,25 +368,77 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
     setState(() {
       _estimating = false;
       _aiProblem = problem;
-      if (estimate == null) return;
-      if (estimate.items.isEmpty) {
+      if (estimate != null && estimate.items.isEmpty) {
         _aiProblem =
             'No food was found. Try another photo, or say what it was.';
-        return;
       }
-      for (final r in [..._rows]) {
-        if (r.isEstimate || r.isBlank) _drop(r);
-      }
-      _rows.insertAll(0, [for (final i in estimate.items) _Row(item: i)]);
-      _remark = estimate.remark;
-      _scrollTo(_itemsKey, alignment: 0);
     });
+    if (estimate != null && estimate.items.isNotEmpty) {
+      await _fillIn(estimate, _photo);
+    }
   }
+
+  /// Puts [estimate] in the form. It takes the place of the one before, unless
+  /// that would lose a correction or another plate: then you choose.
+  Future<void> _fillIn(FoodEstimate estimate, FoodPhoto? photo) async {
+    final before = [
+      for (final r in _rows)
+        if (r.isEstimate) r,
+    ];
+    var replace = true;
+    if (before.any((r) => r.isCorrected || !identical(r.photo, photo))) {
+      _asking = true;
+      replace = await _askToReplace().whenComplete(() => _asking = false);
+      if (!mounted) return;
+    }
+    setState(() {
+      for (final r in [..._rows]) {
+        if (r.isBlank || replace && before.contains(r)) _drop(r);
+      }
+      final rows = [
+        for (final item in estimate.items)
+          _Row(was: item, isEstimate: true, photo: photo),
+      ];
+      replace ? _rows.insertAll(0, rows) : _rows.addAll(rows);
+      _remark = estimate.remark;
+    });
+    _scrollTo(_itemsKey, alignment: 0);
+  }
+
+  Future<bool> _askToReplace() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          scrollable: true,
+          title: const Text('Keep the first estimate too?'),
+          content: const Text(
+            'Keep both if this is more food. Replace the first one if this is '
+            'the same food again. What you corrected in it then goes too.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Replace it'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Keep both'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 
   static String? _problemWords(FoodAiProblem p) => switch (p) {
     FoodAiProblem.cancelled => null,
     FoodAiProblem.offline =>
       'The AI service can’t be reached. Check your internet connection, or '
+          'enter the calories yourself.',
+    FoodAiProblem.slow =>
+      'The AI service took too long. Try again, or enter the calories '
+          'yourself.',
+    FoodAiProblem.declined =>
+      'The AI service won’t look at this photo or these words. Try others, or '
           'enter the calories yourself.',
     FoodAiProblem.setup =>
       'The AI service refused the request. The key, the model or the address '
@@ -244,20 +474,47 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
     setState(() => _rows.add(r));
   }
 
+  /// The form's rows as what is saved. Words that were meant for the AI are not
+  /// lost when you fill in the calories yourself.
+  List<FoodItem> get _items {
+    final rows = [
+      for (final r in _rows)
+        if (!r.isBlank) r,
+    ];
+    final words = _words.text.trim();
+    return [
+      for (final r in rows)
+        FoodItem(
+          name: rows.length == 1 && r.name.text.trim().isEmpty
+              ? words
+              : r.name.text.trim(),
+          portion: r.portion.text.trim(),
+          kcal: r.amount,
+        ),
+    ];
+  }
+
+  /// Far above any meal on a plate.
+  static const _most = 10000;
+
   Future<void> _save() async {
-    if (_busy || _estimating) return;
+    if (_busy || _estimating || _asking) return;
     final messenger = ScaffoldMessenger.of(context);
     final at = _moment;
     if (WhenField.isInFuture(at, _now)) {
+      _scrollTo(_whenKey);
       return showMessage(messenger, WhenField.notYet);
     }
     _Row? wrong;
     for (final r in _rows) {
-      r.problem = r.isBlank || r.amount != null
-          ? null
-          : r.kcal.text.trim().isEmpty
-          ? 'Enter its calories.'
-          : 'Write a whole number, such as 250.';
+      r.problem = switch (r.amount) {
+        _ when r.isBlank => null,
+        null when r.kcal.text.trim().isEmpty => 'Enter its calories.',
+        null => 'Write a whole number, such as 250.',
+        final v when v > _most && v != r.was?.kcal =>
+          'The most for one food is 10,000 kcal.',
+        _ => null,
+      };
       if (r.problem != null) wrong ??= r;
     }
     if (wrong != null) {
@@ -266,48 +523,70 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
       return;
     }
     if (_total <= 0) {
-      return showMessage(messenger, 'Add what you ate, with its calories.');
+      return showMessage(
+        messenger,
+        _rows.every((r) => r.isBlank)
+            ? 'Add what you ate, with its calories.'
+            : 'That comes to 0 kcal, so there is nothing to save.',
+      );
     }
     final name = _usualName.text.trim();
     if (_asUsual && name.isEmpty) {
-      _scrollTo(_usualKey);
-      return showMessage(messenger, 'Give the usual a name.');
+      setState(() => _usualProblem = 'Give the usual a name.');
+      return _scrollTo(_usualKey);
     }
     setState(() => _busy = true);
-    final total = _total;
-    final saved = await trySaving(
+    final (total, old, items) = (_total, _old, _items);
+    final usual = _asUsual ? name : null;
+    final store = ref.read(energyStoreProvider);
+    final undo = await trySaving(
       messenger,
-      () => ref
-          .read(energyStoreProvider)
-          .addFood(
-            at: at,
-            items: [
-              for (final r in _rows)
-                if (!r.isBlank)
-                  FoodItem(
-                    name: r.name.text.trim(),
-                    portion: r.portion.text.trim(),
-                    kcal: r.amount!,
-                  ),
-            ],
-            usualName: _asUsual ? name : null,
-          ),
+      () async => old == null
+          ? (await store.addFood(at: at, items: items, usualName: usual)).$2
+          : await store.editFood(old, at: at, items: items, usualName: usual),
     );
     if (!mounted) return;
     setState(() => _busy = false);
-    if (saved == null) return;
+    if (undo == null) return;
     context.pop();
     showMessage(
       messenger,
-      'Food, ${formatKcal(total)} added'
+      'Food, ${formatKcal(total)} ${old == null ? 'added' : 'saved'}'
       '${toDay(at.day, LocalDay.ofWall(_now))}',
-      undo: saved.$2,
+      undo: undo,
     );
+  }
+
+  Future<void> _delete() async {
+    if (_busy) return;
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _busy = true);
+    final undo = await trySaving(
+      messenger,
+      () => ref.read(repositoryProvider).deleteEntry(_old!),
+    );
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (undo == null) return;
+    context.pop();
+    showMessage(messenger, 'Entry deleted', undo: undo);
   }
 
   @override
   Widget build(BuildContext context) {
     ref.watch(todayProvider);
+    if (_start == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: _missing
+            ? const Center(child: Text('This entry is no longer here.'))
+            : null,
+      );
+    }
+    final trouble = _ai == null && _old == null
+        ? ref.watch(foodAiTroubleProvider)
+        : null;
+    final isEstimate = _rows.any((r) => r.isEstimate);
     final text = Theme.of(context).textTheme;
     const gap = SizedBox(height: 20);
     return KeepTyped(
@@ -315,7 +594,17 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
       changed: () => _changed,
       busy: _busy,
       child: Scaffold(
-        appBar: AppBar(title: const FittedTitle('Log food')),
+        appBar: AppBar(
+          title: FittedTitle(_old == null ? 'Log food' : 'Food'),
+          actions: [
+            if (_old != null)
+              IconButton(
+                tooltip: 'Delete entry',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: _busy ? null : _delete,
+              ),
+          ],
+        ),
         bottomNavigationBar: BottomButton(
           label: _total > 0 ? 'Save ${formatKcal(_total)}' : 'Save',
           onPressed: _busy || _estimating ? null : _save,
@@ -325,18 +614,21 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_restored) DraftNotice(onStartOver: _startOver),
               if (_ai != null) ..._askAi(_ai, text),
+              if (trouble != null) Text(trouble, style: text.bodySmall),
               KeyedSubtree(
                 key: _itemsKey,
                 child: SectionTitle(
                   'What you ate',
-                  detail: _rows.any((r) => r.isEstimate)
+                  isNews: isEstimate,
+                  detail: isEstimate
                       ? 'A rough estimate. Correct what is wrong before you '
                             'save it.'
                       : 'With the calories of the whole portion.',
                 ),
               ),
-              if (_remark != null && _rows.any((r) => r.isEstimate))
+              if (_remark != null && isEstimate)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
                   child: Text(_remark!, style: text.bodySmall),
@@ -346,7 +638,10 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
                   r,
                   // So that fields with the same name can be told apart.
                   number: _rows.length == 1 ? '' : ' ${i + 1}',
-                  onChanged: () => setState(() => r.problem = null),
+                  onChanged: () => setState(() {
+                    r.problem = null;
+                    r.isCorrected = true;
+                  }),
                   onRemove: () => setState(() => _drop(r)),
                   key: ObjectKey(r),
                 ),
@@ -361,11 +656,15 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
               ),
               gap,
               WhenField(
+                key: _whenKey,
                 moment: _moment,
                 now: _now,
                 isNow: _chosen == null,
-                onChanged: (wall) =>
-                    setState(() => _chosen = Moment.fromPhoneWall(wall)),
+                onChanged: (wall) => setState(
+                  () => _chosen = _old == null
+                      ? Moment.fromPhoneWall(wall)
+                      : Moment.fromWall(wall, momentOf(_old!).offset),
+                ),
               ),
               gap,
               PlainCard(
@@ -393,9 +692,11 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
                   key: _usualKey,
                   controller: _usualName,
                   textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
+                  onChanged: (_) => setState(() => _usualProblem = null),
+                  decoration: InputDecoration(
                     labelText: 'Name for the usual',
                     hintText: 'Breakfast',
+                    errorText: _usualProblem,
                   ),
                 ),
               ],
@@ -428,7 +729,11 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
               Tile(
                 title: name,
                 leading: Icon(icon),
-                onTap: _estimating ? null : () => _pick(pick),
+                onTap: _estimating
+                    ? null
+                    : () => _pickAndEstimate(
+                        () => pick(ref.read(foodCameraProvider)),
+                      ),
               ),
           ],
         )
@@ -514,7 +819,10 @@ class _FoodScreenState extends ConsumerState<FoodScreen> {
       Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
         child: Text(
-          'Sends only this photo and these words to ${ai.host}.',
+          photo == null
+              ? 'A photo goes to ${ai.host} at once, with the words that are '
+                    'here. Words alone go when you tap “Estimate calories”.'
+              : 'Sends only this photo and these words to ${ai.host}.',
           style: text.bodySmall,
         ),
       ),
@@ -539,7 +847,10 @@ class _ItemCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final portion = TextField(
       controller: row.portion,
-      onChanged: (_) => onChanged(),
+      onChanged: (_) {
+        row.followPortion();
+        onChanged();
+      },
       decoration: InputDecoration(
         labelText: 'Portion$number',
         hintText: '1 bowl',
@@ -549,7 +860,10 @@ class _ItemCard extends StatelessWidget {
       controller: row.kcal,
       focusNode: row.kcalFocus,
       keyboardType: decimalPad,
-      onChanged: (_) => onChanged(),
+      onChanged: (_) {
+        row._ownKcal = true;
+        onChanged();
+      },
       decoration: InputDecoration(
         labelText: 'Calories$number',
         suffixText: 'kcal',

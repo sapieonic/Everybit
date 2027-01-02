@@ -149,6 +149,7 @@ class World {
   /// Null for an app built without one.
   FoodAi? foodAi = FakeFoodAi();
   FoodCamera camera = FakeFoodCamera();
+  String? foodAiTrouble;
 
   static Future<World> open(
     WidgetTester tester, {
@@ -190,6 +191,7 @@ class World {
           phoneAiProvider.overrideWithValue(w.ai),
           foodAiProvider.overrideWithValue(w.foodAi),
           foodCameraProvider.overrideWithValue(w.camera),
+          foodAiTroubleProvider.overrideWithValue(w.foodAiTrouble),
         ],
         child: const EverybitApp(),
       ),

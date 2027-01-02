@@ -100,17 +100,27 @@ void main() {
       expect(of(.9 * atRest - .01), BurnSource.estimate);
     });
 
-    test('is what there is without the facts to doubt it', () {
-      final b = burn(
-        health: {DayMetric.calories: 400},
+    test('is doubted less without facts about the body', () {
+      double? of(double kcal) => burn(
+        health: {DayMetric.calories: kcal},
         body: const BodyFacts(),
-      )!;
-      expect((b.kcal, b.source), (400, BurnSource.fitbit));
+      )?.kcal;
+      expect(of(800), 800);
+      expect(of(799), isNull);
     });
 
-    test('is low for today, which is only on its way', () {
-      final b = burn(day: today, health: {DayMetric.calories: 400})!;
-      expect((b.kcal, b.source), (400, BurnSource.fitbit));
+    test('can be low for today, by the hours so far less 4', () {
+      BurnSource of(double kcal, DateTime now) => burn(
+        day: today,
+        now: now,
+        health: {DayMetric.calories: kcal},
+      )!.source;
+      final noon = DateTime(2026, 1, 9, 12);
+      const least = .9 * atRest / 3; // Of 08:00.
+      expect(of(least + .01, noon), BurnSource.fitbit);
+      expect(of(least - .01, noon), BurnSource.estimate);
+      // Nothing can be too low this early.
+      expect(of(1, DateTime(2026, 1, 9, 4)), BurnSource.fitbit);
     });
 
     test('makes way for the estimate when it is no number above 0', () {
@@ -169,6 +179,11 @@ void main() {
         burn(health: health, workouts: [workout('WALKING', at, hour)])!.kcal,
         about(sitting + 140),
       );
+      // A run without steps is its distance, and what running adds.
+      expect(
+        burn(health: health, workouts: [workout('RUNNING', at, hour)])!.kcal,
+        about(sitting + 140 + 4 * 70),
+      );
       // (7 − 1) × 70 kg × 1 hour.
       expect(
         burn(health: health, workouts: [workout('BIKING', at, hour)])!.kcal,
@@ -186,7 +201,10 @@ void main() {
         ('TENNIS', 5),
         ('RUNNING', 5),
         ('SWIMMING_POOL', 6),
-        ('ROWING_MACHINE', 5),
+        ('ROWING_MACHINE', 7),
+        ('HIKING', 3),
+        ('SNOWSHOEING', 3),
+        ('STAIR_CLIMBING', 6),
         ('STRENGTH_TRAINING', 4),
         ('OTHER', 4),
         ('SOMETHING_NEW', 4),
@@ -196,7 +214,7 @@ void main() {
       ]) {
         expect(extra(type), about((met - 1) * 70), reason: '$type');
       }
-      for (final type in ['WALKING', 'WALKING_TREADMILL', 'HIKING', 'GOLF']) {
+      for (final type in ['WALKING', 'WALKING_TREADMILL', 'GOLF']) {
         expect(extra(type), about(0), reason: type);
       }
     });
@@ -304,6 +322,13 @@ void main() {
     test('is what you typed without scales, or with nonsense from them', () {
       expect(kgUsed({}), about(70));
       expect(kgUsed({yesterday: double.nan, today: 0, yesterday: -4}), 70);
+    });
+
+    test('is what you typed once the scales have been silent for long', () {
+      expect(kgUsed({yesterday.addDays(-180): 80}), about(80));
+      expect(kgUsed({yesterday.addDays(-181): 80}), about(70));
+      const untold = BodyFacts(heightCm: 170, birthYear: 1996, sex: Sex.male);
+      expect(kgUsed({yesterday.addDays(-181): 80}, body: untold), about(80));
     });
 
     test('follows the days', () {
@@ -602,6 +627,28 @@ void main() {
       expect(noteOf(odd), 'A 0, B 0');
       expect(totalOf(odd), 0);
       expect(totalOf(const []), 0);
+    });
+
+    test('can be read back, to change the meal', () {
+      const meal = [
+        FoodItem(name: 'Roti', portion: '2 pieces', kcal: 240),
+        FoodItem(name: 'Coke 330 ml', kcal: 139.5),
+        FoodItem(name: 'Dal, rice', portion: '1 bowl', kcal: 300),
+        FoodItem(name: '', kcal: 20),
+      ];
+      List<(String, String, double?)> read(String? note, double? total) => [
+        for (final i in itemsOf(note, total)) (i.name, i.portion, i.kcal),
+      ];
+      expect(read(noteOf(meal), totalOf(meal)), [
+        for (final i in meal) (i.name, i.portion, i.kcal),
+      ]);
+      expect(read('Roti (2 pieces)', 240), [('Roti', '2 pieces', 240)]);
+      expect(read(null, 300), [('', '', 300)]);
+      // Your own words, or a total that was changed since.
+      expect(read('At 9, with 2 friends', 300), [
+        ('At 9, with 2 friends', '', 300),
+      ]);
+      expect(read('Dosa 200, Tea 40', 900), [('Dosa 200, Tea 40', '', 900)]);
     });
 
     test('has a total without a computer’s rounding', () {

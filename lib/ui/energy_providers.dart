@@ -19,9 +19,30 @@ final foodAiProvider = Provider<FoodAi?>(
   (ref) =>
       FoodAiSettings.built.isReady ? OpenAiFoodAi(FoodAiSettings.built) : null,
 );
+
+/// Why there is none, for who gave settings that can't be used.
+final foodAiTroubleProvider = Provider<String?>(
+  (ref) => FoodAiSettings.built.trouble,
+);
 final foodCameraProvider = Provider<FoodCamera>((ref) => PhoneFoodCamera());
 
-/// The tracker that food goes to, or null before the first food.
+/// The day on the Calories screen. Starts with the one on Today, and goes back
+/// to the current day when that does.
+final caloriesDayProvider =
+    NotifierProvider.autoDispose<CaloriesDayNotifier, LocalDay>(
+      CaloriesDayNotifier.new,
+    );
+
+class CaloriesDayNotifier extends ShownDayNotifier {
+  @override
+  LocalDay build() {
+    super.build();
+    return ref.watch(shownDayProvider);
+  }
+}
+
+/// The tracker that food goes to, or null before the first food. It can be one
+/// that you deleted.
 final foodTrackerProvider = StreamProvider<Tracker?>(
   (ref) => ref.watch(energyStoreProvider).watchFoodTracker(),
 );

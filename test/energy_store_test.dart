@@ -10,6 +10,7 @@ import 'package:everybit/domain/energy.dart';
 import 'package:everybit/domain/food_estimate.dart';
 import 'package:everybit/domain/health.dart';
 import 'package:everybit/domain/tracker_type.dart';
+import 'package:everybit/ui/day_line.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'helpers.dart';
@@ -103,7 +104,7 @@ void main() {
     test('is one of yours that is clearly for food', () async {
       await repo.createTracker(inKcal('Calories'));
       final mine = await repo.createTracker(inKcal('FOOD', unit: 'Kcal'));
-      expect(await current(), isNull);
+      expect(await current(), mine);
       expect((await add()).trackerId, mine.id);
       expect(await current(), mine);
     });
@@ -138,20 +139,45 @@ void main() {
       expect(await repo.trackers(), hasLength(3));
     });
 
-    test('is not there while it is deleted, and comes back', () async {
-      final e = await add();
-      final t = (await current())!;
-      final gone = await repo.deleteTracker(t);
-      expect(gone.kept, isTrue);
-      expect(await current(), isNull);
-      await gone.undo.undo();
-      expect((await current())!.id, t.id);
+    test(
+      'still counts when you delete it, and a meal brings it back',
+      () async {
+        await add();
+        final t = (await current())!;
+        expect((await repo.deleteTracker(t)).kept, isTrue);
+        expect(
+          ((await current())!.id, (await current())!.hidden),
+          (t.id, true),
+        );
 
-      await repo.deleteTracker(t);
-      final later = await add();
-      expect(later.trackerId, isNot(e.trackerId));
-      expect((await current())!.id, later.trackerId);
-      expect(await names(), ['Food', 'Food']);
+        final (later, undo) = await store.addFood(at: noon, items: lunch);
+        expect(later.trackerId, t.id);
+        expect((await current())!.hidden, isFalse);
+        expect(await names(), ['Food']);
+        await undo.undo();
+        expect((await current())!.hidden, isTrue);
+        expect(await repo.entriesOf(t.id), hasLength(1));
+      },
+    );
+
+    test('makes way for another of yours once it is deleted', () async {
+      await add();
+      await repo.deleteTracker((await current())!);
+      final mine = await repo.createTracker(inKcal('Meals'));
+      expect(await current(), mine);
+    });
+
+    test('is the one you choose', () async {
+      final mine = await repo.createTracker(inKcal('Lunches'));
+      await add();
+      final first = (await current())!;
+      final undo = await store.useForFood(mine);
+      expect(await current(), mine);
+      expect((await add()).trackerId, mine.id);
+      await undo.undo();
+      expect((await current())!.id, first.id);
+      // Also when none was chosen before.
+      await store.useForFood(mine);
     });
 
     test('is not there once it counts something else', () async {
@@ -176,6 +202,62 @@ void main() {
       await pumpEventQueue();
       await sub.cancel();
       expect(seen, [null, 'Food']);
+    });
+  });
+
+  group('a meal can be changed', () {
+    Future<Entry> again(Entry e) async => (await repo.entry(e.id))!;
+    Moment at(Entry e) => momentOf(e);
+
+    test('with what was in it', () async {
+      final e = await add();
+      final items = itemsOf(e.note, e.number);
+      final undo = await store.editFood(e, at: at(e), items: [items.first]);
+      final now = await again(e);
+      expect((now.number, now.note), (items.first.kcal, noteOf([items.first])));
+      await undo.undo();
+      expect((await again(e)).note, e.note);
+    });
+
+    test('and keeps your own words and tags', () async {
+      await add();
+      final (e, _) = await repo.addEntry(
+        (await current())!,
+        at: noon,
+        number: 300,
+        note: 'Two\nlines',
+        tags: ['home'],
+      );
+      await store.editFood(
+        e,
+        at: at(e),
+        items: [
+          for (final i in itemsOf(e.note, e.number))
+            FoodItem(name: i.name, portion: i.portion, kcal: 400),
+        ],
+        usualName: 'Supper',
+      );
+      final now = await again(e);
+      expect((now.number, now.note), (400, 'Two\nlines'));
+      expect(now.tags, ['home']);
+      expect((await repo.usuals()).single.number, 400);
+    });
+
+    test('but not into nothing', () async {
+      final e = await add();
+      Future<void> to(List<FoodItem> items) =>
+          store.editFood(e, at: at(e), items: items);
+      await expectLater(
+        to(const []),
+        says('Add what you ate, with its calories.'),
+      );
+      await expectLater(
+        to(const [FoodItem(name: 'Dal')]),
+        says('Enter the calories of each food as a number, such as 250.'),
+      );
+      expect((await again(e)).number, e.number);
+      await repo.deleteEntry(e);
+      await expectLater(to(lunch), throwsA(isA<InvalidValue>()));
     });
   });
 

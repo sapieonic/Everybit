@@ -3,16 +3,24 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
+
 import '../domain/food_estimate.dart';
 import 'food_photo.dart';
 
 /// Why there is no estimate.
 enum FoodAiProblem {
-  /// No way online, or no answer in time.
+  /// No way online.
   offline,
+
+  /// No answer in time.
+  slow,
 
   /// The service does not accept the key, or the model or address is wrong.
   setup,
+
+  /// It won't look at this photo or these words.
+  declined,
 
   /// Too many questions, no credit left, or trouble on their side.
   busy,
@@ -59,7 +67,9 @@ class FoodAiSettings {
     return url != null &&
         url.host.isNotEmpty &&
         (url.isScheme('https') ||
-            url.isScheme('http') && _thisComputer.contains(url.host)) &&
+            !kReleaseMode &&
+                url.isScheme('http') &&
+                _thisComputer.contains(url.host)) &&
         // The path gets a part added, which would end up in the wrong place.
         !url.hasQuery &&
         !url.hasFragment &&
@@ -69,8 +79,18 @@ class FoodAiSettings {
         model.trim().isNotEmpty;
   }
 
-  /// Without https only for a service on the computer you build on. The last
-  /// one is that computer, as the Android emulator sees it.
+  /// For who builds the app: why there is no AI in it, although settings were
+  /// given. Null when it is there, or was never meant to be.
+  String? get trouble =>
+      isReady || apiKey.trim().isEmpty && model.trim().isEmpty
+      ? null
+      : 'Everybit was built with settings for an AI service, but they can’t '
+            'be used. It needs an address that starts with https and has no '
+            '“?” in it, a key, and a model.';
+
+  /// Without https only for a service on the computer you build on, and never in
+  /// a release. The last one is that computer, as the Android emulator sees it.
+  /// On a phone it could be anyone's.
   static const _thisComputer = {'localhost', '127.0.0.1', '10.0.2.2'};
 
   /// Who gets what you send, such as "api.openai.com".
@@ -144,7 +164,7 @@ class OpenAiFoodAi implements FoodAi {
     } on FoodAiException {
       rethrow;
     } on TimeoutException {
-      throw const FoodAiException(FoodAiProblem.offline);
+      throw const FoodAiException(FoodAiProblem.slow);
     } on SocketException {
       throw const FoodAiException(FoodAiProblem.offline);
     } on TlsException {
@@ -218,9 +238,6 @@ class OpenAiFoodAi implements FoodAi {
       ..contentLength = body.length
       ..add(body);
     final response = await request.close();
-    final problem = _problem(response.statusCode);
-    if (problem != null) throw FoodAiException(problem);
-
     final bytes = BytesBuilder(copy: false);
     await for (final part in response) {
       bytes.add(part);
@@ -228,20 +245,56 @@ class OpenAiFoodAi implements FoodAi {
         throw const FoodAiException(FoodAiProblem.unreadable);
       }
     }
+    Object? answer;
     try {
-      return readEstimate(_reply(jsonDecode(utf8.decode(bytes.takeBytes()))));
+      answer = jsonDecode(utf8.decode(bytes.takeBytes()));
+    } on FormatException {
+      // No JSON. An error page can be that, and the status says enough.
+    }
+    final problem = _problem(response.statusCode, answer);
+    if (problem != null) throw FoodAiException(problem);
+    try {
+      return readEstimate(_reply(answer));
     } on FormatException {
       throw const FoodAiException(FoodAiProblem.unreadable);
     }
   }
 
-  /// Null when there is an answer to read.
-  static FoodAiProblem? _problem(int status) => switch (status) {
-    >= 200 && < 300 => null,
-    >= 300 && < 400 || 400 || 401 || 403 || 404 => FoodAiProblem.setup,
-    402 || 429 || >= 500 => FoodAiProblem.busy,
-    _ => FoodAiProblem.failed,
-  };
+  /// Null when there is an answer to read. Only the codes are looked at, as the
+  /// words of an error can quote what you sent.
+  static FoodAiProblem? _problem(int status, Object? answer) {
+    final error = switch (answer) {
+      {'error': final Map error} => error,
+      _ => const {},
+    };
+    final codes = '${error['code']} ${error['type']}'.toLowerCase();
+    // Some services put the error in an answer that looks fine.
+    if (status >= 200 && status < 300) {
+      if (error.isNotEmpty) {
+        final code = int.tryParse('${error['code']}');
+        return code != null && code >= 300
+            ? _problem(code, answer)
+            : FoodAiProblem.failed;
+      }
+      return switch (answer) {
+        {'choices': [{'finish_reason': 'content_filter'}, ...]} ||
+        {
+          'choices': [{'message': {'refusal': String(isEmpty: false)}}, ...],
+        } => FoodAiProblem.declined,
+        _ => null,
+      };
+    }
+    if (status == 413 ||
+        status == 415 ||
+        status < 500 && RegExp('content|image|media').hasMatch(codes)) {
+      return FoodAiProblem.declined;
+    }
+    return switch (status) {
+      >= 300 && < 400 || 400 || 401 || 403 || 404 || 422 => FoodAiProblem.setup,
+      402 || 408 || 429 || >= 500 => FoodAiProblem.busy,
+      _ => FoodAiProblem.failed,
+    };
+  }
 
   /// What the AI wrote: one text, or from some services a list of parts.
   static String _reply(Object? answer) => switch (answer) {

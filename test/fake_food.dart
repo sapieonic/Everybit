@@ -49,15 +49,20 @@ class FakeFoodCamera implements FoodCamera {
   FoodPhoto? left;
   PhotoProblem? problem;
 
+  /// Set for a camera that stays open.
+  Completer<FoodPhoto?>? open;
+
   FoodPhoto? _give() {
     if (problem case final p?) throw PhotoException(p);
     return photo;
   }
 
   @override
-  Future<FoodPhoto?> take() async => _give();
+  Future<FoodPhoto?> take() async => open?.future ?? _give();
   @override
   Future<FoodPhoto?> choose() async => _give();
   @override
   Future<FoodPhoto?> lost() async => left;
+  @override
+  Future<void> tidy() async {}
 }

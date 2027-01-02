@@ -22,8 +22,10 @@ bool isKcal(String? unit) => const {
 }.contains((unit ?? '').trim().toLowerCase());
 
 /// Whether food can be logged on [t] as it is now.
-bool canHoldFood(Tracker t) =>
-    !t.hidden && t.type == TrackerType.amount && isKcal(t.unit);
+bool canHoldFood(Tracker t) => !t.hidden && countsKcal(t);
+
+/// Whether what was logged on [t] is in kcal.
+bool countsKcal(Tracker t) => t.type == TrackerType.amount && isKcal(t.unit);
 
 /// For the energy a body needs at rest, which differs between the two.
 enum Sex {
@@ -248,12 +250,21 @@ List<EnergyDay> energyDays({
           day,
           isOver: isOver,
           share: _shareGone(day, now),
+          synced: isOver
+              ? 1
+              : _shareGone(
+                  day,
+                  now.subtract(const Duration(hours: _syncDelay)),
+                ),
           metrics: health[day] ?? const {},
           sessions: sessions,
           facts: facts,
           // Before the first time on the scales, that first time is the
           // closest there is.
           scalesKg: known > 0 ? weighed[known - 1].kg : weighed.firstOrNull?.kg,
+          isOldKg:
+              known > 0 &&
+              weighed[known - 1].day.compareTo(day.addDays(-_oldWeight)) < 0,
         ),
       ),
     );
@@ -279,13 +290,15 @@ Burn? _burned(
   LocalDay day, {
   required bool isOver,
   required double share,
+  required double synced,
   required Map<DayMetric, double> metrics,
   required List<_Session> sessions,
   required BodyFacts facts,
   required double? scalesKg,
+  required bool isOldKg,
 }) {
   final canEstimate = facts.missing(day, hasScales: scalesKg != null).isEmpty;
-  final kg = scalesKg ?? facts._weight;
+  final kg = isOldKg ? facts._weight ?? scalesKg : scalesKg ?? facts._weight;
   final atRest = canEstimate
       ? _atRest(
           kg: kg!,
@@ -299,19 +312,20 @@ Burn? _burned(
   // nothing may be added to it. Nobody burns clearly less than at rest: then
   // the Fitbit has only part of the day, as when it was off or ran empty.
   final measured = _real(metrics[DayMetric.calories]);
-  if (measured != null &&
-      (!isOver || atRest == null || measured >= .9 * atRest)) {
+  final least = atRest == null ? _leastAtRest : .9 * atRest;
+  if (measured != null && measured >= least * synced) {
     return Burn(measured, BurnSource.fitbit);
   }
   if (atRest == null || share == 0) return null;
 
-  final others = [for (final s in sessions) ?s.on(day)];
+  final done = [for (final s in sessions) ?s.on(day)];
+  final elsewhere = done.any((s) => !s.effort.isOnFoot);
   final kcal =
       atRest * _sitting * share +
-      _kilometres(metrics, facts._height!, hasOther: others.isNotEmpty) *
+      _kilometres(metrics, facts._height!, hasOther: elsewhere) *
           _perKgAndKm *
           kg! +
-      _metHours(others) * kg;
+      _metHours(done) * kg;
   return kcal.isFinite ? Burn(kcal, BurnSource.estimate) : null;
 }
 
@@ -331,6 +345,15 @@ double _atRest({
       Sex.female => -161,
       Sex.unsaid => -78,
     };
+
+/// What even a small and old body needs, for who told nothing about theirs.
+const _leastAtRest = 800;
+
+/// How many hours the Fitbit's numbers may be behind on the current day.
+const _syncDelay = 4;
+
+/// In days. After this, the weight you typed comes before that of the scales.
+const _oldWeight = 180;
 
 /// A day of sitting and standing takes a fifth more than lying still.
 const _sitting = 1.2;
@@ -354,7 +377,7 @@ double _kilometres(
 
 /// A workout that the steps don't show, on the clock of where it was done.
 class _Session {
-  const _Session(this.from, this.to, this.met);
+  const _Session(this.from, this.to, this.effort);
 
   factory _Session.of(HealthRecord r) {
     DateTime clock(DateTime at) =>
@@ -362,14 +385,15 @@ class _Session {
     return _Session(
       clock(r.startAt),
       clock(r.endAt),
-      _metOf(r.detail == null ? null : ExerciseDetail.decode(r.detail!).type),
+      _effortOf(
+        r.detail == null ? null : ExerciseDetail.decode(r.detail!).type,
+      ),
     );
   }
 
   final DateTime from, to;
 
-  /// How many times as much it takes as sitting still. Null for one on foot.
-  final double? met;
+  final _Effort effort;
 
   /// The part on [day], or null. One that runs past midnight is cut there, and
   /// each day gets its own part. The night the clocks change, that can be an
@@ -379,61 +403,65 @@ class _Session {
     final part = _Session(
       from.isBefore(start) ? start : from,
       to.isAfter(end) ? end : to,
-      met,
+      effort,
     );
-    return met != null && part.from.isBefore(part.to) ? part : null;
+    return part.from.isBefore(part.to) ? part : null;
   }
 }
 
-/// How hard a workout is, in round numbers for an ordinary effort, after the
-/// Compendium of Physical Activities. The names are those of Health Connect.
-/// Null for what is done on foot, as that is in the steps already.
+/// How many times as much a workout takes as sitting still, and whether it is
+/// one that your steps and distance are about.
+typedef _Effort = ({double met, bool isOnFoot});
+
+/// In round numbers for an ordinary effort, after the Compendium of Physical
+/// Activities. The names are those of Health Connect.
 ///
-/// Running and games with a lot of it are in the steps too, but only as if you
-/// had walked. So they have a lower number here than in the Compendium, for what
-/// comes on top of that.
-double? _metOf(String? type) => switch (type) {
-  'WALKING' ||
-  'WALKING_TREADMILL' ||
-  'HIKING' ||
-  'SNOWSHOEING' ||
-  'STAIRS' ||
-  'STAIR_CLIMBING' ||
-  'STAIR_CLIMBING_MACHINE' ||
-  'GOLF' => null,
-  'HIGH_INTENSITY_INTERVAL_TRAINING' || 'MARTIAL_ARTS' || 'WATER_POLO' => 8,
-  'BIKING' ||
-  'BIKING_STATIONARY' ||
-  'ICE_SKATING' ||
-  'SKATING' ||
-  'SKIING' => 7,
-  'BOXING' ||
-  'FENCING' ||
-  'ROCK_CLIMBING' ||
-  'SWIMMING' ||
-  'SWIMMING_OPEN_WATER' ||
-  'SWIMMING_POOL' => 6,
-  'RUNNING' ||
-  'RUNNING_TREADMILL' ||
-  'AMERICAN_FOOTBALL' ||
-  'AUSTRALIAN_FOOTBALL' ||
-  'HANDBALL' ||
-  'HOCKEY' ||
-  'RACQUETBALL' ||
-  'RUGBY' ||
-  'SOCCER' ||
-  'SQUASH' ||
-  'TENNIS' ||
-  'PADDLE_SPORTS' ||
-  'ROWING' ||
-  'ROWING_MACHINE' ||
-  'SNOWBOARDING' => 5,
-  'FRISBEE_DISC' || 'PILATES' || 'SAILING' || 'SURFING' || 'YOGA' => 3,
-  'GUIDED_BREATHING' => 1,
-  // Strength training, lighter games, dancing, and whatever has no name of its
-  // own.
-  _ => 4,
-};
+/// What is done on foot is in the steps already, but only as if you had walked
+/// on level ground. So that has a lower number here than in the Compendium, for
+/// what comes on top, as do games with a lot of running.
+_Effort _effortOf(String? type) {
+  final onFoot = switch (type) {
+    'WALKING' || 'WALKING_TREADMILL' || 'GOLF' => 1.0,
+    'HIKING' || 'SNOWSHOEING' => 3.0,
+    'RUNNING' || 'RUNNING_TREADMILL' => 5.0,
+    'STAIRS' || 'STAIR_CLIMBING' || 'STAIR_CLIMBING_MACHINE' => 6.0,
+    _ => null,
+  };
+  if (onFoot != null) return (met: onFoot, isOnFoot: true);
+  final met = switch (type) {
+    'HIGH_INTENSITY_INTERVAL_TRAINING' || 'MARTIAL_ARTS' || 'WATER_POLO' => 8.0,
+    'BIKING' ||
+    'BIKING_STATIONARY' ||
+    'ICE_SKATING' ||
+    'ROWING' ||
+    'ROWING_MACHINE' ||
+    'SKATING' ||
+    'SKIING' => 7.0,
+    'BOXING' ||
+    'FENCING' ||
+    'ROCK_CLIMBING' ||
+    'SWIMMING' ||
+    'SWIMMING_OPEN_WATER' ||
+    'SWIMMING_POOL' => 6.0,
+    'AMERICAN_FOOTBALL' ||
+    'AUSTRALIAN_FOOTBALL' ||
+    'HANDBALL' ||
+    'HOCKEY' ||
+    'RACQUETBALL' ||
+    'RUGBY' ||
+    'SOCCER' ||
+    'SQUASH' ||
+    'TENNIS' ||
+    'PADDLE_SPORTS' ||
+    'SNOWBOARDING' => 5.0,
+    'FRISBEE_DISC' || 'PILATES' || 'SAILING' || 'SURFING' || 'YOGA' => 3.0,
+    'GUIDED_BREATHING' => 1.0,
+    // Strength training, lighter games, dancing, and whatever has no name of
+    // its own.
+    _ => 4.0,
+  };
+  return (met: met, isOnFoot: false);
+}
 
 /// What [sessions] take on top of sitting still, in kcal for each kilogram.
 /// Two apps can save the same workout, so each minute counts once, as the
@@ -447,7 +475,7 @@ double _metHours(List<_Session> sessions) {
     final (from, to) = (times[i - 1], times[i]);
     final hardest = [
       for (final s in sessions)
-        if (!s.from.isAfter(from) && !s.to.isBefore(to)) s.met!,
+        if (!s.from.isAfter(from) && !s.to.isBefore(to)) s.effort.met,
     ].fold(1.0, max);
     sum += (hardest - 1) * to.difference(from).inMilliseconds / 3600000;
   }
@@ -484,3 +512,27 @@ String noteOf(List<FoodItem> items) {
     for (final (what, number) in parts) what.isEmpty ? number : '$what $number',
   ].join(', ');
 }
+
+/// What [noteOf] made the note of, to change it again. [total] is the number of
+/// the entry. Words of your own, or a list that doesn't come to that number,
+/// become one food.
+List<FoodItem> itemsOf(String? note, double? total) {
+  final text = (note ?? '').trim();
+  final items = <FoodItem>[];
+  for (final m in _listed.allMatches(text)) {
+    items.add(_named(m[1]!.trim(), double.parse(m[2]!)));
+  }
+  // Only what would be written the same way has been read right.
+  if (items.length > 1 && noteOf(items) == text && totalOf(items) == total) {
+    return items;
+  }
+  return [_named(text, total)];
+}
+
+final _listed = RegExp(r'(.*?)(?<![^ ])(\d+(?:\.\d+)?)(?:, |$)');
+
+FoodItem _named(String what, double? kcal) =>
+    switch (RegExp(r'^(.*\S) \(([^()]+)\)$').firstMatch(what)) {
+      null => FoodItem(name: what, kcal: kcal),
+      final m => FoodItem(name: m[1]!, portion: m[2]!, kcal: kcal),
+    };

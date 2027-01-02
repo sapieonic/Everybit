@@ -5,13 +5,33 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// What the AI is asked about food, and what the app makes of its reply.
 void main() {
+  test('a portion can be compared with another', () {
+    for (final (was, now, times) in [
+      ('2 pieces', '3 pieces', 1.5),
+      ('1 piece', '2 pieces', 2.0),
+      ('2 pieces', '1 piece', .5),
+      ('1 glass', '2 glasses', 2.0),
+      ('1 bowl', '0,5 bowl', .5),
+      ('100 g', '150g', 1.5),
+      ('2', '3', 1.5),
+      ('2 pieces', '2 Pieces', 1.0),
+      ('1 bowl', '2 cups', null),
+      ('a bowl', '2 bowls', null),
+      ('2 pieces', '', null),
+      ('2 pieces', '0 pieces', null),
+      ('0 pieces', '2 pieces', null),
+    ]) {
+      expect(portionRatio(was, now), times, reason: '$was, $now');
+    }
+  });
+
   const roti = FoodItem(name: 'Roti', portion: '2 pieces', kcal: 240);
   const good =
       '{"items":[{"name":"Roti","portion":"2 pieces","kcal":240}],'
       '"remark":"Ghee is a guess."}';
 
   /// Reads a reply with one food that has [kcal].
-  double kcal(Object? kcal) => readEstimate(
+  double? kcal(Object? kcal) => readEstimate(
     jsonEncode({
       'items': [
         {'name': 'Dal', 'kcal': kcal},
@@ -85,6 +105,8 @@ void main() {
       ('before braces that mean nothing', '$good {"items":1} {} } {'),
       ('with a stray quote before it', 'About 12" {wide} $good'),
       ('in a wrapper', '{"answer":$good}'),
+      ('as only the list', 'Here: ${good.substring(9, 59)}.'),
+      ('with a comma too many', good.replaceAll('}]', ',},]')),
     ]) {
       test('$what is read all the same', () {
         expect(readEstimate(reply).items, [roti]);
@@ -131,16 +153,46 @@ void main() {
       expect('${kcal(-0.0)}', '0.0');
     });
 
-    test('is refused when the calories make no sense', () {
-      for (final odd in [
-        null, '', 'about 200 kcal', '200 kcal', 'NaN', 'Infinity', -1, -0.4, //
-        10000.5, 1e12, true, [200],
+    test('may have calories written out', () {
+      for (final (written, number) in [
+        ('200 kcal', 200),
+        ('200kcal.', 200),
+        ('80 Cal', 80),
+        ('80 calories', 80),
+        ('1,240', 1240),
+        ('1,240 kcal', 1240),
       ]) {
-        expect(() => kcal(odd), refused, reason: '$odd');
+        expect(kcal(written), number, reason: written);
+      }
+    });
+
+    test('leaves calories that make no sense to you', () {
+      for (final odd in [
+        null,
+        '',
+        'about 200 kcal',
+        '200-250',
+        '200–250 kcal',
+        '1,5',
+        '12,40', //
+        '800 kJ', 'NaN', 'Infinity', -1, -0.4, 10000.5, 1e12, true, [200],
+      ]) {
+        expect(kcal(odd), isNull, reason: '$odd');
       }
       expect(
-        () => readEstimate('{"items":[{"name":"Dal","kcal":1e999}]}'),
-        refused,
+        readEstimate('{"items":[{"name":"Dal","kcal":1e999}]}')
+            .items
+            .single
+            .kcal,
+        isNull,
+      );
+    });
+
+    test('loses only what isn’t a food', () {
+      expect(
+        readEstimate('{"items":["x",{"kcal":1},{"name":"Egg","kcal":80}]}')
+            .items,
+        const [FoodItem(name: 'Egg', kcal: 80)],
       );
     });
 
@@ -157,7 +209,8 @@ void main() {
         '{"items":[{"kcal":100}]}',
         '{"items":[{"name":"  ","kcal":100}]}',
         '{"items":[{"name":null,"kcal":100}]}',
-        good.substring(0, good.length - 20),
+        // Cut off within the list. Once that is whole, it counts.
+        good.substring(0, 50),
       ]) {
         expect(() => readEstimate(junk), refused, reason: junk);
       }

@@ -17,6 +17,10 @@ typedef QuickItem = ({
   List<String> tags,
 });
 
+/// The note for [q] when it is a meal: its name, as Calories shows what you ate.
+String? foodNote(QuickItem q, Tracker? food) =>
+    q.tracker.id == food?.id ? q.usual?.label : null;
+
 /// Trackers with an obvious value come first, then the usuals you saved.
 /// The order never shuffles, so your thumb learns where things are.
 List<QuickItem> quickItems(List<Tracker> trackers, List<Usual> usuals) {

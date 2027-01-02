@@ -1,7 +1,9 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
+import 'package:image/image.dart' as img;
 import 'package:image_picker/image_picker.dart';
 // These two come along with image_picker, which has no setting of its own for
 // Android's photo picker.
@@ -44,6 +46,10 @@ abstract interface class FoodCamera {
 
   /// A photo you took just before Android closed Everybit for lack of memory.
   Future<FoodPhoto?> lost();
+
+  /// Deletes what was left behind a day or more ago, as no form waits for it
+  /// any more. Never throws.
+  Future<void> tidy();
 }
 
 /// Opens the phone's own camera app and photo picker. Neither needs a
@@ -130,6 +136,9 @@ class PhoneFoodCamera implements FoodCamera {
     }
   });
 
+  @override
+  Future<void> tidy() => _clear(olderThan: const Duration(days: 1));
+
   static Future<FoodPhoto?> _alone(Future<FoodPhoto?> Function() job) async {
     if (_open) return null;
     _open = true;
@@ -153,7 +162,7 @@ class PhoneFoodCamera implements FoodCamera {
     try {
       final file = File(path);
       if (await file.length() <= _tooBig) {
-        return withoutDetails(await file.readAsBytes());
+        return await compute(_prepare, await file.readAsBytes());
       }
     } on FileSystemException {
       // Gone, or not ours to read.
@@ -199,6 +208,38 @@ class PhoneFoodCamera implements FoodCamera {
   static const _uuid = r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}';
   static final _pickedFolder = RegExp('^$_uuid\$');
   static final _cameraFile = RegExp('^$_uuid-?\\d+\\.jpg\$');
+}
+
+FoodPhoto _prepare(Uint8List bytes) => upright(withoutDetails(bytes));
+
+/// Many phones keep a photo as the camera lay, with a note of how far to turn
+/// it. Not every AI reads that note, and would see the food on its side. So this
+/// turns the picture itself, and the note goes too.
+FoodPhoto upright(FoodPhoto photo) {
+  if (photo.mime != 'image/jpeg' || _turnOf(photo.bytes) == null) return photo;
+  try {
+    final turned = img.bakeOrientation(img.decodeJpg(photo.bytes)!);
+    turned.exif.clear();
+    return withoutDetails(img.encodeJpg(turned, quality: 85));
+  } catch (_) {
+    // A kind of JPEG that the package can't read. On its side is better than
+    // no photo.
+    return photo;
+  }
+}
+
+/// How far [jpeg], from [withoutDetails], is to be turned. Its note can only be
+/// the first or the second part.
+int? _turnOf(Uint8List jpeg) {
+  final data = ByteData.sublistView(jpeg);
+  for (var at = 2; at + 4 <= jpeg.length && at < 40;) {
+    final end = at + 2 + data.getUint16(at + 2);
+    if (jpeg[at + 1] == 0xE1) {
+      return _turnedIn(Uint8List.sublistView(jpeg, at + 10, end));
+    }
+    at = end;
+  }
+  return null;
 }
 
 /// The same picture, without what else a phone writes into it: the place, the

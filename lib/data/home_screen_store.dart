@@ -3,6 +3,7 @@ import 'package:drift/drift.dart';
 import '../domain/day.dart';
 import '../domain/home_screen.dart';
 import '../domain/quick_items.dart';
+import 'energy_store.dart';
 import 'health_store.dart';
 import 'repository.dart';
 
@@ -80,6 +81,7 @@ class HomeScreenStore {
       number: item.number,
       words: item.words,
       tags: item.tags,
+      note: foodNote(item, await EnergyStore(repo).foodTracker()),
     );
     return added(entry.id);
   });

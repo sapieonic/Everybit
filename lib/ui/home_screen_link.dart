@@ -63,8 +63,7 @@ void openAdd(GoRouter router) {
 
 /// Opens the form of a tracker, after a tap outside the app. If it is open
 /// already with something typed in it, it stays as it is.
-void openForm(GoRouter router, String trackerId, Object? shown) {
-  final path = '/log/$trackerId';
+void openForm(GoRouter router, String path, Object? shown) {
   final open = router.routerDelegate.currentConfiguration;
   if (open.isEmpty || open.last.matchedLocation != path) {
     router.push(path, extra: shown);

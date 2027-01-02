@@ -1,9 +1,11 @@
 import 'package:everybit/data/energy_store.dart';
 import 'package:everybit/data/insights_store.dart';
+import 'package:everybit/data/repository.dart';
 import 'package:everybit/domain/day.dart';
 import 'package:everybit/domain/energy.dart';
 import 'package:everybit/domain/food_estimate.dart';
 import 'package:everybit/domain/health.dart';
+import 'package:everybit/domain/tracker_type.dart';
 import 'package:everybit/platform/food_ai.dart';
 import 'package:everybit/platform/food_photo.dart';
 import 'package:everybit/ui/calories_screen.dart';
@@ -120,12 +122,13 @@ void main() {
       );
       expect(find.text('From your Fitbit, rest included'), findsOneWidget);
       expect(find.text('Dal (1 bowl)'), findsOneWidget);
-      // A day of the list opens it.
-      await w.tap(find.text('Fri 25 Dec').last);
-      expect(
-        find.text('You ate 310 kcal less than you burned.'),
-        findsOneWidget,
-      );
+      // A day of the list opens it, at the top.
+      await w.tap(find.text('Thu 24 Dec').last);
+      expect(find.text('No food logged'), findsWidgets);
+      expect(find.text('Dal (1 bowl)'), findsNothing);
+      await w.tap(find.byTooltip('Next day'));
+      await w.tap(find.byTooltip('Next day'));
+      expect(find.text('Burned so far'), findsOneWidget);
     });
 
     testWidgets('averages the days that have both numbers', (tester) async {
@@ -142,14 +145,18 @@ void main() {
           }
           // Without food, so it doesn't count as a day of fasting.
           await burn(w, 9000, daysAgo: 4);
+          // Without a number from the Fitbit, so an estimate.
+          await tell(w);
+          await eat(w, 2300, daysAgo: 5);
         },
       );
       await w.go('/calories');
       await w.reach(find.text('Last 7 days'));
       expect(
         find.text(
-          'On 3 days with both numbers, you ate 2,300 kcal a day on average: '
-          '100 kcal more than you burned.',
+          'On 4 days with both numbers, you ate 2,300 kcal a day on average: '
+          '180 kcal more than you burned. On 1 of them, what you burned is an '
+          'estimate.',
         ),
         findsOneWidget,
       );
@@ -184,6 +191,8 @@ void main() {
 
       expect(find.text('Nothing burned to show'), findsNothing);
       expect(find.textContaining('An estimate from your body'), findsOneWidget);
+      // Also in the list.
+      await w.reach(find.textContaining(RegExp(r'about [\d,]+ burned')));
       await w.tapText('Your body');
       expect(find.text('70.5'), findsOneWidget);
       await type(w, 'Height', '180');
@@ -204,6 +213,53 @@ void main() {
       expect(find.text('Food, 300 kcal added to yesterday'), findsOneWidget);
       final [e] = await w.repo.entriesOn(World.today.addDays(-1));
       expect(e.number, 300);
+    });
+
+    testWidgets('lets you choose where food is logged', (tester) async {
+      final w = await open(
+        tester,
+        before: (w) async {
+          await eat(w, 420);
+          final t = await w.repo.createTracker(
+            TrackerDraft(
+              name: 'Snacks',
+              type: TrackerType.amount,
+              unit: 'kcal',
+            ),
+          );
+          await w.repo.addEntry(
+            t,
+            at: Moment.fromPhoneWall(World.today.wallAt(11, 0)),
+            number: 90,
+          );
+        },
+      );
+      await w.go('/calories');
+      await w.reach(find.text('Where food is logged'));
+      expect(find.text('On Food'), findsOneWidget);
+      await w.tapText('Where food is logged');
+      expect(find.text('Food (now)'), findsOneWidget);
+      await w.tapText('Snacks');
+      expect(find.text('Food is logged on Snacks'), findsOneWidget);
+      await w.reach(find.textContaining('11:00, 90'));
+      expect(find.text('Dal (1 bowl)'), findsNothing);
+      await w.tapText('Undo');
+      await w.reach(find.text('Dal (1 bowl)'));
+    });
+
+    testWidgets('keeps the food of a tracker that you deleted', (tester) async {
+      final w = await open(
+        tester,
+        before: (w) async {
+          await eat(w, 420, daysAgo: 1);
+          await w.repo.deleteTracker(
+            (await EnergyStore(w.repo).foodTracker())!,
+          );
+        },
+      );
+      await w.go('/calories');
+      await w.tap(find.byTooltip('Previous day'));
+      await w.reach(find.text('Dal (1 bowl)'));
     });
 
     test('says how two numbers compare', () {
@@ -227,13 +283,13 @@ void main() {
       await w.tap(estimate());
       expect(find.text('Add a photo or a few words first.'), findsOneWidget);
 
+      // The photo would go at once.
       await w.tapText('Take a photo');
-      expect(find.byType(Image), findsOneWidget);
-      await type(w, 'In words', ' In ghee ');
-      await w.tap(estimate());
       expect(find.textContaining('food.example.com'), findsWidgets);
       await w.tapText('Cancel');
       expect(aiOf(w).sent, isEmpty);
+      expect(find.byType(Image), findsOneWidget);
+      await type(w, 'In words', ' In ghee ');
 
       await w.tap(estimate());
       await w.tapText('Agree and send');
@@ -244,7 +300,6 @@ void main() {
       // You had three, and no dal.
       await w.tap(find.byTooltip('Remove food 2'));
       await type(w, 'Portion', '3 pieces');
-      await type(w, 'Calories', '360');
       await w.tap(button('Save 360 kcal'));
       final [e] = await w.repo.entriesOn(World.today);
       expect((e.number, e.note), (360, 'Roti (3 pieces)'));
@@ -301,10 +356,150 @@ void main() {
       expect(e.note, 'Dosa 200, Tea 40');
     });
 
+    testWidgets('a photo is estimated at once', (tester) async {
+      final w = await agreed(tester);
+      await w.tapText('Take a photo');
+      expect(aiOf(w).sent, [(photo: dot, words: '')]);
+      await w.reach(button('Save 420 kcal'));
+    });
+
+    testWidgets('never throws away a correction or another plate unasked', (
+      tester,
+    ) async {
+      final w = await agreed(tester);
+      await w.tapText('Take a photo');
+      await type(w, 'Food 1', 'My own bread');
+      await type(w, 'Calories 1', '300');
+      await w.tap(estimate());
+      await w.tapText('Keep both');
+      await w.reach(button('Save 900 kcal'));
+      expect(find.text('My own bread'), findsOneWidget);
+
+      aiOf(w).answer = const FoodEstimate([FoodItem(name: 'Cake', kcal: 350)]);
+      await w.tap(find.byTooltip('Remove the photo'));
+      await w.tapText('Choose a photo');
+      await w.tapText('Replace it');
+      await w.reach(button('Save 350 kcal'));
+      expect(find.text('My own bread'), findsNothing);
+    });
+
+    testWidgets('the calories go along with the portion, until you type them', (
+      tester,
+    ) async {
+      final w = await agreed(tester);
+      await w.tapText('Take a photo');
+      await type(w, 'Portion 1', '3 pieces');
+      await w.reach(button('Save 540 kcal'));
+      await type(w, 'Portion 1', '2 pieces');
+      await w.reach(button('Save 420 kcal'));
+      await type(w, 'Calories 1', '200');
+      await type(w, 'Portion 1', '4 pieces');
+      await w.reach(button('Save 380 kcal'));
+    });
+
+    testWidgets('what the AI can’t tell is yours to fill in', (tester) async {
+      final w = await agreed(
+        tester,
+        (w) => aiOf(w).answer = const FoodEstimate([
+          FoodItem(name: 'Dal', kcal: 180),
+          FoodItem(name: 'Soup'),
+        ]),
+      );
+      await w.tapText('Take a photo');
+      await w.tap(button('Save 180 kcal'));
+      expect(find.text('Enter its calories.'), findsOneWidget);
+      await type(w, 'Calories 2', '20000');
+      await w.tap(button('Save 20,180 kcal'));
+      expect(find.textContaining('10,000 kcal'), findsOneWidget);
+      await type(w, 'Calories 2', '90');
+      await w.tap(button('Save 270 kcal'));
+      expect(await w.repo.entriesOn(World.today), hasLength(1));
+    });
+
+    testWidgets('keeps your words when you enter the calories yourself', (
+      tester,
+    ) async {
+      final w = await agreed(
+        tester,
+        (w) => aiOf(w).problem = FoodAiProblem.offline,
+      );
+      await type(w, 'Or describe it', '2 rotis and dal');
+      await w.tap(estimate());
+      await w.tapText('Enter it yourself');
+      await type(w, 'Calories', '420');
+      await w.tap(button('Save 420 kcal'));
+      final [e] = await w.repo.entriesOn(World.today);
+      expect(e.note, '2 rotis and dal');
+    });
+
+    testWidgets('has nothing to save at 0 kcal', (tester) async {
+      final w = await agreed(tester, (w) => w.foodAi = null);
+      await type(w, 'Food', 'Black tea');
+      await type(w, 'Calories', '0');
+      await w.tap(button('Save'));
+      expect(find.textContaining('comes to 0 kcal'), findsOneWidget);
+    });
+
+    testWidgets('says when the settings of the AI can’t be used', (
+      tester,
+    ) async {
+      await agreed(
+        tester,
+        (w) => w
+          ..foodAi = null
+          ..foodAiTrouble = 'The settings are wrong.',
+      );
+      expect(find.text('The settings are wrong.'), findsOneWidget);
+    });
+
+    testWidgets('a saved meal opens with what was in it', (tester) async {
+      final w = await agreed(tester);
+      await w.tapText('Take a photo');
+      await w.tap(button('Save 420 kcal'));
+      await w.go('/calories');
+      await w.tap(find.textContaining('Roti (2 pieces) 240'));
+      await type(w, 'Portion 1', '1 piece');
+      expect(estimate(), findsNothing);
+      await w.tap(button('Save 300 kcal'));
+      expect(find.textContaining('Food, 300 kcal saved'), findsOneWidget);
+      final [e] = await w.repo.entriesOn(World.today);
+      expect((e.number, e.note), (300, 'Roti (1 piece) 120, Dal (1 bowl) 180'));
+
+      await w.tap(find.textContaining('Roti (1 piece) 120'));
+      await w.tap(find.byTooltip('Delete entry'));
+      expect(await w.repo.entriesOn(World.today), isEmpty);
+      await w.go('/meal/${e.id}');
+      expect(find.text('This entry is no longer here.'), findsOneWidget);
+    });
+
+    testWidgets('a meal on Today opens the same form, unless it has tags', (
+      tester,
+    ) async {
+      final w = await open(
+        tester,
+        before: (w) async {
+          await eat(w, 420);
+          await w.repo.addEntry(
+            (await EnergyStore(w.repo).foodTracker())!,
+            at: Moment.fromPhoneWall(World.today.wallAt(9, 0)),
+            number: 90,
+            tags: ['home'],
+          );
+        },
+      );
+      await w.tap(find.textContaining('Dal (1 bowl)'));
+      expect(field('Portion'), findsOneWidget);
+      await w.back();
+      await w.tap(find.textContaining('home'));
+      expect(field('Tags'), findsOneWidget);
+    });
+
     for (final (problem, says) in [
       (FoodAiProblem.offline, 'can’t be reached'),
       (FoodAiProblem.setup, 'refused the request'),
       (FoodAiProblem.busy, 'is busy'),
+      (FoodAiProblem.slow, 'took too long'),
+      (FoodAiProblem.declined, 'won’t look at'),
       (FoodAiProblem.unreadable, 'made no sense'),
       (FoodAiProblem.failed, 'didn’t work'),
     ]) {
@@ -372,11 +567,9 @@ void main() {
       expect(find.byType(Image), findsNothing);
     });
 
-    testWidgets('brings back a photo that Android closed the app on', (
-      tester,
-    ) async {
+    testWidgets('a photo of another meal doesn’t come back', (tester) async {
       await agreed(tester, (w) => cameraOf(w).left = dot);
-      expect(find.byTooltip('Remove the photo'), findsOneWidget);
+      expect(find.byTooltip('Remove the photo'), findsNothing);
     });
 
     testWidgets('works without an AI, and shows nothing of it', (tester) async {
@@ -423,7 +616,6 @@ void main() {
     Future<void> estimated(World w) async {
       await w.go('/food');
       await w.tapText('Take a photo');
-      await w.tap(find.text('Estimate calories'));
     }
 
     sweep(
@@ -448,6 +640,28 @@ void main() {
         page('/food'),
         ('an estimate', estimated),
         (
+          'a second estimate',
+          (w) async {
+            await estimated(w);
+            await w.tap(find.byTooltip('Remove the photo'));
+            await w.tapText('Choose a photo');
+          },
+        ),
+        (
+          'a saved meal',
+          (w) async {
+            final [e, ...] = await w.repo.entriesOn(World.today);
+            await w.go('/meal/${e.id}');
+          },
+        ),
+        (
+          'where food is logged',
+          (w) async {
+            await w.go('/calories');
+            await w.tapText('Where food is logged');
+          },
+        ),
+        (
           'an estimate with something wrong',
           (w) async {
             await estimated(w);
@@ -461,6 +675,13 @@ void main() {
       before: (w) async {
         await EnergyStore(w.repo).setAgreedHost('food.example.com');
         await tell(w);
+        await w.repo.createTracker(
+          TrackerDraft(
+            name: 'Calories from drinks and snacks',
+            type: TrackerType.amount,
+            unit: 'kcal',
+          ),
+        );
         for (var ago = 0; ago < 6; ago++) {
           await eat(w, 1500.0 + 200 * ago, daysAgo: ago);
         }
@@ -475,7 +696,6 @@ void main() {
           (w) async {
             await w.go('/food');
             await w.tapText('Take a photo');
-            await w.tap(find.text('Estimate calories'));
           },
         ),
       ],

@@ -83,7 +83,13 @@ const _calories = (
 const _kcal = r'(calories?|kcals?)';
 const _inAndOut =
     '$_kcal in( and| or| vs| versus| against| minus| less)?'
-    '( calories)? out|(calories?|kcal|energy) (balance|deficit|surplus)';
+    '( calories)? out|(calories?|kcal|energy) (balance|deficit|surplus)|'
+    'net $_kcal|$_kcal (left|remaining)|'
+    '$_kcal in(?= (today|yesterday|this|last)|\$)|'
+    r'(eat|ate|eaten) ((\w+ ){0,3})(than|vs|versus|against|and|or) '
+    r'((what|i|did|do|have) ){0,3}burn\w*|'
+    r'burn\w* ((\w+ ){0,3})(than|vs|versus|against|and|or) '
+    r'((what|i|did|do|have) ){0,3}(eat|ate|eaten)';
 
 /// "How do I log what I eat?" Not what you burned, and not how to do something
 /// about it.
@@ -109,6 +115,13 @@ final _energy = _r(
   r'eaten|consumed|intake|(in|from) (my |the )*(foods?|meals?|breakfast|lunch|'
   r'dinner|supper|snacks?))\b)',
 );
+
+/// "How many calories are in a banana?" Everybit can't look that up.
+final _inAFood = _r(
+  '\\b$_kcal( (are|is))?( there)? in (a|an|one|two|three|four|five|half|'
+  r'\d+) (?!(days?|weeks?|months?|years?|hours?|minutes?|row)\b)\w',
+);
+bool asksAboutAFood(String q) => _inAFood.hasMatch(q);
 
 /// Whether [q], in plain words, is about the calories you ate. Everybit shows
 /// those on a screen of their own.
@@ -299,10 +312,10 @@ final _help = [
       r'reads?) my (data|entries|numbers|notes|photos?|pictures?)\b',
     ),
     'Where your data is',
-    'Everybit has no account, and it goes online for one thing only: when you '
-        'ask it to estimate the calories of food, it sends the photo and the '
-        'words you typed for that to an AI service. Everything else stays on '
-        'this phone. Removing the app deletes all of it. After that, or '
+    'Everybit has no account, and it goes online for one thing only, if this '
+        'copy was made with an AI service: to estimate the calories of food, '
+        'it sends that service the photo and the words you typed for it. '
+        'Everything else stays on this phone. Removing the app deletes all of it. After that, or '
         'without the phone, only a backup file brings your entries back.',
     AppPlace.data,
   ),
